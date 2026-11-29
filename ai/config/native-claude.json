@@ -21,5 +21,6 @@
   "coderabbit@claude-plugins-official": false,
   "eli5@claude-community": false,
   "caveman@caveman": false,
-  "egm@egm": false
+  "egm@egm": false,
+  "pstack@pstack-claude": false
 }

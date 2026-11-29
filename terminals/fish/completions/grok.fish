@@ -1,6 +1,6 @@
 # Print an optspec for argparse to handle cmd's options that are independent of any subcommand.
 function __fish_grok_global_optspecs
-	string join \n v/version cwd= add-dir= leader-socket= debug debug-file= always-approve trust allow= deny= p/single= prompt-json= prompt-file= verbatim output-format= include-partial-messages json-schema= m/model= reasoning-effort= rules= compaction-mode= compaction-detail= system-prompt-override= r/resume= load= c/continue s/session-id= fork-session w/worktree= worktree-ref= restore-code no-plan no-subagents no-ask-user experimental-memory no-memory memory-flush agent= agents= tools= disallowed-tools= header= exclude-workspace-context endless-retries retry-all-inference-errors harness= conversation-history-file= mode= max-turns= permission-mode= disable-web-search no-wait-for-background background-wait-timeout= background-shell-timeout= sandbox= storage-mode= client-identifier= hunk-tracker-mode= terminal fs-read fs-write no-auto-update todo-gate installer= no-alt-screen minimal fullscreen log-sampling force-login oauth leader no-leader h/help
+	string join \n v/version cwd= add-dir= leader-socket= debug debug-file= always-approve trust allow= deny= p/single= prompt-json= prompt-file= verbatim output-format= include-partial-messages json-schema= m/model= reasoning-effort= rules= compaction-mode= compaction-detail= system-prompt-override= system-prompt-file= r/resume= load= c/continue s/session-id= fork-session w/worktree= worktree-ref= restore-code no-plan no-subagents no-ask-user experimental-memory no-memory memory-flush agent= agents= tools= disallowed-tools= header= exclude-workspace-context endless-retries retry-all-inference-errors harness= conversation-history-file= mode= max-turns= permission-mode= disable-web-search no-wait-for-background background-wait-timeout= background-shell-timeout= sandbox= storage-mode= client-identifier= hunk-tracker-mode= terminal fs-read fs-write no-auto-update todo-gate installer= no-alt-screen minimal fullscreen log-sampling force-login oauth leader no-leader f/force plan auto-review disable-indexing h/help
 end
 
 function __fish_grok_needs_command
@@ -44,6 +44,7 @@ complete -c grok -n "__fish_grok_needs_command" -l rules -d 'Extra rules to appe
 complete -c grok -n "__fish_grok_needs_command" -l compaction-mode -d 'Compaction mode [summary|transcript|segments]. `summary` adds no pointer; `transcript` points at the raw transcript; `segments` (default) persists per-segment markdown to grep. Sets `GROK_COMPACTION_MODE`' -r
 complete -c grok -n "__fish_grok_needs_command" -l compaction-detail -d 'Segments verbatim detail [none|minimal|balanced|verbose] (default `verbose`). Only affects `--compaction-mode segments`. Sets `GROK_COMPACTION_DETAIL`' -r
 complete -c grok -n "__fish_grok_needs_command" -l system-prompt-override -d 'Override the agent\'s system prompt (compat alias: --system-prompt)' -r
+complete -c grok -n "__fish_grok_needs_command" -l system-prompt-file -d 'Override the agent\'s system prompt with the text of a file' -r -F
 complete -c grok -n "__fish_grok_needs_command" -s r -l resume -d 'Resume a session by ID or title, or the most recent if omitted' -r
 complete -c grok -n "__fish_grok_needs_command" -l load -d 'Resume a previous session by session ID (alias for --resume)' -r
 complete -c grok -n "__fish_grok_needs_command" -s s -l session-id -d 'Use a specific session UUID for a new conversation' -r
@@ -56,7 +57,8 @@ complete -c grok -n "__fish_grok_needs_command" -l disallowed-tools -d 'Built-in
 complete -c grok -n "__fish_grok_needs_command" -l header -d 'Header to add to each turn\'s model requests, as \'Name: Value\' (headless, daemon sessions only). Repeatable' -r
 complete -c grok -n "__fish_grok_needs_command" -l harness -d 'Internal harness override for each turn (headless, daemon sessions only)' -r
 complete -c grok -n "__fish_grok_needs_command" -l conversation-history-file -d 'File of prior messages the first prompt carries (headless, daemon sessions only)' -r -F
-complete -c grok -n "__fish_grok_needs_command" -l mode -d 'Conversation mode the session starts in (headless, daemon sessions only)' -r -f -a "ask\t'Read-only questions and answers'"
+complete -c grok -n "__fish_grok_needs_command" -l mode -d 'Conversation mode the session starts in (headless, daemon sessions only)' -r -f -a "ask\t'Read-only questions and answers'
+plan\t'The same as `--permission-mode plan`, which parsing turns it into'"
 complete -c grok -n "__fish_grok_needs_command" -l max-turns -d 'Maximum number of agent turns' -r
 complete -c grok -n "__fish_grok_needs_command" -l permission-mode -d 'Permission mode' -r -f -a "default\t''
 acceptEdits\t''
@@ -84,8 +86,8 @@ complete -c grok -n "__fish_grok_needs_command" -l no-plan -d 'Disable plan mode
 complete -c grok -n "__fish_grok_needs_command" -l no-subagents -d 'Disable subagent spawning'
 complete -c grok -n "__fish_grok_needs_command" -l no-ask-user -d 'Disable structured question prompts from the agent'
 complete -c grok -n "__fish_grok_needs_command" -l experimental-memory -d 'Legacy compatibility flag for enabling cross-session memory'
-complete -c grok -n "__fish_grok_needs_command" -l no-memory -d 'Legacy compatibility flag for disabling cross-session memory'
-complete -c grok -n "__fish_grok_needs_command" -l memory-flush -d 'Run a memory flush after the headless turn (or instead of a prompt when resuming). Calls `x.ai/memory/flush` and waits for capture of finished turns. Headless only: `/flush` as `-p` text is not a reliable flush trigger'
+complete -c grok -n "__fish_grok_needs_command" -l no-memory -d 'Disable cross-session memory for this process'
+complete -c grok -n "__fish_grok_needs_command" -l memory-flush -d 'Wait for memory capture before a headless run exits'
 complete -c grok -n "__fish_grok_needs_command" -l exclude-workspace-context -d 'Leave rules, skills, transcripts and notes out of each turn (headless, daemon sessions only)'
 complete -c grok -n "__fish_grok_needs_command" -l endless-retries -d 'Retry retriable errors without a limit (headless, daemon sessions only)'
 complete -c grok -n "__fish_grok_needs_command" -l retry-all-inference-errors -d 'Also retry inference errors the server marks non-retriable (headless, daemon sessions only)'
@@ -104,6 +106,10 @@ complete -c grok -n "__fish_grok_needs_command" -l force-login -d 'Show the logi
 complete -c grok -n "__fish_grok_needs_command" -l oauth -d 'Force browser (loopback) login when the welcome screen authenticates'
 complete -c grok -n "__fish_grok_needs_command" -l leader -d 'Connect to a shared leader process'
 complete -c grok -n "__fish_grok_needs_command" -l no-leader -d 'Run standalone even when leader mode is configured'
+complete -c grok -n "__fish_grok_needs_command" -s f -l force -d '`--always-approve`, when it comes before the prompt\'s words'
+complete -c grok -n "__fish_grok_needs_command" -l plan -d '`--permission-mode plan`'
+complete -c grok -n "__fish_grok_needs_command" -l auto-review -d '`--permission-mode auto`'
+complete -c grok -n "__fish_grok_needs_command" -l disable-indexing -d 'Flags for work this CLI never does, such as indexing the repository. Accepted and ignored'
 complete -c grok -n "__fish_grok_needs_command" -s h -l help -d 'Print help (see more with \'grok help\')'
 complete -c grok -n "__fish_grok_needs_command" -a "agent" -d 'Run Grok without the interactive UI'
 complete -c grok -n "__fish_grok_needs_command" -a "inspect" -d 'Show the configuration Grok discovers for this directory'

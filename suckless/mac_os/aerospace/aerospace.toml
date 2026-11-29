@@ -81,6 +81,10 @@ if.app-id = 'com.mongodb.compass'
 run = ['move-node-to-workspace Dev', 'layout tiling']
 
 [[on-window-detected]]
+if.app-id = 'sh.paseo.desktop'
+run = ['move-node-to-workspace Dev']
+
+[[on-window-detected]]
 if.app-id = 'com.openai.codex'
 run = ['move-node-to-workspace Dev']
 

@@ -8,7 +8,7 @@
 # CLI only with Remote Control on (Settings > Rex Server).
 set -uo pipefail
 
-REX="/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+REX="/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 source "$HOME/.dotfiles/terminals/sesh/roots.sh"
 
 TAB_ICON=$'\033[36m\033[0m'

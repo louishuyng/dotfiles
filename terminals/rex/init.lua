@@ -3,7 +3,7 @@
 -- Rex sessions. Docs: https://www.superlogical.com/rex/docs/customize/keyboard-shortcuts
 
 local home = os.getenv 'HOME'
-local rex_cli = '/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'
+local rex_cli = '/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'
 
 -- tmux display-popup: a floating layer running the tool, gone when the tool exits.
 -- A string goes through fish (for ~ and fish syntax); a list runs as is, skipping fish's startup.
@@ -99,6 +99,16 @@ rex.action {
   end,
 }
 
+-- prefix tab: back to the tab Rex key navigation last left (tmux last-window). The app
+-- doesn't tell the server which session it shows, so sidebar clicks aren't seen; the
+-- keys that switch tabs record where they left from.
+local last_tab
+local function current_tab(ctx)
+  local att = ctx.session_id and rex.call('session.attach', { session_id = ctx.session_id })
+  if att then return { session_id = ctx.session_id, window_id = att.view.active_window_id } end
+end
+local function remember(ctx) last_tab = current_tab(ctx) or last_tab end
+
 -- Herdr's space.select:N; Rex only selects sessions by ID.
 rex.action {
   name = 'session_nth',
@@ -122,16 +132,6 @@ rex.action {
     rex.client.queue('client.theme.import', { path = home .. '/.dotfiles/terminals/rex/themes/phosphor' })
   end,
 }
-
--- prefix tab: back to the tab Rex key navigation last left (tmux last-window). The app
--- doesn't tell the server which session it shows, so sidebar clicks aren't seen; the
--- keys that switch tabs record where they left from.
-local last_tab
-local function current_tab(ctx)
-  local att = ctx.session_id and rex.call('session.attach', { session_id = ctx.session_id })
-  if att then return { session_id = ctx.session_id, window_id = att.view.active_window_id } end
-end
-local function remember(ctx) last_tab = current_tab(ctx) or last_tab end
 
 rex.action {
   name = 'last_tab',

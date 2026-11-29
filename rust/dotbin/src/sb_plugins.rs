@@ -198,7 +198,7 @@ fn hc(args: &[&str]) -> Value {
 
 /// Agents in Rex terminals, from terminals/rex/scripts/agents.lua; `[]` when Rex is not running.
 fn rex_agents() -> Value {
-    const REX: &str = "/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
+    const REX: &str = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
     let script = format!("{}/.dotfiles/terminals/rex/scripts/agents.lua", std::env::var("HOME").unwrap_or_default());
     run_timeout(REX, &["--autostart=false", "do", &script], None, Duration::from_secs(3))
         .and_then(|o| serde_json::from_str(&o).ok())

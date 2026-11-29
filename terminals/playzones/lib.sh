@@ -13,7 +13,7 @@ source "$_PZ_DIR/../herdr/lib.sh"
 source "$_PZ_DIR/../sesh/roots.sh"
 
 HERDR_APP_BIN="${HERDR_APP_BIN:-herdr-app}"
-REX_BIN="${REX_BIN:-/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex}"
+REX_BIN="${REX_BIN:-/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex}"
 
 # rx_active
 #   True inside a Rex terminal (Rex sets REX_SESSION). tmux and the herdr TUI win.

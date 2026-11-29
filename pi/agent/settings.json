@@ -33,10 +33,7 @@
       "source": "npm:pi-btw@0.8.0",
       "skills": []
     },
-    {
-      "source": "npm:pi-open-tui",
-      "skills": []
-    }
+    "npm:pi-open-tui"
   ],
   "quietStartup": false,
   "skills": [
