@@ -85,6 +85,8 @@ Open it with `open .ui-review/report.html` and give the human the absolute path.
 
 Reviewers judge fidelity from the PR description alone, so it carries the images and videos. They are GitHub attachments, not repo files.
 
+This section covers the fidelity rows. The per-acceptance-criterion blocks (steps, `Expected:`, media) follow the `implement` skill's [evidence.md](../../implement/evidence.md); the PR body carries both.
+
 ### Export images (`.ui-review/pr/`)
 
 - One image per screen/state per side: `<n>-<state>-figma.png` and `<n>-<state>-impl.png`. Use PNG, not JPEG, so text edges stay sharp.
@@ -157,6 +159,18 @@ https://github.com/user-attachments/assets/…
 | --- | --- | --- | --- |
 | 1. Cart — Default | 12:345 | ✓ match | |
 | 1. Cart — Empty | 12:400 | ⚠ deviation | radius.lg drift, decision: keep token |
+
+## Acceptance criteria
+
+### AC 3: a read-only user sees no Delete button
+
+1. Sign in on staging as a read-only user.
+2. Open project Demo.
+3. Click the **Settings** tab.
+
+Expected: no **Delete project** button.
+
+https://github.com/user-attachments/assets/…
 
 Not checked: <list, or "none">
 ```

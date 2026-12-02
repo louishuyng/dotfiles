@@ -14,7 +14,7 @@ Two jobs, one skill.
 
 | The task | Do this |
 | --- | --- |
-| Any UI or frontend change, no design link | Read the quality references below, apply them, verify the rendered result. Skip the workflow section. |
+| Any UI or frontend change, no design link | Read the quality references below, apply them, verify the rendered result, and capture the evidence (see Evidence). Skip the workflow section. |
 | A Figma link, or a request to match a design | Read the quality references, then run the full workflow. The compare gate in step 7 is not optional. |
 | A review of existing UI code | Check the changed files against the quality references and report violations with the line, the reason, and the fix. |
 
@@ -36,6 +36,12 @@ Order of precedence:
 1. Figma and the repo's tokens decide every visual value. A skill's style default (no gradients, no letter-spacing changes, default shadows, no animation unless requested) never overrides a value the design specifies.
 2. The quality references decide what the design leaves open: semantics, keyboard and focus behaviour, loading, empty and error states, and how motion is implemented.
 3. If the design itself breaks an accessibility rule, such as low contrast, a touch target under 44pt, or no focus state, build it as designed only after you raise it. List it in the report as a design finding. Do not fix it silently and do not ignore it.
+
+## Evidence
+
+Every change to what a user sees ships with PR evidence, with or without a design link. Follow the `implement` skill's [evidence.md](../implement/evidence.md): capture a screenshot or video for each acceptance criterion while you verify it, and write one block per scenario in the PR body with numbered steps, an `Expected:` line, and the media URL on its own line. If you cannot capture it, say why in the PR body.
+
+In the fidelity workflow, `references/report.md` "PR evidence" adds the Figma-vs-implementation rows. They sit beside the per-criterion blocks; they do not replace them.
 
 ## Workflow references (load when the step needs them)
 
@@ -123,6 +129,7 @@ Track these as tasks. One step is in progress at a time.
 
 - Export PR images and videos per `report.md` "PR evidence": @3x PNG, one phone per cell, Figma and implementation side by side at the same size.
 - Record a short video for every behaviour a still can't show: transitions, gestures, sheets, keyboard, loading-to-content.
+- Add one block per acceptance criterion in the `evidence.md` format (see Evidence): steps, `Expected:`, media. Failing or partly passing scenarios go first.
 - Upload them as GitHub attachments in the PR description, never as repo files. Size each image with `<img width>` so it's readable without zooming and two fit side by side.
 - If uploading needs the human (no browser session, no PR yet), hand them the exact files from `.ui-review/pr/` and the ready-to-paste body.
 
@@ -137,5 +144,5 @@ Track these as tasks. One step is in progress at a time.
 - The quality references show no open violation, and each design finding is in the report.
 - Storybook (if present) mirrors the flow in order.
 - Lint, typecheck, and tests pass. `git status` shows no images, videos, or `.ui-review/`.
-- The PR description has a side-by-side screenshot row for every frame and a video for every changed behaviour, all as GitHub attachments that render at a readable size.
+- The PR description has a side-by-side screenshot row for every frame, a video for every changed behaviour, and an `evidence.md` block for every acceptance criterion, all as GitHub attachments that render at a readable size.
 - PR creation follows the repo's or user's ship workflow. This skill never pushes on its own.

@@ -60,19 +60,77 @@ For a visual change, compare in a table so the two images sit side by side:
 | <img src="https://github.com/user-attachments/assets/<id>" width="400"> | <img src="https://github.com/user-attachments/assets/<id>" width="400"> |
 ```
 
+For a change that ships on more than one platform (iOS and Android, or desktop
+and mobile web), put the platforms side by side in one table per scenario:
+
+```markdown
+| iOS | Android |
+|---|---|
+| <img src="https://github.com/user-attachments/assets/<id>" width="320"> | <img src="https://github.com/user-attachments/assets/<id>" width="320"> |
+```
+
+Phone screenshots get `width="320"` so two fit the column; desktop frames
+alone get `width="860"`.
+
 ## Capture
 
 - Screenshot: crop to the changed area plus enough context to find it. One
-  idea per image.
+  idea per image. Save as PNG; JPEG is for video frames only.
 - Video: 60 seconds or less, one to three ACs, a caption on each step. Record
-  only the steps in the block, at a speed a reader can follow.
-- Read the page as text first, so the evidence proves what the text check
-  already found.
+  only the steps in the block, at a speed a reader can follow. MP4 (H.264),
+  under 10 MB. To shrink one:
+  `ffmpeg -i in.mov -c:v libx264 -crf 23 -vf "scale=-2:1280" -an out.mp4`.
+- Read the screen as text first (DOM, accessibility tree, view hierarchy), so
+  the evidence proves what the text check already found.
+- Capture at the screen's own resolution with the platform's tool below. Never
+  use the screenshot an agent tool returns to the model, such as a browser
+  pane's or the Chrome extension's: it is scaled down (a 1440x900 viewport
+  comes back as 800x500) and JPEG-compressed, so its text is blurry on the PR.
+- Before you upload, run `file <image>` and check the pixel size matches the
+  viewport times its scale. Open one image and check that its text is sharp.
+- Use mock or test data only: no real user data, tokens or internal URLs in
+  any frame.
+
+### Web
+
+- Use Playwright `page.screenshot()` or Aside. Crop with
+  `locator.screenshot()` or `page.screenshot({ clip })`, not by shrinking the
+  image.
+- Desktop: viewport 1440x900.
+- Mobile web: capture it too whenever the change touches a responsive layout.
+  Use a Playwright device descriptor, such as `devices['iPhone 15']` or
+  `devices['Pixel 7']`, so the viewport, device scale factor, touch and user
+  agent match a phone. Resizing a desktop window gives the layout at scale 1
+  without touch, which hides tap-target and hover bugs.
 - With Aside, the REPL sandbox cannot write to the host. Print
-  `page.screenshot({type: 'jpeg'})` as base64 to stdout, redirect it to a file,
+  `page.screenshot({type: 'png'})` as base64 to stdout, redirect it to a file,
   and decode it locally. Never print base64 into the conversation. Add captions
   with ImageMagick and join frames with an ffmpeg concat list; Homebrew ffmpeg
   has no `drawtext` filter.
+
+### Mobile app
+
+Capture on the iOS Simulator and the Android emulator by default. They give
+pixel-exact PNGs at the device's native scale with no extra tools. Use a real
+device only for what a simulator cannot show: camera, push, haptics,
+biometrics, real performance.
+
+| | iOS Simulator | Android emulator or device |
+|---|---|---|
+| Clean status bar | `xcrun simctl status_bar booted override --time 9:41 --batteryLevel 100 --cellularBars 4` | `adb shell settings put global sysui_demo_allowed 1`, then `adb shell am broadcast -a com.android.systemui.demo -e command enter` and `-e command clock -e hhmm 0941` |
+| Screenshot | `xcrun simctl io booted screenshot out.png` | `adb exec-out screencap -p > out.png` |
+| Video | `xcrun simctl io booted recordVideo --codec=h264 out.mp4`, stop with Ctrl-C | `adb shell screenrecord /sdcard/out.mp4` (3 minutes at most), then `adb pull /sdcard/out.mp4` |
+| Reset | `xcrun simctl status_bar booted clear` | `adb shell am broadcast -a com.android.systemui.demo -e command exit` |
+
+- Pass `--codec=h264` to `recordVideo`. The default HEVC does not play in
+  every browser.
+- Name the device and OS version in the PR body, such as "iPhone 16 Pro,
+  iOS 18.1, Simulator".
+- If the project already has Maestro or Detox flows, capture from them
+  (Maestro `takeScreenshot` and `startRecording`), so a reviewer can rerun the
+  same steps. Do not add one only for evidence.
+- Real iPhone: QuickTime, New Movie Recording, with the iPhone as the source,
+  for video; Xcode, Devices and Simulators, Take Screenshot, for stills.
 
 ## Upload to GitHub
 
@@ -81,7 +139,8 @@ signed in to GitHub:
 
 1. Open the PR as a draft: `gh pr create --draft ...`.
 2. On the PR page, dispatch a synthetic `paste` event with a `File` built from
-   the file's bytes into the comment textarea.
+   the file's bytes into the comment textarea,
+   `textarea[aria-label="Markdown value"]`. One event can carry several files.
 3. Wait until the textarea holds a `https://github.com/user-attachments/assets/`
    URL, copy it, and clear the textarea. Do not submit the comment.
 4. Put the URLs into the body file and run `gh pr edit <n> --body-file <file>`.
