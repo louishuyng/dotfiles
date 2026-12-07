@@ -10,6 +10,29 @@ Any PR that changes a screen, component, text or interaction. Capture it while
 you verify, not when you write the PR. If you cannot capture it (no
 environment, a flag is off), say why in the PR body.
 
+## Choose the format
+
+Decide per AC, before you capture. Ask: if the reviewer sees only the last
+frame, can they tell the AC passes?
+
+- **Yes: a screenshot.** Text, layout, an element that shows or does not
+  show, a permission, a style.
+- **A change to something that already exists: before and after**, side by
+  side (see below).
+- **No: a video.** The proof is a sequence or a change over time: a tap or
+  click and its result, a refresh or async update, a loading state, an
+  animation, a gesture, hover, focus or drag, a flow of several steps, or a
+  bug where nothing happens or the screen flickers. A screenshot of the end
+  state cannot show that the action caused it.
+- **GIF or MP4:** a GIF for one interaction of 10 seconds or less; it plays
+  inline anywhere, table cells included. An MP4 for longer flows with a
+  caption on each step.
+- **Invisible behaviour** (a request, a payload, a console or log message, an
+  analytics event): a code block with the actual JSON or response, not a
+  screenshot of DevTools. Text can be searched and copied.
+- **A flow between services or a state change:** a Mermaid diagram in the PR
+  body.
+
 ## One block per scenario
 
 Group the acceptance criteria into scenarios a reviewer can repeat. Each
@@ -72,6 +95,13 @@ and mobile web), put the platforms side by side in one table per scenario:
 Phone screenshots get `width="320"` so two fit the column; desktop frames
 alone get `width="860"`.
 
+## Media in a table
+
+A table cell holds the media itself, never a file name. Use
+`<img src="..." width="...">` for a screenshot or a GIF. GitHub plays an MP4
+only on its own line, so for a video the cell links to the scenario block that
+holds it, such as `[▶ AC 4](#ac-4-sync-now-refreshes-the-list)`.
+
 ## Capture
 
 - Screenshot: crop to the changed area plus enough context to find it. One
@@ -80,8 +110,13 @@ alone get `width="860"`.
   only the steps in the block, at a speed a reader can follow. MP4 (H.264),
   under 10 MB. To shrink one:
   `ffmpeg -i in.mov -c:v libx264 -crf 23 -vf "scale=-2:1280" -an out.mp4`.
-- Read the screen as text first (DOM, accessibility tree, view hierarchy), so
-  the evidence proves what the text check already found.
+- Capture while you test, with the same tool, not in a second run after the
+  checks pass. Read the screen as text first (DOM, accessibility tree, view
+  hierarchy), so the evidence proves what the text check already found.
+- Make a GIF from the MP4 with a palette, so text stays sharp:
+  `ffmpeg -i in.mp4 -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" out.gif`.
+  Use `scale=480:-1` for a phone recording. Keep it under 10 MB; GitHub
+  rejects larger images.
 - Capture at the screen's own resolution with the platform's tool below. Never
   use the screenshot an agent tool returns to the model, such as a browser
   pane's or the Chrome extension's: it is scaled down (a 1440x900 viewport

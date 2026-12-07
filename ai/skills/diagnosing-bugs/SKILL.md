@@ -34,7 +34,7 @@ Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give
 9. **Differential loop.** Run the same input through old-version vs new-version (or two configs) and diff outputs.
 10. **HITL bash script.** Last resort. If a human must click, drive _them_ with `scripts/hitl-loop.template.sh` so the loop is still structured. Captured output feeds back to you.
 
-When the bug shows only for a certain user, role or account, or only in one environment (staging, preview), reproduce it there as that user. Capture the failing request and payload, then replay them locally (way 5).
+When the bug shows only for a certain user, role or account, or only in one environment (staging, preview), reproduce it there as that user. When the code path checks a feature flag, read what that environment serves this user: a targeting rule often explains "only some users" or "only on staging". Capture the failing request and payload, then replay them locally (way 5).
 
 Build the right feedback loop, and the bug is 90% fixed.
 
