@@ -29,7 +29,9 @@ frame, can they tell the AC passes?
   caption on each step.
 - **Invisible behaviour** (a request, a payload, a console or log message, an
   analytics event): a code block with the actual JSON or response, not a
-  screenshot of DevTools. Text can be searched and copied.
+  screenshot of DevTools. Text can be searched and copied. For speed, a
+  before/after table, as [performance.md](../diagnosing-bugs/performance.md)
+  shows.
 - **A flow between services or a state change:** a Mermaid diagram in the PR
   body.
 
