@@ -32,6 +32,9 @@ from the same place before and after.
      and read the numbers for exactly that window.
    - Local: time the request with the same payload, 20 runs, and report the
      median and the slowest. Local numbers show direction, not size.
+   - A job, migration or batch: the run time of the whole job and of each
+     step, from its report or logs, plus a count of the documents or rows.
+     When nobody may run it on the real data, see *Jobs and migrations*.
 
 ## Steps
 
@@ -80,6 +83,70 @@ In the PR body, one block per target:
 - A change you could only measure locally says so, with the local numbers and
   why a deployed environment could not show it.
 
+### Jobs and migrations
+
+A job has no p95. Compare run time per step, and say where each number comes
+from, because a migration often cannot be run again on real data:
+
+```markdown
+### Performance: content move migration, pre-prod data
+
+| Step | Before | After | Change | Source |
+|---|---|---|---|---|
+| Move chunks | 3h01m | 40-78 min | -57% to -78% | model |
+| Cleanup | 47m | 0 (folded in) | -100% | code |
+| Commands, 100 docs | 5,045 | 145 | -97% | local run |
+
+- Before: the pre-prod run of 2026-12-08, from the ticket.
+- Model: `T = ceil(D/50)·8·12ms + max(k·R·u, 2.25·R·S·f/96MB/s)`, inputs in
+  [the plan](<link>). Checked against the before run: 27.2 docs/s vs 27.
+```
+
+- The *Source* column is required: `measured`, `local run`, `model` or `code`.
+  A model number is an estimate; never write it as a result.
+- Show the model once, with its inputs, and check it against a run you have.
+- Draw a Mermaid `gantt` in the PR body: one bar per step, its length the run
+  time, before and after as two sections on one time axis. A reader sees where
+  the time went without reading a number. Mark the slow steps `crit` (red),
+  the changed ones `active` (blue) and the rest `done` (grey). Keep each label
+  to the step name and its time:
+
+```mermaid
+gantt
+  title after_deploy on pre-prod data, bar length is run time
+  dateFormat HH:mm
+  axisFormat %Hh%M
+  section Before, measured
+  Move chunks 3h01m     :crit, b1, 00:00, 181m
+  Alerts 12m            :done, b2, after b1, 12m
+  section After, model
+  Move chunks 40-78m    :active, a1, 00:00, 78m
+  Alerts 12m            :done, a2, after a1, 12m
+```
+
+- Draw a range at its slow end and say so in the line under the chart. A step
+  with no number is a `milestone`, not a guessed bar.
+- Boxes with the time inside them (a flowchart) do not work: the text wraps
+  into tall narrow boxes and nothing shows which step is long. Open the PR
+  page and look at the chart after posting.
+- When the change cuts round trips or batches writes, add a before and after
+  sequence diagram as well:
+
+```mermaid
+sequenceDiagram
+  participant R as Runner
+  participant D as Database
+  Note over R,D: Before, per document
+  R->>D: find rows
+  R->>D: write backup (majority ack)
+  R->>D: write copy (majority ack)
+  R->>D: update or delete stamps (majority ack)
+  Note over R,D: After, per 50 documents
+  R->>D: merge backup
+  R->>D: merge copy
+  R->>D: bulk write stamps
+```
+
 ## Gotchas
 
 - Low-traffic environments: one slow request moves p95, so drive the load
@@ -90,4 +157,6 @@ In the PR body, one block per target:
   fill). Leave a few minutes before the after window.
 - Service and environment names often differ between traces, metrics and
   logs. Check each before you compare.
-- Never drive load against production.
+- Never drive load against production. The same holds for a migration on
+  production data: estimate the after number with a model instead of running
+  it.

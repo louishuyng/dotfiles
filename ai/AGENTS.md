@@ -38,6 +38,7 @@ Choose by impact, not diff size; escalate when investigation reveals a wider eff
 Design is a conversation, not a surprise. Nobody should first learn about a decision by reading the diff.
 
 - Anything beyond a local fix — new dependency, schema or API change, a new pattern, anything hard to reverse — gets a short written proposal first: the problem, the options considered, the recommendation, the trade-off. Get agreement, then build.
+- Show the proposal instead of describing it, in this order: a before/after picture of only what the change moves (an inline diagram, else a Mermaid block); the change as an uncommitted draft `diff`, with unchanged lines cut to `...`; two to four trade-off bullets with numbers, or "not measured" and how it will be; then one question with your recommendation first.
 - Record architectural decisions as an ADR in the repo's convention, so the _why_ survives the people who made it.
 - Use the `write-doc` skill for any of that writing — proposals, RFCs, ADRs, research write-ups, READMEs, runbooks, postmortems — and for the diagrams that go with them.
 - Keep it proportional. A typo fix needs no RFC; a one-paragraph proposal is usually enough. The point is a shared decision, not paperwork.

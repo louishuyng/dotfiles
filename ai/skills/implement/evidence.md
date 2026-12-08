@@ -115,6 +115,9 @@ holds it, such as `[▶ AC 4](#ac-4-sync-now-refreshes-the-list)`.
 - Capture while you test, with the same tool, not in a second run after the
   checks pass. Read the screen as text first (DOM, accessibility tree, view
   hierarchy), so the evidence proves what the text check already found.
+- When the reader must notice something specific in a screenshot or a video
+  frame, mark it up with numbered boxes and an explanation panel: follow the
+  [annotate-evidence](../annotate-evidence/SKILL.md) skill.
 - Make a GIF from the MP4 with a palette, so text stays sharp:
   `ffmpeg -i in.mp4 -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" out.gif`.
   Use `scale=480:-1` for a phone recording. Keep it under 10 MB; GitHub

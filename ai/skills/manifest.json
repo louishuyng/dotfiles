@@ -1,6 +1,7 @@
 {
   "name": "LX14-AI-Skills",
   "enabled": [
+    "annotate-evidence",
     "architect-report",
     "aside-browser",
     "caveman",
