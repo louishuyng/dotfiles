@@ -75,6 +75,12 @@
       <figcaption>Press <kbd>→</kbd> to build the chain, right to left. Every arrow is a hash stored inside the object before it.</figcaption>
     </figure>
 
+    <section data-part="explain">
+      <h2>How it works</h2>
+      <p>A commit does not contain files. It is a small text object with four kinds of line: the hash of one <em>tree</em>, the hashes of its parent commits, the author and the message. The tree is the snapshot: a list of names, modes and blob hashes for one folder, with one tree object per folder.</p>
+      <p>A branch is not a container of commits either. It is a file, <code>.git/refs/heads/main</code>, that holds one commit hash. <code>git commit</code> writes the tree, writes the commit object that names it, and then replaces the hash in that file. The history is the chain of parent hashes, read backwards from there.</p>
+    </section>
+
     <section data-part="decision">
       <h2>Why a snapshot, not a diff?</h2>
       <dl class="decision">

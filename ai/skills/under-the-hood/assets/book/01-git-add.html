@@ -22,7 +22,7 @@
   <main id="main" class="shell">
     <p class="meta" data-part="where">Chapter 1 of 2 · Zoom: the object store</p>
     <h1 data-part="question">Where does my file go when I run git add?</h1>
-    <p class="lede" data-part="answer">Git stores the content in <code>.git/objects</code> under the name of its own hash. The index notes which path points at it.</p>
+    <p class="lede" data-part="answer">Git stores the content in <code>.git/objects</code> under the name of its own hash. The index records which path points at it.</p>
 
     <figure class="trace" data-trace="spot">
       <div class="trace-scroll">
@@ -63,11 +63,17 @@
         <li data-on="c1-wd"><b>You save hello.txt.</b> Git has not looked at it yet. Nothing inside <code>.git</code> changed.</li>
         <li data-on="c1-wd c1-e1 c1-hash"><b>git add reads the content.</b> Git hashes a short header plus the bytes. The text <code>hello</code> gives <code>ce0136…</code> on every machine.</li>
         <li data-on="c1-hash c1-e2 c1-store"><b>Git stores a blob.</b> The compressed content lands in <code>.git/objects/ce/0136…</code>. The hash is its file name.</li>
-        <li data-on="c1-hash c1-e3 c1-index"><b>The index takes a note.</b> One line: path <code>hello.txt</code> points at blob <code>ce0136…</code>.</li>
-        <li data-on="c1-store c1-index"><b>Notice what is missing.</b> The blob holds no file name. Only the index knows it.</li>
+        <li data-on="c1-hash c1-e3 c1-index"><b>The index records the path.</b> One entry: path <code>hello.txt</code> points at blob <code>ce0136…</code>.</li>
+        <li data-on="c1-store c1-index"><b>The name lives in the index.</b> The blob holds no file name. Only the index entry connects <code>hello.txt</code> to it.</li>
       </ol>
       <figcaption>Press <kbd>→</kbd> to step. Each step lights the parts that act.</figcaption>
     </figure>
+
+    <section data-part="explain">
+      <h2>How it works</h2>
+      <p><code>git add</code> does two things. It writes the content of the file into the object store as a <em>blob</em>, an object that holds bytes and nothing else. Then it updates the <em>index</em>, the list of paths that the next commit will contain, so that <code>hello.txt</code> points at that blob.</p>
+      <p>The name of the blob is the SHA-1 hash of a short header plus the content. Because the name is computed from the bytes, the same content always gets the same name, on any machine. That is why the text <code>hello</code> is stored as <code>ce0136…</code> everywhere, and why two files with equal content share one blob.</p>
+    </section>
 
     <section data-part="decision">
       <h2>Why name a file by its hash?</h2>

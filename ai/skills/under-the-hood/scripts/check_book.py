@@ -20,18 +20,19 @@ TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "book"
 
 # Word budgets. references/book.md states the same numbers; change both together.
 CHAPTERS = (2, 12)
-CHAPTER_WORDS = 400
+CHAPTER_WORDS = 750
 BLOCK_WORDS = 45
-SENTENCE_WORDS = 24
-ANSWER_WORDS = 35
-STEP_WORDS = 28
+EXPLAIN_WORDS = 80
+SENTENCE_WORDS = 30
+ANSWER_WORDS = 45
+STEP_WORDS = 36
 STEPS = (3, 8)
 SUMMARY_ITEMS = (2, 4)
 GLOSSARY_WORDS = 30
 CHEATSHEET_WORDS = 350
-PREFACE_WORDS = 200
+PREFACE_WORDS = 250
 
-CHAPTER_PARTS = ("question", "answer", "predict", "summary", "sources")
+CHAPTER_PARTS = ("question", "answer", "explain", "predict", "summary", "sources")
 VOID = {"meta", "link", "br", "img", "hr", "input", "source", "wbr", "col"}
 BLOCKS = {"p", "li", "dd", "dt", "summary", "h1", "h2", "h3", "figcaption", "td", "th"}
 # Not prose: drawings, code, the source list and the navigation.
@@ -143,7 +144,7 @@ def check_prose(name: str, page: Page, total_budget: int | None) -> list[str]:
         count = words(text)
         total += count
         short = text[:48] + ("…" if len(text) > 48 else "")
-        limit = STEP_WORDS if block["step"] else ANSWER_WORDS if block["part"] == "answer" else BLOCK_WORDS
+        limit = STEP_WORDS if block["step"] else {"answer": ANSWER_WORDS, "explain": EXPLAIN_WORDS}.get(block["part"], BLOCK_WORDS)
         if count > limit:
             errors.append(f'{name}: {count} words in one <{block["tag"]}>, budget {limit}: "{short}"')
         for sentence in SENTENCE_END.split(text):

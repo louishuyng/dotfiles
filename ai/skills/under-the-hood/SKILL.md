@@ -13,17 +13,22 @@ order, and why it was built that way.
 
 The reader has ADHD. Three things follow, and they are the skill:
 
-- **The picture carries the structure. Words carry only the why.** Each chapter
-  is one diagram the reader steps through at their own pace.
+- **The picture carries the structure. Words explain it.** Each chapter is one
+  diagram the reader steps through at their own pace, then two or three
+  paragraphs that say how it works and why, in the plain, exact prose of a
+  good technical book.
 - **Every page has a word budget**, and `scripts/check_book.py` fails a page
-  that goes over. Do not raise a budget. Cut, or split the chapter.
+  that goes over. The budgets leave room to explain, not to pad. Do not raise
+  one. Cut, or split the chapter.
 - **Every chapter has the same shape**, so the reader never wonders where they
-  are: question, answer, picture, decision, code, predict, summary.
+  are: question, answer, picture, explanation, decision, code, predict, summary.
 
 | File | Owns |
 | --- | --- |
 | `references/book.md` | The parts of the book, the preface, the parts of a chapter, the cheatsheet, the glossary, every budget |
-| `references/writing.md` | The writer's voice: how to say much in few words |
+| `references/reader.md` | Who the book is for: the reader card every writer gets |
+| `references/writing.md` | The register of a good technical book: real terms, literal verbs, paragraphs that explain; what each part reads like; the review list |
+| `references/vietnamese.md` | The Vietnamese edition: written, not translated, in a book's register; calques, terms, fixed labels |
 | `references/diagrams.md` | The stepped diagram: markup, the two modes, node kinds, limits |
 | `assets/book/` | A working sample book. `book.css` and `book.js` are copied verbatim; the pages show every part in use |
 | `scripts/check_book.py` | Completeness, links, step references, word budgets |
@@ -51,7 +56,8 @@ The reader has ADHD. Three things follow, and they are the skill:
    costs. A reason needs a source. If none exists, the book says "Not
    documented. My reading:" before the reason. Never present a guess as the
    maintainers' intent.
-4. **Outline, into `outline.md`.** Read `references/book.md`, then write: the
+4. **Outline, into `outline.md`.** Read `references/book.md` and
+   `references/reader.md`, then write: the reader card, the
    thesis in one sentence, the map in at most seven boxes, and one row per
    chapter with its question, its one-line answer, its figure and mode, its
    decision, and the terms it introduces with one definition each. Tell the
@@ -62,18 +68,21 @@ The reader has ADHD. Three things follow, and they are the skill:
    user names one.
    A book in the default folder appears on the shelf at
    http://stacks.localhost/<tool>-<spine>/ with no further step.
-6. **Write the chapters.** Read `references/writing.md` and
-   `references/diagrams.md` first. Every sentence comes from `notes.md`. Draw
-   the figure before the prose, then write only what the figure cannot say. If
-   the harness can run subagents, write chapters in parallel; give each one
-   `outline.md`, `notes.md`, the two references and a sample chapter.
+6. **Write the chapters.** Read `references/reader.md`, `references/writing.md`
+   and `references/diagrams.md` first. Write to the one reader on the card,
+   in the register `writing.md` sets: precise, plain, explanatory. Every sentence comes from `notes.md`. Draw
+   the figure before the prose, then write the explain part: what the figure
+   cannot show. Write one chapter yourself first and review it; it is the model
+   for the rest. If the harness can run subagents, write the other chapters in
+   parallel; give each one `outline.md`, `notes.md`, the three references and
+   the model chapter.
    Otherwise write them in order.
 7. **Write the cheatsheet, the glossary, the preface and the cover last**,
    from the finished chapters. They add no new fact.
 8. **Check, look, revise.** Run the check and fix every finding. Then open the
    book and read it as the reader: step through every figure, open every
-   predict question, follow three source links. A passing check proves the
-   budget, not the teaching.
+   predict question, follow three source links. Run the review list of `references/writing.md` on every chapter. A passing check proves the
+   budget, not the teaching or the voice.
 9. **Write the Vietnamese edition** into `vi/` (see below) and check it.
 10. **Report** the path to `index.html` and its shelf URL, the chapter count, what is not in the
    book, and every claim you could not verify.
@@ -119,10 +128,13 @@ the check, write the same pages into `<book-dir>/vi/`:
 
 - The same file names, the same `<html data-book>`, and `<html lang="vi">`.
   Copy `book.css` and `book.js` into `vi/` too, so the folder is a whole book.
-- Translate the prose only. Code, identifiers, the labels inside a figure and
+- Read `references/vietnamese.md` first. Write each part again in
+  Vietnamese from the figure and the outline; do not translate sentence by
+  sentence.
+- Only the prose changes. Code, identifiers, the labels inside a figure and
   the technical terms of the glossary stay in English: the reader meets those
   words in the source. The glossary translates each definition, not the term.
-- Add no fact and drop none. A sentence stays short in Vietnamese too.
+- Add no fact and drop none. Use the fixed labels of `vietnamese.md`.
 - Run the check on `vi/` as well. It reads `lang="vi"` and counts 1.5
   syllables as one word, because Vietnamese puts a space between syllables.
 

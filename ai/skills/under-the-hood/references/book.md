@@ -25,7 +25,8 @@ The shape follows books such as *Designing Data-Intensive Applications*: a
 preface that says who the book is for, parts that group chapters, a contents
 page that reads as an outline, a summary and references at the end of every
 chapter, and a glossary at the back. Like that book, every chapter argues
-from a problem to a trade-off. Unlike it, a figure replaces most of the prose.
+from a problem to a trade-off. Unlike it, the book is short: one figure carries the structure of each
+chapter, and two or three paragraphs explain it.
 
 | A printed book has | This book has |
 | --- | --- |
@@ -71,6 +72,7 @@ marked with `data-part`.
 | `question` | `<h1>` | The question in the reader's own words. Not a topic. "Where does useState keep my state?", not "Hook storage". |
 | `answer` | `<p class="lede">` | The whole answer, at once. A reader who stops here still learned it. |
 | figure | `<figure class="trace" data-trace>` | Required. One stepped diagram; a second only when the chapter needs two views. See `diagrams.md`. |
+| `explain` | `<section>` with an `<h2>` and two or three `<p>` | Required. Headed "How it works". The prose that teaches: it defines the chapter's terms, explains the mechanism the figure showed and why it works that way, and walks the running example with real values. See `writing.md`, "The explaining paragraph". |
 | `decision` | `<section>` with `<dl class="decision">` | The four rows: obvious way, where it breaks, what the tool does, what it costs. At most two per chapter. Required at least once in the book; aim for one in every zoom chapter. |
 | `code` | `<section>` with `<pre>` | Real code or a real command with its real output. 15 lines or fewer. Cut with `…`, never rewrite. Name the file and line in the sources. |
 | `predict` | `<section>` with `<details>` | Required. One or two questions the reader can answer only by running the mechanism in their head. The answer hides in the `<details>`. |
@@ -88,16 +90,17 @@ navigation do not count.
 
 | What | Budget |
 | --- | --- |
-| Prose in one chapter | 400 words |
-| The answer | 35 words |
-| One step of a figure | 28 words |
+| Prose in one chapter | 750 words |
+| The answer | 45 words |
+| One step of a figure | 36 words |
+| One paragraph of the explain part | 80 words |
 | Any other paragraph, list item, cell or definition row | 45 words |
-| One sentence | 24 words |
+| One sentence | 30 words |
 | Steps in one figure | 3 to 8 |
 | Summary items | 2 to 4 |
 | One glossary definition | 30 words |
 | The cheatsheet | 350 words |
-| The preface | 200 words |
+| The preface | 250 words |
 
 A chapter over budget holds two ideas. Split it; do not squeeze it.
 
