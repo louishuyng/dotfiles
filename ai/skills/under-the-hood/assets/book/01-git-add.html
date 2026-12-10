@@ -22,6 +22,7 @@
   <main id="main" class="shell">
     <p class="meta" data-part="where">Chapter 1 of 2 · Zoom: the object store</p>
     <h1 data-part="question">Where does my file go when I run git add?</h1>
+    <p class="scene" data-part="scene">You run <code>git add hello.txt</code>, then delete the file by accident before you commit. <code>git checkout hello.txt</code> brings it back.</p>
     <p class="lede" data-part="answer">Git stores the content in <code>.git/objects</code> under the name of its own hash. The index records which path points at it.</p>
 
     <figure class="trace" data-trace="spot">
@@ -73,6 +74,18 @@
       <h2>How it works</h2>
       <p><code>git add</code> does two things. It writes the content of the file into the object store as a <em>blob</em>, an object that holds bytes and nothing else. Then it updates the <em>index</em>, the list of paths that the next commit will contain, so that <code>hello.txt</code> points at that blob.</p>
       <p>The name of the blob is the SHA-1 hash of a short header plus the content. Because the name is computed from the bytes, the same content always gets the same name, on any machine. That is why the text <code>hello</code> is stored as <code>ce0136…</code> everywhere, and why two files with equal content share one blob.</p>
+      <figure class="aid">
+        <ol class="strip">
+          <li><small>content</small><b>hello</b></li>
+          <li><small>SHA-1 of header + bytes</small><b>ce0136…</b></li>
+          <li class="hit"><small>file in .git/objects</small><b>ce/0136…</b></li>
+        </ol>
+        <figcaption>The path of a blob is computed from its content, so equal content has one path.</figcaption>
+      </figure>
+      <aside class="callout yours">
+        <h3>In your work</h3>
+        <p>Content you have added once is in the object store, even if you never commit it. <code>git fsck --lost-found</code> lists such blobs.</p>
+      </aside>
     </section>
 
     <section data-part="decision">
@@ -93,10 +106,14 @@
       <h2>See it yourself</h2>
 <pre>$ printf 'hello\n' &gt; hello.txt
 $ git add hello.txt
-$ find .git/objects -type f
+$ find .git/objects -type f                              <b class="ref">1</b>
 <span class="out">.git/objects/ce/013625030ba8dba906f756967f9e9ca394464a</span>
-$ git ls-files --stage
+$ git ls-files --stage                                   <b class="ref">2</b>
 <span class="out">100644 ce013625030ba8dba906f756967f9e9ca394464a 0	hello.txt</span></pre>
+      <ol class="notes">
+        <li>One file exists after <code>git add</code>. Its folder and name are the hash.</li>
+        <li>The index holds the mode, the blob hash and the path.</li>
+      </ol>
     </section>
 
     <section data-part="predict">
@@ -115,6 +132,8 @@ $ git ls-files --stage
         <li>The <a class="term" href="glossary.html#index" title="The file .git/index: one line per path, with the blob that the next commit will use.">index</a> maps each path to a blob.</li>
       </ul>
     </section>
+
+    <p class="next" data-part="next">The blob has no name and no history yet. <a href="02-commit.html">Chapter 2</a> shows what <code>git commit</code> adds.</p>
 
     <footer data-part="sources">
       <h2 class="meta">Sources · checked on Git 2.56.1</h2>

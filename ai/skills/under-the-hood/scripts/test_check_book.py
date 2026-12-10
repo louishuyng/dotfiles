@@ -30,4 +30,6 @@ assert any("sentence of" in e for e in broken(chapter, "<h2>Summary</h2>", "<p>"
 assert any("only script allowed" in e for e in broken(chapter, "</body>", "<script>fetch('/x')</script></body>"))
 assert any("differs from the shipped file" in e for e in broken("book.js", "'use strict';", "'use strict'; fetch('/x');"))
 assert any('missing data-part="explain"' in e for e in broken(chapter, 'data-part="explain"', 'data-x="explain"'))
+assert any('missing data-part="scene"' in e for e in broken(chapter, 'data-part="scene"', ""))
+assert any("needs one aid" in e for e in broken("02-commit.html", 'class="strip"', 'class="row"'))
 print("ok")

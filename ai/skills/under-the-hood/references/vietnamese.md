@@ -85,6 +85,9 @@ Use these everywhere, so the two editions match part for part.
 | What React does (the tool's name) | Cách React giải quyết |
 | What it costs | Đánh đổi |
 | Predict, then open | Dự đoán trước khi mở |
+| Common mistake | Lỗi thường gặp |
+| In your code | Trong code của bạn |
+| Next: | Tiếp theo: |
 | Summary | Tóm tắt chương |
 | Sources · checked on … | Nguồn · đã kiểm tra trên … |
 | Not documented. My reading: | Tài liệu không nêu rõ. Theo cách hiểu của người viết: |

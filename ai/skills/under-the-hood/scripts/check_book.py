@@ -20,7 +20,7 @@ TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "book"
 
 # Word budgets. references/book.md states the same numbers; change both together.
 CHAPTERS = (2, 12)
-CHAPTER_WORDS = 750
+CHAPTER_WORDS = 800
 BLOCK_WORDS = 45
 EXPLAIN_WORDS = 80
 SENTENCE_WORDS = 30
@@ -32,7 +32,11 @@ GLOSSARY_WORDS = 30
 CHEATSHEET_WORDS = 350
 PREFACE_WORDS = 250
 
-CHAPTER_PARTS = ("question", "answer", "explain", "predict", "summary", "sources")
+CHAPTER_PARTS = ("question", "scene", "answer", "explain", "predict", "summary", "sources")
+# Small illustrations inside the prose; a chapter needs at least one.
+AIDS = {"strip", "compare", "notes"}
+# Their cells are labels of a drawing, not prose.
+LABELLED = {"strip", "compare"}
 VOID = {"meta", "link", "br", "img", "hr", "input", "source", "wbr", "col"}
 BLOCKS = {"p", "li", "dd", "dt", "summary", "h1", "h2", "h3", "figcaption", "td", "th"}
 # Not prose: drawings, code, the source list and the navigation.
@@ -65,6 +69,7 @@ class Page(HTMLParser):
         self.blocks: list[dict] = []  # {tag, part, step, text}
         self.traces: list[dict] = []  # {steps: [[id, ...]], ids: set, named: bool}
         self.details = 0
+        self.aids = 0
         self.summary_items = 0
         self.source_links = 0
 
@@ -102,6 +107,8 @@ class Page(HTMLParser):
             self.traces.append({"steps": [], "ids": set(), "named": False, "stepped": "data-trace" in attrs})
         if tag == "svg" and self.traces:
             self.traces[-1]["named"] = attrs.get("role") == "img" and bool(attrs.get("aria-labelledby"))
+        if AIDS & set(attrs.get("class", "").split()):
+            self.aids += 1
         if tag == "details" and in_main:
             self.details += 1
         if tag == "li" and self.part() == "summary":
@@ -122,7 +129,7 @@ class Page(HTMLParser):
                 return
 
     def skipped(self) -> bool:
-        return self.inside(lambda t, a: t in SKIPPED_TAGS or a.get("data-part") == "sources")
+        return self.inside(lambda t, a: t in SKIPPED_TAGS or a.get("data-part") == "sources" or LABELLED & set(a.get("class", "").split()))
 
     def handle_data(self, data: str) -> None:
         if not self.blocks or self.skipped() or not self.inside(lambda t, _: t in BLOCKS):
@@ -237,6 +244,8 @@ def check_book(book: Path) -> list[str]:
                 errors.append(f'{name}: missing data-part="{part}"')
         if not any(trace["stepped"] for trace in page.traces):
             errors.append(f"{name}: needs one stepped figure (<figure class=\"trace\" data-trace>)")
+        if page.aids < 1:
+            errors.append(f'{name}: needs one aid in the prose (class "strip", "compare" or "notes"); see illustration.md')
         if page.details < 1:
             errors.append(f"{name}: the predict part needs a <details> question")
         if not SUMMARY_ITEMS[0] <= page.summary_items <= SUMMARY_ITEMS[1]:

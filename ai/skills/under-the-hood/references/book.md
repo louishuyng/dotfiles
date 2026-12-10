@@ -70,14 +70,17 @@ marked with `data-part`.
 | --- | --- | --- |
 | `where` | `<p class="meta">` | "Chapter 3 of 9 · Zoom: the scheduler". |
 | `question` | `<h1>` | The question in the reader's own words. Not a topic. "Where does useState keep my state?", not "Hook storage". |
+| `scene` | `<p class="scene">` | Required. One or two sentences: a moment from the reader's own work where this question bites. "You call `setCount(1)` and log `count` on the next line. The console prints 0." No story, no character, no drama. |
 | `answer` | `<p class="lede">` | The whole answer, at once. A reader who stops here still learned it. |
 | figure | `<figure class="trace" data-trace>` | Required. One stepped diagram; a second only when the chapter needs two views. See `diagrams.md`. |
 | `explain` | `<section>` with an `<h2>` and two or three `<p>` | Required. Headed "How it works". The prose that teaches: it defines the chapter's terms, explains the mechanism the figure showed and why it works that way, and walks the running example with real values. See `writing.md`, "The explaining paragraph". |
+| aids | `.strip`, `.compare`, `.notes`, `.callout` | At least one strip, compare or annotated code block in every chapter, placed beside the paragraph it shows. See `illustration.md`. |
 | `decision` | `<section>` with `<dl class="decision">` | The four rows: obvious way, where it breaks, what the tool does, what it costs. At most two per chapter. Required at least once in the book; aim for one in every zoom chapter. |
 | `code` | `<section>` with `<pre>` | Real code or a real command with its real output. 15 lines or fewer. Cut with `…`, never rewrite. Name the file and line in the sources. |
 | `predict` | `<section>` with `<details>` | Required. One or two questions the reader can answer only by running the mechanism in their head. The answer hides in the `<details>`. |
 | `summary` | `<section>` | Required. Headed "Summary". Two to four lines to remember. These become the cheatsheet. |
 | `sources` | `<footer>` | Required. Every source the chapter used, as links, and the version checked. |
+| `next` | `<p class="next">` | Placed right after the summary, before the sources. In every chapter but the last. One sentence that names what this chapter left open and links to the chapter that answers it. |
 | pager | `<nav class="pager">` | Back and next. |
 
 Leave `decision` or `code` out when the chapter has nothing true to put there.
@@ -85,12 +88,12 @@ Never leave out the figure, the predict question or the sources.
 
 ## Word budgets
 
-The check enforces every row. Code, diagram labels, the source list and the
-navigation do not count.
+The check enforces every row. Code, diagram labels, the cells of a strip or a compare, the source list and
+the navigation do not count.
 
 | What | Budget |
 | --- | --- |
-| Prose in one chapter | 750 words |
+| Prose in one chapter | 800 words |
 | The answer | 45 words |
 | One step of a figure | 36 words |
 | One paragraph of the explain part | 80 words |

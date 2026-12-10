@@ -112,6 +112,7 @@ caption, not an explanation.
 
 | Part | How to write it | Example |
 | --- | --- | --- |
+| Scene | A moment the reader has lived, in one or two plain sentences with real values. It makes the question theirs before you answer it. | "You call `setCount(count + 1)` three times in one click handler. The counter goes up by 1." |
 | Answer | The direct answer in literal terms, one or two sentences. No teaser. | "`setState` does not change the state. It queues an update object, and React computes the new state during the next render." |
 | Step of a figure | A caption for what is lit: a bold label that names the event, then what happens, with the real names. | "**The update object is created.** It stores the action and the lane. `hook.memoizedState` is unchanged." |
 | Last step | What the whole trace established, stated as a fact. | "After all seven steps the state is still 0. The call recorded an update and scheduled a render." |
@@ -121,6 +122,7 @@ caption, not an explanation.
 | What it costs | The price, as a plain fact the reader will meet. | "Inside the handler, `count` still holds the value from the last render." |
 | Code heading and lead | Say what the code is and what to look for. | "The update object, as `dispatchSetState` builds it" |
 | Predict | A situation from the reader's work and a precise question. | "`count` is 10. You call `setCount(10)`. Does `Counter` run again?" |
+| Next | What is still open, and the chapter that closes it. A fact and a link, not a teaser. | "The update is queued, but nothing has rendered yet. Chapter 5 shows what starts the render." |
 | Summary | Two to four statements the reader can now make, each complete and literal. | "`setState` creates an update object; it does not assign the state." |
 
 ## Rules
@@ -141,6 +143,25 @@ caption, not an explanation.
    that carries real doubt stays; one that only sounds careful goes.
 10. **No filler.** Cut "it is important to note", "basically", "in order
     to", "this allows us to".
+
+## Keeping the reader
+
+A reader keeps reading when the page keeps answering questions they have.
+That comes from structure, not from excitement in the wording.
+
+- **Start from their experience.** The scene shows a result they have seen
+  and could not explain. The chapter then explains it.
+- **Use their code.** Examples are a handler, a component, a `console.log`:
+  things they wrote last week. Internals come second, to explain the first.
+- **Show, then tell.** Put the values in an aid (`illustration.md`) and let
+  the paragraph give the reason.
+- **Let them check themselves.** The predict question comes after the
+  explanation and asks for one step beyond it.
+- **Close the loop, open the next.** The summary answers the title. The
+  `next` line names what is still unexplained.
+
+Never use suspense, exclamation, praise of the tool or of the reader, or a
+question you do not answer on the same page.
 
 ## Review before the check
 

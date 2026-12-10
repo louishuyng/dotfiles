@@ -49,14 +49,14 @@ a:hover { text-decoration-color: currentColor; }
 /* ── Type ─────────────────────────────────────────────────── */
 h1, h2, h3 { font-weight: 450; text-wrap: balance; }
 h1 { max-width: 22ch; font-size: clamp(2rem, 3vw + 1rem, 2.5rem); line-height: 1.2; letter-spacing: -0.05em; }
-h2 { font-size: 1.25rem; line-height: 1.75rem; letter-spacing: -0.02em; }
+h2 { font-size: 1.375rem; line-height: 1.875rem; font-weight: 600; letter-spacing: -0.02em; }
 h3 { font-size: 1rem; line-height: 1.5rem; }
 p, li, dd { text-wrap: pretty; overflow-wrap: anywhere; }
 strong, dt { color: var(--text); font-weight: 500; }
 .lede { font-size: 1.25rem; line-height: 1.875rem; }
 .meta, figcaption { font-size: 0.8125rem; line-height: 1.25rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
 code, kbd, pre { font-family: var(--font-mono); font-size: 0.8125rem; }
-:not(pre) > code { padding: 1px 4px; background: var(--gray-100); border-radius: 4px; }
+:not(pre) > code { font-size: 0.875em; padding: 1px 4px; background: var(--gray-100); border-radius: 4px; }
 pre { padding: 16px; line-height: 1.375rem; overflow-x: auto; background: var(--gray-100); border-radius: 8px; }
 pre .out, pre .c { color: var(--text-2); }
 pre .k { color: var(--purple); }
@@ -104,7 +104,12 @@ html { scroll-padding-top: calc(var(--bar-height) + 16px); }
 .shell > figure, .shell > .wide { max-width: none; }
 .shell > * + * { margin-top: 24px; }
 .shell > * + :is(section, figure, footer, nav) { margin-top: 56px; }
-section > * + * { margin-top: 12px; }
+section > * + * { margin-top: 16px; }
+section > h2 + * { margin-top: 12px; }
+section > * + h2 { margin-top: 40px; }
+/* Vietnamese stacks two marks on one vowel; it needs more room between lines. */
+:lang(vi) body { line-height: 1.875rem; }
+:lang(vi) .lede { line-height: 2rem; }
 ul, ol { padding-left: 1.25em; }
 li + li { margin-top: 8px; }
 
@@ -163,6 +168,35 @@ details > :not(summary) { padding: 0 16px 14px; color: var(--text-2); }
 table { width: 100%; border-collapse: collapse; font-size: 0.875rem; line-height: 1.375rem; }
 th, td { padding: 8px 12px 8px 0; text-align: start; vertical-align: top; border-top: 1px solid var(--border); }
 th { color: var(--text-2); font-weight: 400; }
+
+/* ── Aids inside the prose ────────────────────────────────── */
+.scene { padding-left: 16px; color: var(--text-2); border-left: 2px solid var(--border-strong); }
+.strip { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 28px; padding: 0; list-style: none; }
+.strip li { position: relative; display: grid; gap: 2px; min-width: 88px; margin: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; }
+.strip li:not(:last-child)::after { content: "→"; position: absolute; right: -21px; top: 50%; translate: 0 -50%; color: var(--text-2); }
+.strip small { font-family: var(--font-mono); font-size: 0.75rem; line-height: 1rem; color: var(--text-2); }
+.strip b { font-family: var(--font-mono); font-size: 0.9375rem; font-weight: 500; }
+.strip .hit { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+figure.aid figcaption { margin-top: 8px; }
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.compare > div { display: grid; align-content: start; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; }
+.compare h3 { font-weight: 600; }
+.compare .result { font-family: var(--font-mono); font-size: 0.875rem; }
+.compare .bad .result { color: var(--red); }
+.compare .good .result { color: var(--green); }
+@media (max-width: 640px) { .compare { grid-template-columns: 1fr; } }
+pre .ref, .notes li::before { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 600; line-height: 1; color: var(--bg); background: var(--blue); border-radius: 50%; }
+/* Sticky: on a line longer than the block, the marker stays at the visible right edge. */
+pre .ref { position: sticky; right: 0; margin-left: 8px; user-select: none; }
+pre .ref span { color: inherit; }
+.notes { padding: 0; list-style: none; counter-reset: note; font-size: 0.9375rem; line-height: 1.5rem; }
+.notes li { position: relative; padding-left: 32px; counter-increment: note; }
+.notes li::before { content: counter(note); position: absolute; left: 0; top: 2px; }
+.callout { padding: 14px 18px; border-left: 3px solid var(--amber); background: color-mix(in srgb, var(--amber) 8%, transparent); border-radius: 0 8px 8px 0; }
+.callout.yours { border-left-color: var(--teal); background: color-mix(in srgb, var(--teal) 8%, transparent); }
+.callout h3 { font-size: 0.875rem; font-weight: 600; }
+.callout h3 + * { margin-top: 4px; }
+.next { color: var(--text-2); }
 
 /* ── Trace: one diagram, stepped ──────────────────────────── */
 .trace svg { display: block; width: 100%; height: auto; }

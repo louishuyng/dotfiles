@@ -21,13 +21,16 @@ The reader has ADHD. Three things follow, and they are the skill:
   that goes over. The budgets leave room to explain, not to pad. Do not raise
   one. Cut, or split the chapter.
 - **Every chapter has the same shape**, so the reader never wonders where they
-  are: question, answer, picture, explanation, decision, code, predict, summary.
+  are: question, scene, answer, picture, explanation with its aids, decision,
+  code, predict, summary, the line to the next chapter.
 
 | File | Owns |
 | --- | --- |
 | `references/book.md` | The parts of the book, the preface, the parts of a chapter, the cheatsheet, the glossary, every budget |
 | `references/reader.md` | Who the book is for: the reader card every writer gets |
 | `references/writing.md` | The register of a good technical book: real terms, literal verbs, paragraphs that explain; what each part reads like; the review list |
+| `references/illustration.md` | The small aids inside the prose: strip, compare, annotated code, callout; when to use each |
+| `references/typography.md` | What the page styles are for, and the rules that keep a page easy to scan |
 | `references/vietnamese.md` | The Vietnamese edition: written, not translated, in a book's register; calques, terms, fixed labels |
 | `references/diagrams.md` | The stepped diagram: markup, the two modes, node kinds, limits |
 | `assets/book/` | A working sample book. `book.css` and `book.js` are copied verbatim; the pages show every part in use |
@@ -68,13 +71,14 @@ The reader has ADHD. Three things follow, and they are the skill:
    user names one.
    A book in the default folder appears on the shelf at
    http://stacks.localhost/<tool>-<spine>/ with no further step.
-6. **Write the chapters.** Read `references/reader.md`, `references/writing.md`
-   and `references/diagrams.md` first. Write to the one reader on the card,
+6. **Write the chapters.** Read `references/reader.md`, `references/writing.md`,
+   `references/diagrams.md`, `references/illustration.md` and
+   `references/typography.md` first. Write to the one reader on the card,
    in the register `writing.md` sets: precise, plain, explanatory. Every sentence comes from `notes.md`. Draw
    the figure before the prose, then write the explain part: what the figure
    cannot show. Write one chapter yourself first and review it; it is the model
    for the rest. If the harness can run subagents, write the other chapters in
-   parallel; give each one `outline.md`, `notes.md`, the three references and
+   parallel; give each one `outline.md`, `notes.md`, the five references and
    the model chapter.
    Otherwise write them in order.
 7. **Write the cheatsheet, the glossary, the preface and the cover last**,
