@@ -131,7 +131,9 @@ the check, write the same pages into `<book-dir>/vi/`:
 `scripts/library.mjs` serves the default folder and lists every book at
 http://stacks.localhost, drawn as a bookshelf. A cover opens the book as a spread: its thesis on the left, its chapters and
 the reader's progress on the right. A search covers titles and chapter
-questions. Its styles are in `assets/shelf/`. It reads the folder on each request, so a new book needs no
+questions. `/vi/` is the same shelf in Vietnamese, with each book's Vietnamese
+edition; the header has the same language menu and theme button as a book.
+Its styles are in `assets/shelf/`. It reads the folder on each request, so a new book needs no
 restart.
 
 ```sh

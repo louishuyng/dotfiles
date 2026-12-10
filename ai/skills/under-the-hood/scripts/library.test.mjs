@@ -17,5 +17,5 @@ test('shelf lists only folders with a cover, with title, thesis and chapters', a
   await mkdir(path.join(root, 'git-commit'));
   await mkdir(path.join(root, 'draft'));
   await writeFile(path.join(root, 'git-commit/index.html'), '<html data-book="git-commit"><main><p class="meta">Git 2 · 1 chapter</p><h1>Git <b>commit</b></h1><p class="lede" data-part="thesis">A folder of files.</p><li><a href="01-add.html">Where does it go?<span class="meta">x</span></a></li></main>');
-  assert.deepEqual(await shelf(root), [{ folder: 'git-commit', vi: false, slug: 'git-commit', title: 'Git commit', meta: 'Git 2 · 1 chapter', thesis: 'A folder of files.', chapters: [{ href: '01-add.html', question: 'Where does it go?' }] }]);
+  assert.deepEqual(await shelf(root), [{ folder: 'git-commit', slug: 'git-commit', title: 'Git commit', meta: 'Git 2 · 1 chapter', thesis: 'A folder of files.', chapters: [{ href: '01-add.html', question: 'Where does it go?' }], vi: null }]);
 });

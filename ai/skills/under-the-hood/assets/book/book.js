@@ -239,7 +239,7 @@
       // Back to the shelf that serves this folder, under the shelf's own mark. A book opened as a file has none.
       const home = document.createElement('a');
       home.className = 'home';
-      home.href = inVi ? '../../' : '../';
+      home.href = inVi ? '../../vi/' : '../';
       home.title = t.shelf;
       home.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="shelf-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b9eff"/><stop offset="1" stop-color="#0ac7b4"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#shelf-mark)"/><rect x="13" y="20" width="10" height="28" rx="2.5" fill="#fff" fill-opacity=".95"/><rect x="25" y="13" width="10" height="35" rx="2.5" fill="#fff" fill-opacity=".7"/><rect x="39" y="18" width="10" height="30" rx="2.5" fill="#fff" fill-opacity=".45" stroke="#fff" stroke-opacity=".85" stroke-width="1.2" transform="rotate(-14 49 48)"/><rect x="9" y="48" width="46" height="4.5" rx="2.25" fill="#fff"/></svg><span></span>';
       home.lastChild.textContent = t.shelf;

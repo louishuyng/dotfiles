@@ -8,17 +8,26 @@
 @import url("./tokens.css");
 @import url("./base.css");
 
-.bar { position: sticky; top: 0; z-index: var(--z-sticky-nav); display: flex; align-items: center; gap: var(--space-lg); padding: var(--space-sm) var(--gutter); background: var(--color-paper); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.bar { position: sticky; top: 0; z-index: var(--z-sticky-nav); display: flex; align-items: center; gap: var(--space-sm) var(--space-lg); min-height: 56px; padding: var(--space-xs) var(--gutter); background: color-mix(in oklab, var(--color-paper-2) 82%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); border-bottom: var(--rule-hair) solid var(--color-rule); }
 .wordmark { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-lg); letter-spacing: var(--tracking-display); white-space: nowrap; }
 .wordmark img { width: 28px; height: 28px; }
 .search { flex: 1; max-width: 560px; margin-inline: auto; }
-.search input { width: 100%; min-height: 44px; padding: 0 var(--space-md); color: var(--color-ink); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); }
+.search input { width: 100%; min-height: 40px; padding: 0 var(--space-md); color: var(--color-ink); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); }
 .search input::placeholder { color: var(--color-muted); }
 .search input:hover { border-color: var(--color-muted); }
 .count { color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
-.theme { min-height: 44px; padding: 0 var(--space-sm); color: var(--color-ink-2); font-size: var(--text-sm); background: none; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); cursor: pointer; }
-.theme:hover { color: var(--color-ink); border-color: var(--color-muted); }
-.theme:active { background: var(--color-paper-2); }
+/* The same controls as a book's header: a flag menu and a theme button. */
+.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2xs); min-width: 36px; min-height: 36px; padding: 0 var(--space-xs); color: var(--color-ink-2); list-style: none; background: none; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); cursor: pointer; }
+.tool::-webkit-details-marker { display: none; }
+.tool:hover, .lang[open] > .tool { color: var(--color-ink); background: var(--color-paper-3); border-color: var(--color-muted); }
+.tool:active { background: var(--color-paper-2); }
+.tool svg:not(.flag) { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.flag { flex: none; width: 20px; height: 14px; border-radius: 2px; }
+.lang { position: relative; }
+.lang > ul { position: absolute; right: 0; top: calc(100% + 6px); min-width: 180px; margin: 0; padding: var(--space-2xs); list-style: none; font-size: var(--text-sm); background: var(--color-paper); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); }
+.lang li a { display: flex; align-items: center; gap: var(--space-sm); min-height: 40px; padding: 0 var(--space-xs); text-decoration: none; border-radius: var(--radius-card); }
+.lang li a:hover { background: var(--color-paper-2); }
+.lang li a[aria-current]::after { content: "✓"; margin-left: auto; color: var(--color-book-5); }
 
 main { padding: var(--space-xl) var(--gutter) var(--space-3xl); }
 .note { padding-block: var(--space-xl); color: var(--color-ink-2); }
@@ -77,6 +86,8 @@ dialog::backdrop { background: var(--color-scrim); }
   .bar { flex-wrap: wrap; gap: var(--space-sm); }
   .search { order: 3; flex-basis: 100%; max-width: none; }
   .count { margin-left: auto; }
+  .wordmark { margin-right: auto; }
+  .count { display: none; }
   .stacks { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .stacks > li { padding: 0 var(--space-xs); }
   .cover { padding: var(--space-md) var(--space-sm) var(--space-sm) var(--space-md); }
@@ -84,6 +95,9 @@ dialog::backdrop { background: var(--color-scrim); }
   .page { padding: var(--space-lg); }
 }
 @media (prefers-reduced-motion: no-preference) {
+  /* The same cross-fade as a page turn inside a book. */
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-micro); }
   dialog[open] { animation: open var(--dur-short) var(--ease-out); }
   @keyframes open { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
 }
