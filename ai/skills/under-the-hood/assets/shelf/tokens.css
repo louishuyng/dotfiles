@@ -1,0 +1,24 @@
+:root {
+  /* light-dark(light, dark): the system picks, the theme button overrides. Same values as the books. */
+  color-scheme: light dark;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  --color-paper: light-dark(oklch(98.4% 0.004 90), oklch(0% 0 0)); --color-paper-2: light-dark(oklch(95.2% 0.006 90), oklch(14.5% 0 0)); --color-paper-3: light-dark(oklch(88% 0.008 90), oklch(21.8% 0 0));
+  --color-ink: light-dark(oklch(22.5% 0.004 90), oklch(94.6% 0 0)); --color-ink-2: light-dark(oklch(47% 0.008 90), oklch(71% 0 0)); --color-muted: light-dark(oklch(55% 0.008 90), oklch(62% 0 0));
+  --color-rule: light-dark(oklch(0% 0 0 / 0.14), oklch(100% 0 0 / 0.14)); --color-scrim: light-dark(oklch(0% 0 0 / 0.45), oklch(0% 0 0 / 0.72));
+  --color-accent: light-dark(oklch(48% 0.19 258), oklch(71.5% 0.145 250)); --color-accent-ink: light-dark(oklch(98.4% 0.004 90), oklch(15% 0 0)); --color-focus: var(--color-accent);
+  /* One of these per book, picked from its folder name. */
+  --color-book-1: light-dark(oklch(48% 0.19 258), oklch(71.5% 0.145 250)); --color-book-2: light-dark(oklch(50% 0.09 185), oklch(74% 0.13 185)); --color-book-3: light-dark(oklch(52% 0.12 75), oklch(77% 0.16 75)); --color-book-4: light-dark(oklch(48% 0.19 305), oklch(70% 0.17 310)); --color-book-5: light-dark(oklch(49% 0.13 150), oklch(73% 0.14 150)); --color-book-6: light-dark(oklch(52% 0.2 25), oklch(69% 0.2 22));
+  --font-display: "Geist", ui-sans-serif, system-ui, sans-serif; --font-body: "Geist", ui-sans-serif, system-ui, sans-serif; --font-outlier: "Geist Mono", ui-monospace, monospace;
+  --display-weight: 550;
+  --radius-card: 6px; --radius-control: 8px; --radius-pill: 999px; --rule-hair: 1px; --shadow-card: none;
+  --tracking-display: -0.02em;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en" data-book="git-commit">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Where does my file go on git add? · Git commit, under the hood</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="book.css">
+  <script src="book.js"></script>
+</head>
+<body data-chapter>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="bar">
+    <a href="index.html">Git commit, under the hood</a>
+    <nav aria-label="Book">
+      <a href="cheatsheet.html">Cheatsheet</a>
+      <a href="glossary.html">Glossary</a>
+    </nav>
+  </header>
+
+  <main id="main" class="shell">
+    <p class="meta" data-part="where">Chapter 1 of 2 · Zoom: the object store</p>
+    <h1 data-part="question">Where does my file go when I run git add?</h1>
+    <p class="lede" data-part="answer">Git stores the content in <code>.git/objects</code> under the name of its own hash. The index notes which path points at it.</p>
+
+    <figure class="trace" data-trace="spot">
+      <div class="trace-scroll">
+        <svg viewBox="0 0 960 260" role="img" aria-labelledby="c1-title c1-desc">
+          <title id="c1-title">What git add writes</title>
+          <desc id="c1-desc">The file content is hashed, stored as a blob in .git/objects, and recorded by path in .git/index.</desc>
+          <defs>
+            <marker id="c1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path class="arrowhead" d="M0 0 L10 5 L0 10 z"/>
+            </marker>
+          </defs>
+          <path id="c1-e1" class="edge" d="M240 130 H372" marker-end="url(#c1-arrow)"/>
+          <path id="c1-e2" class="edge" d="M580 115 C650 115 650 60 712 60" marker-end="url(#c1-arrow)"/>
+          <path id="c1-e3" class="edge" d="M580 145 C650 145 650 200 712 200" marker-end="url(#c1-arrow)"/>
+          <g id="c1-wd" class="node input">
+            <rect x="40" y="90" width="200" height="80" rx="8"/>
+            <text x="60" y="124">hello.txt</text>
+            <text class="sub" x="60" y="148">working folder</text>
+          </g>
+          <g id="c1-hash" class="node focal">
+            <rect x="380" y="90" width="200" height="80" rx="8"/>
+            <text x="400" y="124">Hash the content</text>
+            <text class="sub" x="400" y="148">SHA-1 → ce0136…</text>
+          </g>
+          <g id="c1-store" class="node store">
+            <rect x="720" y="20" width="200" height="80" rx="8"/>
+            <text x="740" y="54">.git/objects</text>
+            <text class="sub" x="740" y="78">blob ce0136…</text>
+          </g>
+          <g id="c1-index" class="node store">
+            <rect x="720" y="160" width="200" height="80" rx="8"/>
+            <text x="740" y="194">.git/index</text>
+            <text class="sub" x="740" y="218">hello.txt → ce0136…</text>
+          </g>
+        </svg>
+      </div>
+      <ol class="steps">
+        <li data-on="c1-wd"><b>You save hello.txt.</b> Git has not looked at it yet. Nothing inside <code>.git</code> changed.</li>
+        <li data-on="c1-wd c1-e1 c1-hash"><b>git add reads the content.</b> Git hashes a short header plus the bytes. The text <code>hello</code> gives <code>ce0136…</code> on every machine.</li>
+        <li data-on="c1-hash c1-e2 c1-store"><b>Git stores a blob.</b> The compressed content lands in <code>.git/objects/ce/0136…</code>. The hash is its file name.</li>
+        <li data-on="c1-hash c1-e3 c1-index"><b>The index takes a note.</b> One line: path <code>hello.txt</code> points at blob <code>ce0136…</code>.</li>
+        <li data-on="c1-store c1-index"><b>Notice what is missing.</b> The blob holds no file name. Only the index knows it.</li>
+      </ol>
+      <figcaption>Press <kbd>→</kbd> to step. Each step lights the parts that act.</figcaption>
+    </figure>
+
+    <section data-part="decision">
+      <h2>Why name a file by its hash?</h2>
+      <dl class="decision">
+        <dt>Obvious way</dt>
+        <dd>Store each version under its path and a version number.</dd>
+        <dt>Where it breaks</dt>
+        <dd>The same content gets stored twice. A damaged file looks like any other.</dd>
+        <dt>What Git does</dt>
+        <dd>The name is the hash of the content. Same bytes, same name, stored once. One changed bit gives a different name.</dd>
+        <dt>What it costs</dt>
+        <dd>A stored <a class="term" href="glossary.html#object" title="One file in .git/objects: a blob, a tree or a commit, named by its hash.">object</a> can never be edited. A change always makes a new object.</dd>
+      </dl>
+    </section>
+
+    <section data-part="code">
+      <h2>See it yourself</h2>
+<pre>$ printf 'hello\n' &gt; hello.txt
+$ git add hello.txt
+$ find .git/objects -type f
+<span class="out">.git/objects/ce/013625030ba8dba906f756967f9e9ca394464a</span>
+$ git ls-files --stage
+<span class="out">100644 ce013625030ba8dba906f756967f9e9ca394464a 0	hello.txt</span></pre>
+    </section>
+
+    <section data-part="predict">
+      <h2>Predict, then open</h2>
+      <details>
+        <summary>You add copy.txt with the same content. How many blobs exist now?</summary>
+        <p>One. Same bytes give the same hash, so the same file. The index now has two lines that point at it.</p>
+      </details>
+    </section>
+
+    <section data-part="summary">
+      <h2>Summary</h2>
+      <ul>
+        <li><code>git add</code> already saves your content. Commit only records it.</li>
+        <li>A <a class="term" href="glossary.html#blob" title="File content only, stored under the hash of that content. No name, no date.">blob</a> is content without a name.</li>
+        <li>The <a class="term" href="glossary.html#index" title="The file .git/index: one line per path, with the blob that the next commit will use.">index</a> maps each path to a blob.</li>
+      </ul>
+    </section>
+
+    <footer data-part="sources">
+      <h2 class="meta">Sources · checked on Git 2.56.1</h2>
+      <ol>
+        <li><a href="https://git-scm.com/book/en/v2/Git-Internals-Git-Objects">Pro Git, 10.2 Git Objects</a>: blob storage, the header, the hash.</li>
+        <li><a href="https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F">Pro Git, 1.3 What is Git?</a>: integrity through checksums.</li>
+        <li>The commands above, run in an empty repository.</li>
+      </ol>
+    </footer>
+
+    <nav class="pager" aria-label="Chapters">
+      <a href="preface.html"><span class="meta">Back</span>Preface</a>
+      <a href="02-commit.html"><span class="meta">Next</span>What is a commit, really?</a>
+    </nav>
+  </main>
+</body>
+</html>

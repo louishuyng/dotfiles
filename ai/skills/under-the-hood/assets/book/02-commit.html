@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en" data-book="git-commit">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>What is a commit, really? · Git commit, under the hood</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="book.css">
+  <script src="book.js"></script>
+</head>
+<body data-chapter>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="bar">
+    <a href="index.html">Git commit, under the hood</a>
+    <nav aria-label="Book">
+      <a href="cheatsheet.html">Cheatsheet</a>
+      <a href="glossary.html">Glossary</a>
+    </nav>
+  </header>
+
+  <main id="main" class="shell">
+    <p class="meta" data-part="where">Chapter 2 of 2 · Zoom: one commit</p>
+    <h1 data-part="question">What is a commit, really?</h1>
+    <p class="lede" data-part="answer">A small text file that names one tree, its parent commits, an author and a message. A branch is a file that holds one commit hash.</p>
+
+    <figure class="trace" data-trace="build">
+      <div class="trace-scroll">
+        <svg viewBox="0 0 960 180" role="img" aria-labelledby="c2-title c2-desc">
+          <title id="c2-title">What git commit writes</title>
+          <desc id="c2-desc">HEAD names the branch main. The branch holds a commit hash. The commit names a tree. The tree names the blob for hello.txt.</desc>
+          <defs>
+            <marker id="c2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path class="arrowhead" d="M0 0 L10 5 L0 10 z"/>
+            </marker>
+          </defs>
+          <path id="c2-e1" class="edge" d="M180 90 H202" marker-end="url(#c2-arrow)"/>
+          <path id="c2-e2" class="edge" d="M370 90 H392" marker-end="url(#c2-arrow)"/>
+          <path id="c2-e3" class="edge" d="M560 90 H582" marker-end="url(#c2-arrow)"/>
+          <path id="c2-e4" class="edge" d="M750 90 H772" marker-end="url(#c2-arrow)"/>
+          <g id="c2-head" class="node input">
+            <rect x="20" y="54" width="160" height="72" rx="8"/>
+            <text x="36" y="86">HEAD</text>
+            <text class="sub" x="36" y="108">ref: …/main</text>
+          </g>
+          <g id="c2-main" class="node">
+            <rect x="210" y="54" width="160" height="72" rx="8"/>
+            <text x="226" y="86">main</text>
+            <text class="sub" x="226" y="108">one commit hash</text>
+          </g>
+          <g id="c2-commit" class="node focal">
+            <rect x="400" y="54" width="160" height="72" rx="8"/>
+            <text x="416" y="86">commit</text>
+            <text class="sub" x="416" y="108">tree, parent, who</text>
+          </g>
+          <g id="c2-tree" class="node store">
+            <rect x="590" y="54" width="160" height="72" rx="8"/>
+            <text x="606" y="86">tree</text>
+            <text class="sub" x="606" y="108">hello.txt → ce01…</text>
+          </g>
+          <g id="c2-blob" class="node store">
+            <rect x="780" y="54" width="160" height="72" rx="8"/>
+            <text x="796" y="86">blob</text>
+            <text class="sub" x="796" y="108">ce0136…</text>
+          </g>
+        </svg>
+      </div>
+      <ol class="steps">
+        <li data-on="c2-blob"><b>Start: one blob.</b> <code>git add</code> left it in the object store. It has no name and no history.</li>
+        <li data-on="c2-tree c2-e4"><b>git commit writes a tree.</b> It copies the index into an object: name, mode, blob hash. One tree per folder.</li>
+        <li data-on="c2-commit c2-e3"><b>Then a commit object.</b> Plain text: the tree hash, the parent commits, author, message.</li>
+        <li data-on="c2-main c2-e2"><b>The branch moves.</b> <code>.git/refs/heads/main</code> is a 41-byte file. It now holds the new commit hash.</li>
+        <li data-on="c2-head c2-e1"><b>HEAD names the branch.</b> <code>.git/HEAD</code> says <code>ref: refs/heads/main</code>. That is where you are.</li>
+      </ol>
+      <figcaption>Press <kbd>→</kbd> to build the chain, right to left. Every arrow is a hash stored inside the object before it.</figcaption>
+    </figure>
+
+    <section data-part="decision">
+      <h2>Why a snapshot, not a diff?</h2>
+      <dl class="decision">
+        <dt>Obvious way</dt>
+        <dd>Store the first version, then one diff per commit.</dd>
+        <dt>Where it breaks</dt>
+        <dd>Reading one version means rebuilding it from a chain of diffs.</dd>
+        <dt>What Git does</dt>
+        <dd>Every commit points at a full snapshot. A file that did not change reuses the same blob.</dd>
+        <dt>What it costs</dt>
+        <dd>A changed file is stored whole again. Git packs objects later and stores deltas to win the space back.</dd>
+      </dl>
+    </section>
+
+    <section data-part="code">
+      <h2>See it yourself</h2>
+<pre>$ git commit -m first
+$ git cat-file -p HEAD
+<span class="out">tree aaa96ced2d9a1c8e72c56b253a0e2fe78393feb7
+author Ada &lt;ada@example.com&gt; 1796873518 +0700
+committer Ada &lt;ada@example.com&gt; 1796873518 +0700
+
+first</span>
+$ git cat-file -p 'HEAD^{tree}'
+<span class="out">100644 blob ce013625030ba8dba906f756967f9e9ca394464a	hello.txt</span>
+$ cat .git/HEAD
+<span class="out">ref: refs/heads/main</span></pre>
+      <p class="meta">A first commit has no <code>parent</code> line. Every later one has at least one.</p>
+    </section>
+
+    <section data-part="predict">
+      <h2>Predict, then open</h2>
+      <details>
+        <summary>One folder holds 21 files. You change one and commit. How many new objects?</summary>
+        <p>Three: one blob, one tree, one commit. The new tree points at the 20 old blobs again.</p>
+      </details>
+    </section>
+
+    <section data-part="summary">
+      <h2>Summary</h2>
+      <ul>
+        <li>A <a class="term" href="glossary.html#commit" title="A text object: one tree hash, parent commit hashes, author, committer, message.">commit</a> is a pointer to a snapshot plus its parents.</li>
+        <li>A <a class="term" href="glossary.html#tree" title="One folder: a list of names, each with a mode and the hash of a blob or another tree.">tree</a> is where file names live.</li>
+        <li>A branch is a file with one hash. Moving it is the whole commit step.</li>
+      </ul>
+    </section>
+
+    <footer data-part="sources">
+      <h2 class="meta">Sources · checked on Git 2.56.1</h2>
+      <ol>
+        <li><a href="https://git-scm.com/book/en/v2/Git-Internals-Git-Objects">Pro Git, 10.2 Git Objects</a>: tree and commit objects.</li>
+        <li><a href="https://git-scm.com/book/en/v2/Git-Internals-Git-References">Pro Git, 10.3 Git References</a>: branches and HEAD.</li>
+        <li><a href="https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F">Pro Git, 1.3 What is Git?</a>: snapshots, not differences.</li>
+        <li><a href="https://git-scm.com/book/en/v2/Git-Internals-Packfiles">Pro Git, 10.4 Packfiles</a>: deltas inside packs.</li>
+        <li>The commands above. The object count was measured: 25 before the commit, 28 after.</li>
+      </ol>
+    </footer>
+
+    <nav class="pager" aria-label="Chapters">
+      <a href="01-git-add.html"><span class="meta">Back</span>Where does my file go?</a>
+      <a href="cheatsheet.html"><span class="meta">Next</span>Cheatsheet</a>
+    </nav>
+  </main>
+</body>
+</html>

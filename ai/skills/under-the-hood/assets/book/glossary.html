@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" data-book="git-commit">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Glossary · Git commit, under the hood</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="book.css">
+  <script src="book.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="bar">
+    <a href="index.html">Git commit, under the hood</a>
+    <nav aria-label="Book">
+      <a href="cheatsheet.html">Cheatsheet</a>
+      <a href="glossary.html" aria-current="page">Glossary</a>
+    </nav>
+  </header>
+
+  <main id="main" class="shell">
+    <h1>Glossary</h1>
+    <p class="meta">Each term links to the chapter that introduces it.</p>
+
+    <dl class="glossary">
+      <dt id="blob">Blob</dt>
+      <dd>File content only, stored under the hash of that content. No name, no date. <a href="01-git-add.html">Chapter 1</a></dd>
+      <dt id="commit">Commit</dt>
+      <dd>A text object: one tree hash, parent commit hashes, author, committer, message. <a href="02-commit.html">Chapter 2</a></dd>
+      <dt id="head">HEAD</dt>
+      <dd>The file <code>.git/HEAD</code>. It names the branch you are on. <a href="02-commit.html">Chapter 2</a></dd>
+      <dt id="index">Index</dt>
+      <dd>The file <code>.git/index</code>: one line per path, with the blob that the next commit will use. <a href="01-git-add.html">Chapter 1</a></dd>
+      <dt id="object">Object</dt>
+      <dd>One file in <code>.git/objects</code>: a blob, a tree or a commit, named by its hash. <a href="01-git-add.html">Chapter 1</a></dd>
+      <dt id="tree">Tree</dt>
+      <dd>One folder: a list of names, each with a mode and the hash of a blob or another tree. <a href="02-commit.html">Chapter 2</a></dd>
+    </dl>
+
+    <nav class="pager" aria-label="Chapters">
+      <a href="cheatsheet.html"><span class="meta">Back</span>Cheatsheet</a>
+      <a href="index.html"><span class="meta">Next</span>Contents</a>
+    </nav>
+  </main>
+</body>
+</html>

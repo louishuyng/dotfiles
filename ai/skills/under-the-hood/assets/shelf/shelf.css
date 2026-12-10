@@ -1,0 +1,89 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: oklch(0% 0 0) · accent: oklch(71.5% 0.145 250) · display: Geist · body: Geist
+ * nav: a sticky top bar with the wordmark, the search and the count · signature: a book that opens as a two-page spread · states: empty, no match, full
+ * axes: black/geist/blue · posture: app · surface: absolute · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H4 E4 S4 R4 V3 · weakest: P, a shelf is the expected picture; the spread on open is what makes it a book and not a card grid */
+/* Hallmark · waive 7b · the dark paper is the books' own black, light-dark() in tokens.css · the shelf must match the black page of the book a reader opens from it */
+/* Hallmark · dismissed 3 · the 10px left edge on .cover is the spine of a drawn book, the one object of this shelf, not a callout stripe */
+@import url("./tokens.css");
+@import url("./base.css");
+
+.bar { position: sticky; top: 0; z-index: var(--z-sticky-nav); display: flex; align-items: center; gap: var(--space-lg); padding: var(--space-sm) var(--gutter); background: var(--color-paper); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.wordmark { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-lg); letter-spacing: var(--tracking-display); white-space: nowrap; }
+.wordmark img { width: 28px; height: 28px; }
+.search { flex: 1; max-width: 560px; margin-inline: auto; }
+.search input { width: 100%; min-height: 44px; padding: 0 var(--space-md); color: var(--color-ink); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); }
+.search input::placeholder { color: var(--color-muted); }
+.search input:hover { border-color: var(--color-muted); }
+.count { color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+.theme { min-height: 44px; padding: 0 var(--space-sm); color: var(--color-ink-2); font-size: var(--text-sm); background: none; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-control); cursor: pointer; }
+.theme:hover { color: var(--color-ink); border-color: var(--color-muted); }
+.theme:active { background: var(--color-paper-2); }
+
+main { padding: var(--space-xl) var(--gutter) var(--space-3xl); }
+.note { padding-block: var(--space-xl); color: var(--color-ink-2); }
+.note code { font-family: var(--font-outlier); font-size: var(--text-sm); color: var(--color-ink); }
+.note button { margin-top: var(--space-md); }
+
+/* The shelf runs the full width; the bottom borders of one row join into its board. */
+.stacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); row-gap: var(--space-2xl); margin: 0; padding: var(--space-sm) 0 0; overflow-x: clip; list-style: none; }
+.stacks > li { position: relative; display: flex; align-items: flex-end; padding: 0 var(--space-sm); border-bottom: 10px solid var(--color-paper-3); }
+/* The board of the last row runs on to the wall; the list clips it there. */
+.stacks > li:last-child::after { content: ""; position: absolute; left: 100%; bottom: -10px; width: 9999px; height: 10px; background: var(--color-paper-3); }
+.cover { position: relative; display: flex; flex-direction: column; gap: var(--space-xs); width: 100%; aspect-ratio: 2 / 3; padding: var(--space-lg) var(--space-md) var(--space-md); overflow: hidden; color: var(--color-ink); text-decoration: none; background: color-mix(in oklab, var(--c) 16%, var(--color-paper-2)); border: var(--rule-hair) solid color-mix(in oklab, var(--c) 40%, var(--color-paper-2)); border-left: 10px solid var(--c); border-radius: 2px var(--radius-card) 0 0; transition: transform var(--dur-micro) var(--ease-out); }
+.cover:hover, .cover:focus-visible { transform: translateY(-10px); }
+.cover:active { transform: translateY(-4px); }
+.cover .name { font-size: var(--text-xl); font-weight: 600; line-height: 1.15; letter-spacing: var(--tracking-display); overflow-wrap: break-word; min-width: 0; }
+.cover .foot { margin-top: auto; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.cover .version { display: block; font-family: var(--font-outlier); font-size: var(--text-xs); color: var(--c); }
+/* Reading progress along the foot of the cover; the script sets --read from 0 to 1. */
+.cover::after { content: ""; position: absolute; inset: auto 0 0 0; height: 3px; background: var(--c); transform-origin: left; transform: scaleX(var(--read, 0)); }
+
+/* An open book: the thesis on the left page, the contents on the right. */
+dialog { position: fixed; width: min(100% - 2 * var(--space-md), 1040px); max-height: calc(100dvh - 2 * var(--space-md)); margin: auto; padding: 0; overflow: auto; color: var(--color-ink); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); border-top: 6px solid var(--c); border-radius: var(--radius-card); }
+dialog::backdrop { background: var(--color-scrim); }
+.spread { display: grid; grid-template-columns: minmax(0, 1fr); }
+.page { padding: var(--space-xl); }
+.page:last-child { padding-top: var(--space-2xl); }
+.page + .page { border-top: var(--rule-hair) solid var(--color-rule); }
+.page > * + * { margin-top: var(--space-md); }
+.page h2 { font-size: var(--text-2xl); }
+.page h3 { color: var(--color-ink-2); font-weight: 400; font-size: var(--text-sm); }
+.facts { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin: 0; padding: 0; list-style: none; color: var(--color-ink-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.thesis { font-size: var(--text-xl); line-height: 1.4; }
+.facts + .thesis { margin-top: var(--space-lg); }
+.thesis + p { margin-top: var(--space-lg); }
+.go, .note button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-lg); font-weight: 500; color: var(--color-accent-ink); background: var(--color-ink); border: 0; border-radius: var(--radius-control); text-decoration: none; cursor: pointer; transition: opacity var(--dur-micro) var(--ease-out); }
+.go:hover, .note button:hover { opacity: 0.88; }
+.go:active, .note button:active { opacity: 0.76; }
+.close { position: absolute; top: var(--space-xs); right: var(--space-xs); z-index: var(--z-raised); width: 44px; height: 44px; font-size: var(--text-xl); line-height: 1; color: var(--color-ink-2); background: var(--color-paper-2); border: 0; border-radius: var(--radius-control); cursor: pointer; }
+.close:hover { color: var(--color-ink); background: var(--color-paper-3); }
+.chapters { margin: 0; padding: 0; list-style: none; }
+.chapters a, .hits a { display: grid; grid-template-columns: 2.5em minmax(0, 1fr) auto; gap: var(--space-xs); align-items: baseline; min-height: 44px; padding: var(--space-sm) var(--space-xs); text-decoration: none; border-top: var(--rule-hair) solid var(--color-rule); }
+.chapters a:hover, .hits a:hover { background: var(--color-paper-3); }
+.chapters .n, .hits .n { font-family: var(--font-outlier); font-size: var(--text-xs); color: var(--color-ink-2); }
+.chapters .state, .hits .from { font-size: var(--text-sm); color: var(--color-ink-2); }
+.chapters a.read .state { color: var(--color-book-5); }
+
+.found { margin-top: var(--space-2xl); }
+.found h2 { margin-bottom: var(--space-md); color: var(--color-ink-2); font-weight: 400; font-size: var(--text-sm); letter-spacing: 0; }
+.hits { margin: 0; padding: 0; list-style: none; }
+
+@media (min-width: 60rem) {
+  .spread { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+  .page + .page { border-top: 0; border-left: var(--rule-hair) solid var(--color-rule); }
+}
+@media (max-width: 40rem) {
+  .bar { flex-wrap: wrap; gap: var(--space-sm); }
+  .search { order: 3; flex-basis: 100%; max-width: none; }
+  .count { margin-left: auto; }
+  .stacks { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .stacks > li { padding: 0 var(--space-xs); }
+  .cover { padding: var(--space-md) var(--space-sm) var(--space-sm) var(--space-md); }
+  .cover .name { font-size: var(--text-lg); }
+  .page { padding: var(--space-lg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: open var(--dur-short) var(--ease-out); }
+  @keyframes open { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
+}

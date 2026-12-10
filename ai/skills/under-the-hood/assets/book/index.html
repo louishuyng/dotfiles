@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en" data-book="git-commit">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Git commit, under the hood</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="book.css">
+  <script src="book.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="bar">
+    <a href="index.html" aria-current="page">Git commit, under the hood</a>
+    <nav aria-label="Book">
+      <a href="cheatsheet.html">Cheatsheet</a>
+      <a href="glossary.html">Glossary</a>
+    </nav>
+  </header>
+
+  <main id="main" class="shell">
+    <p class="meta">Git 2.56.1 · 2 chapters · about 10 minutes · sample book</p>
+    <h1>Git commit, under the hood</h1>
+    <p class="lede" data-part="thesis">Git is a folder of files, each named by its own hash. A commit is one small file that points at a snapshot.</p>
+
+    <figure class="trace">
+      <div class="trace-scroll">
+        <svg viewBox="0 0 960 200" role="img" aria-labelledby="map-title map-desc">
+          <title id="map-title">The whole machine</title>
+          <desc id="map-desc">git add copies content from the working folder into the object store and notes it in the index. git commit turns the index into a tree and a commit, then moves the branch.</desc>
+          <defs>
+            <marker id="map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path class="arrowhead" d="M0 0 L10 5 L0 10 z"/>
+            </marker>
+          </defs>
+          <path class="edge" d="M220 100 H262" marker-end="url(#map-arrow)"/>
+          <text class="edge-label" x="241" y="88" text-anchor="middle">add</text>
+          <path class="edge" d="M450 100 H502" marker-end="url(#map-arrow)"/>
+          <text class="edge-label" x="476" y="88" text-anchor="middle">commit</text>
+          <path class="edge" d="M740 100 H698" marker-end="url(#map-arrow)"/>
+          <text class="edge-label" x="719" y="88" text-anchor="middle">names</text>
+          <g class="node input">
+            <rect x="40" y="60" width="180" height="80" rx="8"/>
+            <text x="58" y="94">Working folder</text>
+            <text class="sub" x="58" y="118">your files</text>
+          </g>
+          <a href="01-git-add.html" aria-label="Index. Chapter 1.">
+            <g class="node store">
+              <rect x="270" y="60" width="180" height="80" rx="8"/>
+              <text x="288" y="94">Index</text>
+              <text class="sub" x="288" y="118">path → blob · ch. 1</text>
+            </g>
+          </a>
+          <a href="01-git-add.html" aria-label="Object store. Chapter 1.">
+            <g class="node focal">
+              <rect x="510" y="60" width="180" height="80" rx="8"/>
+              <text x="528" y="94">Object store</text>
+              <text class="sub" x="528" y="118">blob, tree, commit</text>
+            </g>
+          </a>
+          <a href="02-commit.html" aria-label="Branch and HEAD. Chapter 2.">
+            <g class="node">
+              <rect x="740" y="60" width="180" height="80" rx="8"/>
+              <text x="758" y="94">Branch + HEAD</text>
+              <text class="sub" x="758" y="118">one hash · ch. 2</text>
+            </g>
+          </a>
+        </svg>
+      </div>
+      <figcaption>The map. Click a box to zoom into its chapter.</figcaption>
+    </figure>
+
+    <section class="contents">
+      <h2>Contents</h2>
+      <p class="meta" data-progress hidden></p>
+      <p><a href="preface.html">Preface</a>: who this is for, and how to read it.</p>
+      <h3>Part 1 · Staging</h3>
+      <ol class="toc">
+        <li><a href="01-git-add.html">Where does my file go when I run git add?<span class="meta">Into the object store, named by its hash. The index notes the path.</span></a></li>
+      </ol>
+      <h3>Part 2 · Recording</h3>
+      <ol class="toc">
+        <li><a href="02-commit.html">What is a commit, really?<span class="meta">A small text file that names one tree and its parents.</span></a></li>
+      </ol>
+      <h3>Back of the book</h3>
+      <p><a href="cheatsheet.html">Cheatsheet</a> · <a href="glossary.html">Glossary</a></p>
+    </section>
+
+    <nav class="pager" aria-label="Chapters">
+      <span></span>
+      <a href="preface.html"><span class="meta">Start</span>Preface</a>
+    </nav>
+  </main>
+</body>
+</html>

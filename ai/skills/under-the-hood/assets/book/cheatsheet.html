@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" data-book="git-commit">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Cheatsheet · Git commit, under the hood</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="book.css">
+  <script src="book.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="bar">
+    <a href="index.html">Git commit, under the hood</a>
+    <nav aria-label="Book">
+      <a href="cheatsheet.html" aria-current="page">Cheatsheet</a>
+      <a href="glossary.html">Glossary</a>
+    </nav>
+  </header>
+
+  <main id="main" class="shell">
+    <h1>Cheatsheet</h1>
+    <p class="lede" data-part="model">Content goes in once, named by its hash. Everything else is a small file that points at a hash.</p>
+
+    <section class="wide">
+      <h2>What each command writes</h2>
+      <table>
+        <thead><tr><th scope="col">Command</th><th scope="col">Writes</th><th scope="col">Chapter</th></tr></thead>
+        <tbody>
+          <tr><td><code>git add</code></td><td>One blob per changed file. One line per path in the index.</td><td><a href="01-git-add.html">1</a></td></tr>
+          <tr><td><code>git commit</code></td><td>One tree per changed folder. One commit. A new hash in the branch file.</td><td><a href="02-commit.html">2</a></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="wide">
+      <h2>When you see this, think of that</h2>
+      <table>
+        <thead><tr><th scope="col">You see</th><th scope="col">The mechanism</th></tr></thead>
+        <tbody>
+          <tr><td>A staged file survives after you delete it from the folder.</td><td><code>git add</code> already stored the blob.</td></tr>
+          <tr><td>A rename costs almost no space.</td><td>Same content, same blob. Only a tree changed.</td></tr>
+          <tr><td>Making a branch is instant.</td><td>It writes one 41-byte file.</td></tr>
+          <tr><td>Editing an old commit changes every later hash.</td><td>Each commit stores its parent's hash.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Look inside</h2>
+<pre>git cat-file -t &lt;hash&gt;    <span class="out"># blob, tree or commit</span>
+git cat-file -p &lt;hash&gt;    <span class="out"># print the object</span>
+git ls-files --stage      <span class="out"># print the index</span>
+cat .git/HEAD             <span class="out"># where you are</span></pre>
+    </section>
+
+    <nav class="pager" aria-label="Chapters">
+      <a href="02-commit.html"><span class="meta">Back</span>What is a commit, really?</a>
+      <a href="glossary.html"><span class="meta">Next</span>Glossary</a>
+    </nav>
+  </main>
+</body>
+</html>
