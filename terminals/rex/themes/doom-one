@@ -1,0 +1,23 @@
+# Doom One, high contrast: doom-vibrant accents on a darker base, Ghostty theme format, for Rex
+background = #16181d
+foreground = #dde3ee
+cursor-color = #51afef
+cursor-text = #16181d
+selection-background = #2f333c
+selection-foreground = #f2f4f8
+palette = 0=#0c0d10
+palette = 1=#ff665c
+palette = 2=#7bc275
+palette = 3=#fcce7b
+palette = 4=#51afef
+palette = 5=#c57bdb
+palette = 6=#5cefff
+palette = 7=#dde3ee
+palette = 8=#5f666e
+palette = 9=#e69055
+palette = 10=#7bc275
+palette = 11=#fcce7b
+palette = 12=#51afef
+palette = 13=#a991f1
+palette = 14=#4db5bd
+palette = 15=#f2f4f8

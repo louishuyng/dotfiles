@@ -13,9 +13,9 @@ if [ "$T" = "light" ]; then
   export ERR=0xffb03a30 WARN=0xff8a6410 INFO=0xff2a5f7d   # INFO: calendar Saturday (rev 9) — --info
   export ACCENT=0xff1a7f37
 else
-  export BG=0xff08090a BG2=0xff131917 SURFACE=0xff0b0e0d
+  export BG=0xff222222 BG2=0xff131917 SURFACE=0xff0b0e0d
   export TEXT=0xffe6ebe6 TEXT2=0xff8b968e TEXT3=0xff6b776f
-  export LINE=0xff1e2422
+  export LINE=0xff3c3c3c
   export ERR=0xffe0685f WARN=0xffe0b64a INFO=0xff7fb8d9   # INFO: calendar Saturday (rev 9) — --info
   export ACCENT=0xff7ee787
 fi

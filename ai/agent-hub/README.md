@@ -197,6 +197,16 @@ Update it from **Plugins → Vendored plugins** or with
 `python3 ai/skills/architect-report/scripts/check_report.py ai/skills/architect-report/assets/report.html`
 to confirm the shipped template still passes the updated gates.
 
+## Under the hood books
+
+The `under-the-hood` library skill writes a short visual book about how a
+framework or system works inside: a cover with a map, a preface, chapters with
+a stepped diagram each, a cheatsheet and a glossary. Books go to
+`~/under-the-hood/<tool>-<spine>/` unless the user names a folder. Check one
+with
+`python3 ai/skills/under-the-hood/scripts/check_book.py <book-dir>`; the
+script enforces the word budgets in the skill's `references/book.md`.
+
 ## Capy: skills through Capy Drive
 
 Capy reads no skill folder in the home directory and skips symlinked skill

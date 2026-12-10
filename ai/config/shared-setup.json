@@ -15,10 +15,21 @@
       "url": "https://mcp.figma.com/mcp",
       "enabled": true
     },
+    "tldraw": {
+      "type": "http",
+      "url": "https://mcp.tldraw.com/mcp",
+      "enabled": true
+    },
     "cua-driver": {
       "type": "stdio",
       "command": "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
       "args": ["mcp"],
+      "enabled": true
+    },
+    "inkdrop": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["-c", "set -a && . \"$HOME/.local/share/agent-hub/inkdrop.env\" && exec npx -y @inkdropapp/mcp-server@latest"],
       "enabled": true
     }
   },

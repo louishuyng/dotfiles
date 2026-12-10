@@ -4,11 +4,13 @@ BAR_STYLE=omarchy                             # island (rounded islands) | omarc
 THEME=auto                                    # dark | light | auto (follows the macOS appearance). Run sketchybar --reload after changing
 NOTCH_H=33                                    # island (bar) height — one value with or without a notch. Top 5 + 33 = bottom edge 38 (notch bottom edge)
 BAR_H=$NOTCH_H                                # same bar height on displays without a notch (formerly 24 = the pre-island menu bar height; unified 10-06)
+BAR_POSITION=bottom                           # top | bottom. At the bottom there is no notch, so the items run straight on. AeroSpace's outer.top / outer.bottom gaps (aerospace.toml) must follow. Run sketchybar --reload after changing
 BAR_DISPLAY=main                              # display to show the bar on: main (the menu bar display) or a SketchyBar display number (arrangement-id from sketchybar --query displays)
 BAR_OPACITY=85   # bar opacity % (100 = opaque, 0 = transparent). Run sketchybar --reload after changing
 BAR_BLUR=0       # blur behind the bar (0 = off). macOS 27: with blur on, the bar turns opaque after wake or a monitor change — keep off
 POPUP_OPACITY=$BAR_OPACITY   # popup opacity %. Set a number to make it differ
 POPUP_BLUR=20   # popups are redrawn on every open, so no blur problem
+LOGO=golang                                    # logo left of the workspace name (omarchy style): skull (pixel skull in a tactical helmet, eyes flicker on) | hoodie (the same skull in a hood) | loop (DevOps infinity loop) | dolphin (frames in assets/logo/dolphin) | laravel (Laravel mark with a light sweep, frames in assets/logo/laravel) | golang (ettercap icon from Kali, still, frames in assets/logo/golang). Run sketchybar --reload after changing
 TERMINAL_APP="Rex"                      # terminal opened from popups
 CAL_NEXT=0                                    # next-event text on the left island ("10:00 standup +8m"). 0 = off, 1 = on. Separate from the calendar popup
 CAL_WINDOW_MIN=60                             # only events within this many minutes are shown on the bar

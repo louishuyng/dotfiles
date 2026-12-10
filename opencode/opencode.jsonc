@@ -40,6 +40,20 @@
           "mcp"
         ],
         "environment": {}
+      },
+      "tldraw": {
+        "type": "remote",
+        "url": "https://mcp.tldraw.com/mcp",
+        "headers": {}
+      },
+      "inkdrop": {
+        "type": "local",
+        "command": [
+          "sh",
+          "-c",
+          "set -a && . \"$HOME/.local/share/agent-hub/inkdrop.env\" && exec npx -y @inkdropapp/mcp-server@latest"
+        ],
+        "environment": {}
       }
     }
   },

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Listening (LISTEN) ports on this Mac: servers started from the work folder (~/workspace) + OrbStack (docker) · ollama.
 # Each row is "name · detail": docker = container name, java = gradle daemon / app main class, node etc. = executable, ollama = loaded models
-# The popup shows up to 12 rows; overflow becomes '+N more · show all' — click for the full list in a terminal. Every 15 s
+# The popup shows up to 12 rows; overflow becomes '+N more · show all' — click for the full list in a terminal. Every 30 s
 source "$CONFIG_DIR/colors.sh"; source "$CONFIG_DIR/config.sh"; source "$CONFIG_DIR/plugins/popup.sh"
 WORK="${WORK_DIR:-$HOME/workspace}"; ALL="$HOME/.cache/sketchybar/ports.all"
 
@@ -47,4 +47,5 @@ SHOW="$CONFIG_DIR/plugins/show_list.sh ports"
   [ "$N" -gt $MAX ] && printf '…\t+%s more · show all ↗\t%s\t%s\n' $((N - MAX)) "$TEXT2" "$SHOW"
 } | "$HOME/.local/bin/dotbin" sb fit 260 | popup_rows ports PORTS
 
-# The cell is a pixel icon only (rev 7) — the port count shows only in the popup
+# The cell is a pixel icon only (rev 7) — the port count shows only in the popup. Nothing listening: the cell is hidden (ports keeps updates=on in sketchybarrc so it comes back)
+sketchybar --set ports drawing=$([ "$N" -gt 0 ] && echo on || echo off)

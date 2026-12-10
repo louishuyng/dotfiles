@@ -111,3 +111,7 @@ set -gx PATH "$PATH:/Users/louishuyng/Library/Application Support/Coursier/bin"
 # if status is-interactive; and not set -q HERDR_ENV; and not set -q TMUX; and not set -q SSH_TTY
 #     exec herdr
 # end
+
+
+# Added by Antigravity CLI installer
+set -gx PATH "/Users/louishuyng/.local/bin" $PATH

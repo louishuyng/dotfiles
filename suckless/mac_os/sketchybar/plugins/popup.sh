@@ -22,28 +22,31 @@ POPUP_OPEN="$POPUP_CACHE/popup_open"   # name of the popup open now. Absent = cl
 CLICKAWAY="${POPUP_LIB%/plugins/*}/helper/clickaway"   # outside-click detection (runs only while a popup is open)
 
 # The underline item of a circle (<circle>.ul) only shows while its window sits above the circle's. Clicking the circle makes macOS raise
-# that window over the underline, so when a popup opens the underline is --move'd to the same place to rebuild the window order (no layout change)
-popup_raise() { case "$1" in cpu.ul|pilo.ul) sketchybar --move "$1" after "${1%.ul}" 2>/dev/null ;; esac; }
+# that window over the underline, so when a popup opens the underline is --move'd to the same place to rebuild the window order (no layout change; popup_toggle)
+popup_under() { case "$1" in bat|agent) U=$1.u ;; *) U=$1 ;; esac; }   # U = item that draws the underline (a variable: a $(…) per parent cost 30 ms a click)
 
-popup_under() { case "$1" in bat) echo bat.u ;; agent) echo agent.u ;; *) echo "$1" ;; esac; }   # item that draws the underline
-
-popup_close_all() { # [one to keep]
-  local a=() p
+popup_close_all() { # [one to keep] [sketchybar arguments sent in the same command]
+  local a=() p U keep="$1" o=""; [ $# -gt 0 ] && shift
   # closing the calendar rebuilds it for this month in the background — the next open starts at this month
-  [ "$(cat "$POPUP_OPEN" 2>/dev/null)" = clock ] && [ "$1" != clock ] && { rm -f "$POPUP_OPEN"
+  read -r o 2>/dev/null < "$POPUP_OPEN"
+  [ "$o" = clock ] && [ "$keep" != clock ] && { rm -f "$POPUP_OPEN"
     (CONFIG_DIR="${POPUP_LIB%/plugins/*}" nohup bash "${POPUP_LIB%/*}/clock.sh" >/dev/null 2>&1 &); }
-  for p in $POPUP_PARENTS; do [ "$p" = "$1" ] || { a+=(--set "$p" popup.drawing=off); for u in $(popup_under $p); do a+=(--set $u background.drawing=off); done; }; done
-  [ -z "$1" ] && rm -f "$POPUP_OPEN"
-  pkill -x clickaway
-  sketchybar "${a[@]}" 2>/dev/null
+  for p in $POPUP_PARENTS; do [ "$p" = "$keep" ] || { popup_under "$p"; a+=(--set "$p" popup.drawing=off --set "$U" background.drawing=off); }; done
+  [ -z "$keep" ] && rm -f "$POPUP_OPEN"
+  sketchybar "${a[@]}" "$@" 2>/dev/null
+  pkill -x clickaway   # after the draw: it takes 25 ms
 }
 
 popup_toggle() {  # bar item click: close if open; otherwise close the others and open only this one
-  if [ "$(cat "$POPUP_OPEN" 2>/dev/null)" = "$1" ]; then popup_close_all; return; fi
-  popup_close_all "$1"
-  local u b=(); for u in $(popup_under "$1"); do b+=(--set $u background.drawing=on); done
-  popup_raise "$1"
-  sketchybar --set "$1" popup.drawing=on "${b[@]}"
+  local o="" U r=(); read -r o 2>/dev/null < "$POPUP_OPEN"
+  if [ "$o" = "$1" ]; then popup_close_all; return; fi
+  case "$1" in cpu.ul|pilo.ul) r=(--move "$1" after "${1%.ul}") ;; esac
+  # Nothing is rebuilt after the open (rows changing under an open popup read as a flash): the popups that are not kept fresh while closed
+  # (system, volume, media, tailscale, app menu) run their script on mouse.entered (sketchybarrc), so the rows are current before the click.
+  # media: the elapsed time ticks every 2 s from now; media.sh goes back to 5 s when it finds the flag with the popup closed
+  [ "$1" = media ] && { touch "$POPUP_CACHE/media_sig.fast"; r+=(--set media update_freq=2); }
+  popup_under "$1"
+  popup_close_all "$1" "${r[@]}" --set "$1" popup.drawing=on --set "$U" background.drawing=on   # closing the others and opening this one is one command: one redraw
   echo "$1" > "$POPUP_OPEN"
   [ -x "$CLICKAWAY" ] && (nohup "$CLICKAWAY" "source '$POPUP_LIB'; popup_close_all" >/dev/null 2>&1 &)
 }

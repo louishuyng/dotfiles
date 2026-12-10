@@ -121,3 +121,64 @@ for st, (_, frames) in POSES.items():
                         for xx in range(9 + c * 3, 12 + c * 3): g[yy][xx] = col
         png_px(f'{out}/pilo_{st}_{k + 1}.png', [[g[y][x] if inside_px(x, y) else None for x in range(66)] for y in range(66)])
     for k in range(len(frames)): png(f'{out}/pilo_s_{st}_{k + 1}.png', pose(st, k))   # popup rows move with the same frames
+# DevOps infinity loop (LOGO=loop in config.sh), frames logo/NN.png: 44×18pt, a 2pt stroke in --text-3 and a comet running once around it
+#   (head --text, tail --accent fading into the stroke). Only drawn when --accent is passed as the 7th argument
+if len(sys.argv) > 7:
+    import math
+    AC, LW, LH, N, a = rgba(sys.argv[7]), 44, 18, 16, 20.0
+    pts = []   # lemniscate of Bernoulli, sampled densely
+    for i in range(1440):
+        t = 2 * math.pi * i / 1440; d = 1 + math.sin(t) ** 2
+        pts.append((21 + a * math.cos(t) / d, 8 + a * math.sin(t) * math.cos(t) / d))
+    arc = [0.0]   # arc length up to each sample, so the comet moves at an even speed
+    for i in range(1, len(pts)): arc.append(arc[-1] + math.dist(pts[i - 1], pts[i]))
+    def at(frac):   # sample index at a fraction of the whole length
+        want = (frac % 1.0) * arc[-1]
+        return min(range(len(arc)), key=lambda i: abs(arc[i] - want))
+    def mix(c1, c2, f): return tuple(round(c1[k] + (c2[k] - c1[k]) * f) for k in range(4))
+    def dot(g, p, col):
+        x, y = round(p[0]), round(p[1])
+        for yy in (y, y + 1):
+            for xx in (x, x + 1): g[yy][xx] = col
+    os.makedirs(f'{out}/logo', exist_ok=True)
+    for k in range(N):
+        g = [[None] * LW for _ in range(LH)]
+        for p in pts: dot(g, p, T3)
+        for s in range(60, 0, -1):   # tail: a quarter of the loop behind the head, far end first
+            dot(g, pts[at(k / N - s / 240)], mix(AC, T3, s / 60))
+        dot(g, pts[at(k / N)], T)
+        png(f'{out}/logo/{k:02d}.png', g)
+# Skull logos (LOGO=skull | hoodie), frames logo_<name>/NN.png: 30 cells wide, cells of 2px (30pt wide, 26~30pt tall).
+#   skull: tactical helmet (camo patches, night-vision goggles flipped up on the front, headset cups, mic boom) · hoodie: the same face inside a hood with accent drawstrings.
+#   The eyes light up inside the sockets: dark → flicker → on (--accent) → peak (near white, the socket around it tinted) → fade.
+#   Fixed palette except the glow and the drawstrings; sockets and teeth gaps are a drawn dark, not transparent, so they hold on a light bar too
+if len(sys.argv) > 7:
+    FACE = ['SSSSSSSSSSSSSSSSSS', 'SSSSSSSSSSSSSSSSSS', 'SSkkkkkSSSSkkkkkSS', 'SkkkkkkkSSkkkkkkkS', 'SkkLLLkkSSkkLLLkkS', 'SkkLLLkkSSkkLLLkkS',
+            'SkkkkkkkSSkkkkkkkS', 'SSkkkkkSKKSkkkkkSS', 'SSSSSSSKKKKSSSSSSS', 'sSSSSSSKKKKSSSSSSs', '.SSSSSSSSSSSSSSSS.', '.SSKSKSKSKSKSKSSS.',
+            '.SSKSKSKSKSKSKSSS.', '..SSSSSSSSSSSSSS..', '..SSKSKSKSKSKSSS..', '...SKSKSKSKSKSS...', '....sSSSSSSSSs....', '.....ssSSSSss.....']
+    # night-vision goggles flipped up on the front of the helmet: mount arm from the top, two tubes side by side, lenses at their lower ends.
+    #   Drawn inside the helmet outline — tubes standing above it read as rabbit ears
+    HELMET = ['..........HHHHHHHHHH..........', '........HHHHHHmmHHHHHH........', '......HHHHcHHHmmHHHHcHHH......', '.....HHHggggggmmggggggHHH.....',
+              '....HHHHmmmmmmmmmmmmmmHHHH....', '....HcHHmmmmmmmmmmmmmmHHcH....', '...HHHHHmmmmmmHHmmmmmmHHHHH...', '...HHcHHmTTTTmHHmTTTTmHHcHH...',
+              '...HHHHHmTttTmHHmTttTmHHHHH...', '...HHccHmTTTTmHHmTTTTmHccHH...', '...HHHHHHmmmmHHHHmmmmHHHHHH...', '...hhhhhhhhhhhhhhhhhhhhhhhh...']
+    GEAR = [('..ggEE', 'EEgg..'), ('..gEEE', 'EEEg..'), ('..EEEE', 'EEEE..'), ('..EEEE', 'EEEE..'), ('..EEEE', 'EEEE..'), ('..EEEE', 'EEEE..'),
+            ('...EEE', 'EEE...'), ('...gE.', '.E....'), ('...g..', '......'), ('...g..', '......'), ('...g..', '......'), ('....g.', '......'),
+            ('....gg', '......'), ('.....G', '......')]   # rails, headset cups, mic boom down to the mouth (left side)
+    ARMY = HELMET + [(GEAR[i] if i < len(GEAR) else ('......', '......'))[0] + f + (GEAR[i] if i < len(GEAR) else ('......', '......'))[1] for i, f in enumerate(FACE)]
+    HOOD = ['...........OOOOOOOO...........', '........OOOOOOOOOOOOOO........', '.....OOOOOOOOOOOOOOOOOOOO.....', '...OOOOOOOooooooooooOOOOOOO...',
+            '..OOOOOooooooooooooooooOOOOO..'] + ['.OOOoo' + f.replace('.', 'o') + 'ooOOO.' for f in FACE] + \
+           ['.OOOOOOOooooooooooooooOOOOOOO.', 'OOOOOOOOOOOaOOOOOOaOOOOOOOOOOO', 'OOOOOOOOOOOaOOOOOOaOOOOOOOOOOO']
+    AC = rgba(sys.argv[7])
+    PAL = {'H': (0x6b, 0x73, 0x4a, 255), 'c': (0x49, 0x54, 0x35, 255), 'h': (0x41, 0x47, 0x2d, 255), 'm': (0x25, 0x29, 0x24, 255),
+           'g': (0x6e, 0x76, 0x72, 255), 'G': (0xa6, 0xad, 0xa9, 255), 'T': (0x2f, 0xa8, 0xa0, 255), 't': (0xc8, 0xff, 0xf6, 255), 'E': (0xb5, 0xa2, 0x76, 255),
+           'O': (0x4a, 0x55, 0x66, 255), 'o': (0x1b, 0x1f, 0x26, 255), 'a': AC,
+           'S': (0xe8, 0xe6, 0xdc, 255), 's': (0xa9, 0xa7, 0x9c, 255), 'K': (0x10, 0x12, 0x12, 255)}
+    DARK = PAL['K']; PEAK = (0xe6, 0xff, 0xea, 255)
+    mix = lambda a, b, t: tuple(round(a[k] + (b[k] - a[k]) * t) for k in range(4))
+    def eye(f): return mix(DARK, AC, f) if f <= 1 else mix(AC, PEAK, f - 1)   # 0 off · 1 accent · 2 peak
+    for name, art in (('skull', ARMY), ('hoodie', HOOD)):
+        assert all(len(l) == 30 for l in art), [len(l) for l in art]
+        os.makedirs(f'{out}/logo_{name}', exist_ok=True)
+        for k, f in enumerate([0, 0.6, 0, 0.8, 1, 2, 2, 1.5, 1, 1, 0.7, 0.35]):
+            cell = dict(PAL, L=eye(f), k=mix(DARK, AC, 0.3 * f))
+            png(f'{out}/logo_{name}/{k:02d}.png', [[cell.get(ch) for ch in line] for line in art])

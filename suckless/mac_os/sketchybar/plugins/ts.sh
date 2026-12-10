@@ -1,5 +1,5 @@
 #!/bin/bash
-# tailscale cell: just a 3×3 pixel-dot icon — on (middle row + bottom middle --text) / off (all 9 --text-3). Every 30 s + when the popup opens
+# tailscale cell: just a 3×3 pixel-dot icon — on (middle row + bottom middle --text) / off (all 9 --text-3). Every 120 s + when the pointer enters the cell (current before the click)
 # popup TAILSCALE (width 336): status · devices (this device → online → offline, by name. This device is bold; Macs with screen sharing get ↗ after the name — click opens vnc) · settings
 #   two colors on one row (name --text · IP on the right --text-2): the right-hand text is laid on as an image (helper/textpng) — same method as 'failed' in the volume popup
 # Tailscale settings (on/off, serve) are not touched

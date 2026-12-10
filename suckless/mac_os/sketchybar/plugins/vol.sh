@@ -1,9 +1,10 @@
 #!/bin/bash
 # Volume — right end of the media island [glyph ▮▮▯▯▯]. No number. Popup VOLUME: slider · mute · OUTPUT devices · sound settings
 # Value: osascript (get volume settings) · devices: helper/audio (CoreAudio + paired Bluetooth, nothing to install — matches the Control Center sound output list)
-# Refresh: volume_change (volume keys, slider — bar and slider only, at once) · every 10 s (device connect/disconnect has no event, so poll) · after wake
+# Refresh: volume_change (volume keys, slider — bar and slider only, at once) · every 60 s (device connect/disconnect has no event, so poll) · when the pointer enters the cell (current before the click) · after wake
 # Only the slider (vol_slider.sh) and the mute row change the volume value
 source "$CONFIG_DIR/colors.sh"; source "$CONFIG_DIR/config.sh"; source "$CONFIG_DIR/plugins/popup.sh"
+[ "$NAME" = vol.pad ] && [ "$SENDER" != mouse.entered ] && exit 0   # the gauge cell only carries the hover; every other run belongs to vol
 P="$CONFIG_DIR/plugins"; NF="JetBrainsMono Nerd Font Propo"; C="$HOME/.cache/sketchybar"
 G_LO=$'\xf3\xb0\x95\xbf' G_MID=$'\xf3\xb0\x96\x80' G_HI=$'\xf3\xb0\x95\xbe' G_MUTE=$'\xf3\xb0\x96\x81' G_BT=$'\xf3\xb0\xa5\xb0' G_BTMUTE=$'\xf3\xb0\x9f\x8e' G_LAPTOP=$'\xf3\xb0\x8c\xa2'
 bar() { # glyph (built-in and others = 3-level speaker / Bluetooth = headphones, muted = slashed) + 5 cells (20% each, lit cell --text · empty cell --bg) + slider

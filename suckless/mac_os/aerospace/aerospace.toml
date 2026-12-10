@@ -20,8 +20,8 @@ default-root-container-orientation = 'auto'
 [gaps]
 inner.horizontal = 16
 inner.vertical =   16
-outer.top = [{ monitor."Built-in" = 10 }, 47]
-outer.bottom = [{ monitor."Built-in" = 0 }, 0]
+outer.top = [{ monitor."Built-in" = 0 }, 0]
+outer.bottom = [{ monitor."Built-in" = 37 }, 37]
 outer.left =       0
 outer.right =      0
 
@@ -94,6 +94,10 @@ run = ['move-node-to-workspace Dev']
 
 [[on-window-detected]]
 if.app-id = 'com.proxyman.NSProxy'
+run = ['move-node-to-workspace Dev']
+
+[[on-window-detected]]
+if.app-id = 'com.superset.desktop'
 run = ['move-node-to-workspace Dev']
 
 # [[on-window-detected]]
@@ -211,7 +215,7 @@ run = ['move-node-to-workspace Terminal']
 
 [[on-window-detected]]
 if.app-id = 'com.superlogical.rex'
-run = ['move-node-to-workspace Terminal', 'layout tiling']
+run = ['move-node-to-workspace Terminal']
 
 [[on-window-detected]]
 if.app-id = 'com.conductor.app'

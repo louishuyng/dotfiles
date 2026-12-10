@@ -18,6 +18,9 @@ local adapter_loaders = {
   catppuccin = function()
     return require('config.theme.adapters.catppuccin')
   end,
+  doom = function()
+    return require('config.theme.adapters.doom')
+  end,
   github = function()
     return require('config.theme.adapters.github')
   end,

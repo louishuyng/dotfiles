@@ -38,6 +38,7 @@
   "quietStartup": false,
   "skills": [
     "!**",
+    "+skills/LX14-AI-Skills/annotate-evidence",
     "+skills/LX14-AI-Skills/architect-report",
     "+skills/LX14-AI-Skills/aside-browser",
     "+skills/LX14-AI-Skills/caveman",
@@ -55,6 +56,7 @@
     "+skills/LX14-AI-Skills/to-spec",
     "+skills/LX14-AI-Skills/to-tickets",
     "+skills/LX14-AI-Skills/typesafe-ai",
+    "+skills/LX14-AI-Skills/under-the-hood",
     "+skills/LX14-AI-Skills/wait-what",
     "+skills/LX14-AI-Skills/write-doc"
   ],

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Front app name. The shared label updater resizes it together with the media island.
 case "$SENDER" in   # app name hover: --text-2 → --text (rev 10)
-  mouse.entered) source "${CONFIG_DIR:-$HOME/.config/sketchybar}/colors.sh"; sketchybar --set "$NAME" label.color=$TEXT; exit 0 ;;
+  mouse.entered) source "${CONFIG_DIR:-$HOME/.config/sketchybar}/colors.sh"; sketchybar --set "$NAME" label.color=$TEXT
+    (CONFIG_DIR="${CONFIG_DIR:-$HOME/.config/sketchybar}" nohup bash "${CONFIG_DIR:-$HOME/.config/sketchybar}/plugins/appmenu.sh" prefetch >/dev/null 2>&1 &); exit 0 ;;   # menus read and drawn before the click
   mouse.exited) source "${CONFIG_DIR:-$HOME/.config/sketchybar}/colors.sh"; sketchybar --set "$NAME" label.color=$TEXT2; exit 0 ;;
 esac
 [ "$SENDER" = "front_app_switched" ] || exit 0

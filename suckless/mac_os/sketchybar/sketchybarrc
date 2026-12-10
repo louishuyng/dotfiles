@@ -8,7 +8,7 @@ source "$CONFIG_DIR/config.sh"
 BAR_Y=5; BAR_MARGIN=5; FLAT=0
 [ "$BAR_STYLE" = omarchy ] && { NOTCH_H=$(( NOTCH_H + 4 )); BAR_H=$NOTCH_H; BAR_Y=0; BAR_MARGIN=0; FLAT=1; }
 P="$CONFIG_DIR/plugins"
-mkdir -p "$HOME/.cache/sketchybar"; rm -f "$HOME/.cache/sketchybar/popup."* "$HOME/.cache/sketchybar/popup_open" "$HOME/.cache/sketchybar/"{front_app.last,media_le}   # also the previous-app-name and fill-position caches (front_app.sh, media.sh) · popups are rebuilt · and the open-popup record (if left behind, the first click is eaten as a close)
+mkdir -p "$HOME/.cache/sketchybar"; rm -f "$HOME/.cache/sketchybar/popup."* "$HOME/.cache/sketchybar/popup_open" "$HOME/.cache/sketchybar/"{front_app.last,media_le,appmenu/ready}   # also the previous-app-name and fill-position caches (front_app.sh, media.sh) · popups are rebuilt · and the open-popup record (if left behind, the first click is eaten as a close)
 (defaults read -g AppleInterfaceStyle 2>/dev/null || echo Light) > "$HOME/.cache/sketchybar/theme"
 mkdir -p "$(dirname "$CWD_FILE")"
 a() { printf '0x%02x%s' $((BAR_OPACITY * 255 / 100)) "${1:4}"; }   # apply BAR_OPACITY alpha to a color
@@ -21,13 +21,14 @@ a() { printf '0x%02x%s' $((BAR_OPACITY * 255 / 100)) "${1:4}"; }   # apply BAR_O
 source "$CONFIG_DIR/plugins/display.sh"   # bar display and notch calculation (popup_guard.sh runs it again when the display setup changes)
 # Appear at once: while the bar is being built it sits far below the screen (y 4000); when the items, their first values and the island widths are all in place, the last lines move it to its spot (y 5)
 #   hidden=on would put every item at -9999 so the media island width (media.sh) cannot be computed; moving it up would show it on a display above, so it goes down. If this script dies midway the trap still brings it back
-BAR_AWAY=4000; trap 'command sketchybar --bar y_offset=$BAR_Y' EXIT
+BAR_AWAY=4000; [ "$BAR_POSITION" = bottom ] && BAR_AWAY=-4000   # a bottom bar's y_offset counts upwards, so down is negative
+trap 'command sketchybar --bar y_offset=$BAR_Y' EXIT
 # Batching: the sketchybar calls below are collected and sent in one go at each flush (110+ calls become a few). Only --query goes out at once. One bad command in a batch does not stop the rest (measured)
 #   flush before an outside script (spaces.sh, cat.sh) looks for items. Batching is switched off before the first values
 Q=(); sketchybar() { case "$1" in --query) command sketchybar "$@" ;; *) Q+=("$@") ;; esac; }
 flush() { [ ${#Q[@]} -gt 0 ] && command sketchybar "${Q[@]}"; Q=(); }
 # notch_width = the real notch width (only used on a notch display — on a display without a notch SketchyBar ignores it and splits at the center). The 5 on the notch side is handled by the notch.gap item at the front of q, so both cases are '− 5'
-sketchybar --bar position=top height=$BAR_H notch_display_height=$NOTCH_H color=$([ $FLAT = 1 ] && a $BG || echo 0x00000000) blur_radius=0 border_width=0 corner_radius=0 \
+sketchybar --bar position=${BAR_POSITION:-top} height=$BAR_H notch_display_height=$NOTCH_H color=$([ $FLAT = 1 ] && a $BG || echo 0x00000000) blur_radius=0 border_width=0 corner_radius=0 \
   shadow=off margin=$BAR_MARGIN y_offset=$BAR_AWAY padding_left=0 padding_right=0 notch_width=$NOTCH_W display=$BAR_DISPLAY topmost=window
 flush   # move the bar off screen first
 
@@ -51,6 +52,10 @@ sketchybar --add event aerospace_workspace_change \
   --subscribe theme theme_change \
   --add item automax left --set automax drawing=off updates=on script="$P/automax.sh" \
   --subscribe automax space_windows_change \
+  --add event screen_locked com.apple.screenIsLocked \
+  --add event screen_unlocked com.apple.screenIsUnlocked \
+  --add item motion left --set motion drawing=off updates=on script="$P/motion.sh" \
+  --subscribe motion screen_locked screen_unlocked \
   --add item popups left --set popups drawing=off updates=on script="$P/popup_guard.sh" \
   --subscribe popups front_app_switched aerospace_workspace_change space_change display_change system_woke
 
@@ -61,8 +66,22 @@ WM_CURSOR_Y=1   # cursor vertical position (up is +). Value that aligns its bott
 # [wordmark▌] — values taken as-is from the design system's components/wordmark.css. For 12px text:
 #   JetBrains Mono 400 · cursor width 0.52em=6 · height 0.92em=11 · gap 0.16em=2 · cursor bottom edge = text baseline · accent
 #   letter-spacing −0.02em is omitted because SketchyBar has no setting for it
-# omarchy style: Omarchy logo (\ue900 in assets/omarchy.ttf, family "omarchy") before the wordmark
-[ $FLAT = 1 ] && sketchybar --add item logo left --set logo icon=$'\xee\xa4\x80' icon.font="omarchy:Regular:17.0" icon.color=$ACCENT icon.padding_right=0 label.drawing=off padding_left=11
+# omarchy style: logo before the wordmark (LOGO in config.sh) — an image in an empty icon cell like the cat circle. logo.sh (started at the end) plays the frames as a short burst, then rests on 00.png
+#   frames are 56px tall = 28pt @2x; LOGO_W is the cell width for the frame width
+#   skull: pixel skull in a tactical helmet · hoodie: the same skull in a hood — eyes flicker on (30×28pt) · loop: DevOps infinity loop (44×18pt). All three drawn by pixel.py (from the last start until pixel.py runs below)
+#   dolphin: assets/logo/dolphin (67px wide)
+#   laravel: assets/logo/laravel (52px wide) — the Laravel mark, a light sweep crossing it
+#   golang: assets/logo/golang (84px wide, 74px tall = the full omarchy bar height, NOTCH_H + 4) — ettercap tool icon, drawn 62px tall from Kali Linux (kalilinux/packages/kali-menu, GPL-3.0+), one still frame. Not a gopher any more; the option name is kept
+case "$LOGO" in
+  loop) LOGO_DIR="$HOME/.cache/sketchybar/px/logo"; LOGO_W=44; LOGO_T=0.1 ;;
+  dolphin) LOGO_DIR="$CONFIG_DIR/assets/logo/dolphin"; LOGO_W=34; LOGO_T=0.08 ;;
+  laravel) LOGO_DIR="$CONFIG_DIR/assets/logo/laravel"; LOGO_W=26; LOGO_T=0.06 ;;
+  golang) LOGO_DIR="$CONFIG_DIR/assets/logo/golang"; LOGO_W=42; LOGO_T=0.07 ;;
+  hoodie) LOGO_DIR="$HOME/.cache/sketchybar/px/logo_hoodie"; LOGO_W=30; LOGO_T=0.1 ;;
+  *) LOGO_DIR="$HOME/.cache/sketchybar/px/logo_skull"; LOGO_W=30; LOGO_T=0.1 ;;
+esac
+[ $FLAT = 1 ] && sketchybar --add item logo left --set logo icon="" icon.width=$LOGO_W icon.padding_left=0 icon.padding_right=0 label.drawing=off padding_left=11 \
+  background.drawing=on background.color=0x00000000 background.image="$LOGO_DIR/00.png" background.image.scale=0.5 background.image.drawing=on
 sketchybar --add item wordmark left \
   --set wordmark icon.drawing=off label="workspace" label.font="$FONT:Regular:12.0" \
         label.padding_left=11 label.padding_right=2 \
@@ -71,7 +90,7 @@ sketchybar --add item wordmark left \
         background.color=$ACCENT background.height=11 background.drawing=on
 
 # AeroSpace updates the wordmark; keep the media island fitted as its name changes.
-sketchybar --add item spaces left --set spaces drawing=off updates=on update_freq=5 script="$P/spaces.sh" \
+sketchybar --add item spaces left --set spaces drawing=off updates=on update_freq=30 script="$P/spaces.sh" \
   --subscribe spaces aerospace_workspace_change system_woke
 flush; rm -f "$HOME/.cache/sketchybar/spaces.n"; SB_BOOT=1 CONFIG_DIR="$CONFIG_DIR" "$P/spaces.sh"
 
@@ -97,12 +116,16 @@ sketchybar --add item cal left \
   --subscribe cal system_woke
 
 
+# flat: divider between the app name and the media island, the same full-height line as on the right (styled with them below). Last item of the left island and a member of
+#   its bracket, so media.sh's left edge includes it: app name 11 + 1 | 3 + disc padding 9 = 12 each side. Hidden in the island style (the frames divide there)
+sketchybar --add item sep.app left --set sep.app drawing=$([ $FLAT = 1 ] && echo on || echo off) icon.drawing=off label="" label.width=1 padding_left=1 padding_right=3
+
 # the now-playing refresh signal is media_update — media_change is a built-in SketchyBar event (not delivered on macOS 15.4+), so --trigger does not wake the script (confirmed 2026-10-01)
 (nohup "$P/media_watch.sh" >/dev/null 2>&1 &)   # media-control stream → sends media_update only when the now-playing info changes
 
 # ── media island (rev 3) — left of the notch (q), 5 from the notch edge (notch_width 230 = real notch 220 (x 790~1010, measured via NSScreen) + 5×2). Always shown ──
 # width: fills from the left island's end + 5 to the notch − 5 — media.sh measures the left island's width and sizes the title cell to fit
-# [ EQ (2×3, gap 2) 8 app·title (tag↔value 8, 28 chars …) 12 « 12 ❚❚ 12 » ] island inner left/right 11
+# [ disc 8 title (20 chars …) 12 ❚❚ 12 | volume ] — « and » stay as hidden items (media.sh still keeps their click scripts); Previous and Next are in the popup
 CTLF="label.width=14 label.align=center label.color=$TEXT3 icon.drawing=off label.y_offset=1"   # « » ❚❚ are drawn 1pt below the island center, so raised (▶ is 0, set in media.sh)
 # in q, the item added first is closest to the notch → start from the right (volume)
 # volume: [» divider · glyph (cell 34) · 5-cell gauge (2×10 · gap 2, same rhythm as the EQ bars) · 11] — no number. Value, device and popup are in vol.sh
@@ -124,9 +147,10 @@ for c in 5 4 3 2 1; do gap=2; [ $c = 5 ] && gap=0
     background.color=$LINE background.drawing=on padding_right=$gap click_script="$P/popup_click.sh vol.ul"; done
 # glyph 12pt (16 is 1.7× the height of « ▶ » — ink 24×23 vs 12~14px @2x), centered in a 34 cell: the divider↔glyph and glyph↔gauge padding are inside the cell, so no gaps
 sketchybar --add item vol q --set vol icon=$'\xf3\xb0\x95\xbe' icon.font="JetBrainsMono Nerd Font Propo:Regular:12.0" icon.color=$TEXT2 \
-        icon.width=34 icon.align=center icon.padding_right=0 label.drawing=off padding_right=0 update_freq=10 \
+        icon.width=34 icon.align=center icon.padding_right=0 label.drawing=off padding_right=0 update_freq=60 \
         script="$P/vol.sh" click_script="$P/popup_click.sh vol.ul" \
-  --subscribe vol volume_change system_woke
+  --subscribe vol volume_change system_woke mouse.entered \
+  --set vol.pad script="$P/vol.sh" --subscribe vol.pad mouse.entered   # hover: popup rows current before the click (popup.sh)
 # mute (keyboard mute key etc.) and output device changes do not send volume_change, so helper/audio watch observes CoreAudio directly and calls vol.sh
 pkill -f '^/[^ ]*/helper/audio watch' 2>/dev/null   # only those whose command line starts with the helper path (so another command line containing the same text is not killed)
 (nohup "$CONFIG_DIR/helper/audio" watch "CONFIG_DIR='$CONFIG_DIR' SENDER=routine NAME=vol bash '$P/vol.sh'" >/dev/null 2>&1 &)
@@ -137,19 +161,20 @@ DISC="$HOME/.cache/sketchybar/disc"; mkdir -p "$DISC/play" "$DISC/tmp"   # spinn
 "$CONFIG_DIR/helper/discpng" $LINE 18 1 "$DISC/tmp" && mv "$DISC/tmp/disc-0.png" "$DISC/idle.png"
 sketchybar --add item vol.sep q --set vol.sep icon.drawing=off label="" label.width=1 padding_left=0 padding_right=0 \
   background.drawing=on background.color=$TEXT3 background.height=12 click_script="$P/popup_click.sh vol.ul"
-sketchybar --add item media.next q --set media.next label="»" $CTLF label.width=24 label.padding_right=10 padding_right=0 script="$P/media.sh" \
+sketchybar --add item media.next q --set media.next drawing=off label="»" $CTLF label.width=24 label.padding_right=10 padding_right=0 script="$P/media.sh" \
   --subscribe media.next mouse.entered mouse.exited \
-  --add item media.play q --set media.play label="▶" $CTLF label.width=26 label.padding_right=12 padding_right=0 script="$P/media.sh" \
+  --add item media.play q --set media.play label="▶" $CTLF label.width=38 label.padding_left=12 label.padding_right=12 padding_right=0 script="$P/media.sh" \
   --subscribe media.play mouse.entered mouse.exited \
-  --add item media.prev q --set media.prev label="«" $CTLF label.width=38 label.padding_left=12 label.padding_right=12 padding_right=0 script="$P/media.sh" \
+  --add item media.prev q --set media.prev drawing=off label="«" $CTLF label.width=38 label.padding_left=12 label.padding_right=12 padding_right=0 script="$P/media.sh" \
   --subscribe media.prev mouse.entered mouse.exited \
   --add item media q --set media icon=media icon.padding_right=8 icon.color=$TEXT3 icon.drawing=off label="—" label.color=$TEXT3 label.align=left \
         padding_right=0 update_freq=2 updates=on popup.align=left script="$P/media.sh" click_script="$P/popup_click.sh media" \
-  --subscribe media media_layout media_update \
+  --subscribe media media_layout media_update mouse.entered \
   --add item media.disc q --set media.disc icon.drawing=off label="" label.width=18 padding_left=9 padding_right=8 \
         background.drawing=on background.color=0x00000000 background.height=18 background.image.scale=0.5 background.image="$DISC/idle.png" \
   --add item media.hit q --set media.hit width=35 padding_left=0 padding_right=-35 icon.drawing=off label.drawing=off \
-        background.drawing=on background.color=0x00000000 background.height=$NOTCH_H click_script="$P/popup_click.sh media"
+        background.drawing=on background.color=0x00000000 background.height=$NOTCH_H click_script="$P/popup_click.sh media" script="$P/media.sh" \
+  --subscribe media.hit mouse.entered
 # media.hit: transparent click cell from the island's left edge to just before the title (9 + disc 18 + 8 = 35). Leftmost q item, own footprint 0 (see 'filling gaps' above)
 
 # ── right (the item added first is the rightmost) ─────────────────
@@ -157,19 +182,19 @@ sketchybar --add item media.next q --set media.next label="»" $CTLF label.width
 # brackets: [port · agent]  [cpu mem bat · wifi]  [clock]
 # [09.28 14:22] — click opens the calendar (rev 6); scrolling over it changes the month
 sketchybar --add item clock right \
-  --set clock padding_left=12 padding_right=11 icon.padding_right=8 update_freq=1 script="$P/clock_tick.sh" \
+  --set clock padding_left=12 padding_right=11 icon.padding_right=8 script="$P/clock_tick.sh" \
         popup.align=right click_script="$P/popup_click.sh clock" \
   --subscribe clock system_woke \
-  --add item clock.cal right --set clock.cal drawing=off updates=on update_freq=10 script="$P/clock.sh" \
-  --subscribe clock.cal system_woke   # clock text every 1s (lightweight clock_tick), calendar popup every 10s (clock.sh). The date cell is also the same color as the bar
+  --add item clock.cal right --set clock.cal drawing=off updates=on update_freq=300 script="$P/clock.sh" \
+  --subscribe clock.cal system_woke   # clock text on each minute boundary (clock_tick runs its own loop), calendar popup every 5 min (clock.sh, 0.5 s of CPU per run). The date cell is also the same color as the bar
 
 # wifi:ssid — click shows ssid / ip / router (rev 6)
 sketchybar --add item wifi right \
   --set wifi icon="wifi" padding_left=24 icon.padding_right=8 padding_right=12 \
-        update_freq=30 popup.align=right script="$P/wifi.sh" click_script="CONFIG_DIR='$CONFIG_DIR' bash '$P/wifi_scan.sh'" \
+        update_freq=120 popup.align=right script="$P/wifi.sh" click_script="CONFIG_DIR='$CONFIG_DIR' bash '$P/wifi_scan.sh'" \
   --subscribe wifi wifi_change system_woke
 # bat ▮▮▮▮▯ — click opens the BATTERY popup (rev 8, bat.sh). cpu·mem are the cat circle outside the island (below). The 24 to the previous cell is agent.codex's right padding (so the underline and popup start at the text)
-python3 "$P/pixel.py" "$HOME/.cache/sketchybar/px" $TEXT $TEXT3 $WARN $ERR $INFO   # pixel icon PNGs (port · ts · cat) - regenerated every time in the theme colors
+python3 "$P/pixel.py" "$HOME/.cache/sketchybar/px" $TEXT $TEXT3 $WARN $ERR $INFO $ACCENT   # pixel icon PNGs (port · ts · cat · logo skull and loop) - regenerated every time in the theme colors
 PXI="icon.background.drawing=on icon.background.color=0x00000000 icon.background.image.scale=0.5 icon.background.image.drawing=on icon.padding_left=0 icon.padding_right=0 label.drawing=off"
 for m in bat; do
   for c in 5 4 3 2 1; do
@@ -181,7 +206,7 @@ for m in bat; do
   done
   sketchybar --add item $m right \
     --set $m icon=$m icon.padding_left=0 icon.padding_right=4 label.drawing=off \
-          update_freq=30 popup.align=left script="$P/bat.sh" click_script="$P/popup_click.sh bat" \
+          update_freq=120 popup.align=left script="$P/bat.sh" click_script="$P/popup_click.sh bat" \
     --subscribe $m power_source_change system_woke
 done
 # [agent ✳ 40%  ◎ 12%  ✶ 8%] — claude·codex 5-hour usage, grok weekly pool (rev 6). tag↔glyph 8 · glyph↔% 4 · pair↔pair 12
@@ -197,7 +222,7 @@ sketchybar --add item agent.grok right \
   --set agent.claude icon=$'\xee\xb2\x82' icon.font="$AG" icon.color=0xffd97757 icon.padding_right=4 label="—" label.color=$TEXT3 padding_right=12 \
         click_script="$P/popup_click.sh agent" \
   --add item agent right \
-  --set agent icon=agent icon.padding_right=8 label.drawing=off update_freq=15 popup.align=left \
+  --set agent icon=agent icon.padding_right=8 label.drawing=off update_freq=60 popup.align=left \
         script="$P/agent.sh" click_script="$P/popup_click.sh agent"
 spacer agent.gap right; sketchybar --set agent.gap width=11   # island inner left 11 (rev 8: 24 between all island cells, 11 at both ends)
 
@@ -207,11 +232,11 @@ spacer isl.gap right; sketchybar --set isl.gap width=5   # capsule ↔ right isl
 # app capsule: inner left/right padding 11 (common island rule) · 19 between icons (image end↔image start). The circles (settings, cat) are circles, so exempt from the padding rule — image centered in the circle; the border is the apps.cap bracket (below). Each cell has its own click and popup
 sketchybar --add item ts right \
   --set ts icon="" icon.width=12 $PXI padding_left=0 padding_right=10 icon.background.image="$HOME/.cache/sketchybar/px/ts_off.png" \
-        update_freq=30 popup.align=left script="$P/ts.sh" click_script="SENDER=routine CONFIG_DIR='$CONFIG_DIR' bash '$P/ts.sh'; '$P/popup_click.sh' ts" \
-  --subscribe ts system_woke
+        update_freq=120 popup.align=left script="$P/ts.sh" click_script="$P/popup_click.sh ts" \
+  --subscribe ts system_woke mouse.entered
 sketchybar --add item ports right \
   --set ports icon="" icon.width=12 $PXI padding_left=0 padding_right=18 icon.background.image="$HOME/.cache/sketchybar/px/port.png" \
-        update_freq=15 popup.align=left script="$P/ports.sh" click_script="$P/popup_click.sh ports"
+        update_freq=30 updates=on popup.align=left script="$P/ports.sh" click_script="$P/popup_click.sh ports"
 spacer apps.pad right; sketchybar --set apps.pad width=11   # capsule inner left 11 (common island rule). Right 11 = 1 empty in the icon cell + ts right 10
 # a left-aligned popup starts at the item's left padding → moved the cell padding outside port·ts (apps.pad · port right 18) so the popup starts at the left end of the white underline bar (by request 10-02)
 # cat circle: circle 33 (background --bg · border --line). y_offset 0 — inheriting the island cell default (1) raises the circle 1pt and clips its top border outside the bar window (measured 10-06) + one image of grass and cat (px/cc_*.png, cat.sh swaps frames). Click opens SYSTEM
@@ -221,7 +246,7 @@ sketchybar --add item cpu right --set cpu icon="" icon.width=33 icon.padding_lef
         background.drawing=on background.color=$BG background.height=33 background.corner_radius=16 background.border_width=1 background.border_color=$LINE \
         background.image="$HOME/.cache/sketchybar/px/cc_1.png" background.image.scale=0.5 background.image.drawing=on \
         update_freq=5 script="$P/meters.sh" click_script="$P/popup_click.sh cpu.ul" \
-  --subscribe cpu power_source_change volume_change system_woke \
+  --subscribe cpu power_source_change volume_change system_woke mouse.entered \
   --add item cpu.ul right --set cpu.ul icon.drawing=off label="" label.width=12 padding_left=10 padding_right=-22 popup.align=left y_offset=0 \
         click_script="$P/popup_click.sh cpu.ul"
 flush; (nohup "$P/cat.sh" >/dev/null 2>&1 &)
@@ -240,16 +265,16 @@ sketchybar --add item pilo right --set pilo icon="" icon.width=33 icon.padding_l
   --add item pilo.ul right --set pilo.ul icon.drawing=off label="" label.width=12 padding_left=10 padding_right=-22 popup.align=left y_offset=0 drawing=off \
         click_script="$P/popup_click.sh pilo.ul"
 
-# ci ✗ · docker — only when present
+# ci ✗ · docker — only when present. updates=on: a hidden item gets no periodic updates by default (when_shown), so once hidden it would never come back (measured 2026-11-29)
 #   each gets its own capsule (docker.cap · ci.cap below); the 5 gap spacer on its right is shown and hidden with the item by its script
 spacer docker.gap right; sketchybar --set docker.gap width=5 drawing=off
 sketchybar --add item docker right \
   --set docker icon=docker padding_left=11 padding_right=11 drawing=off \
-        update_freq=30 popup.align=left script="$P/docker.sh" click_script="$P/popup_click.sh docker" \
+        update_freq=30 updates=on popup.align=left script="$P/docker.sh" click_script="$P/popup_click.sh docker" \
   --add item ci.gap right --set ci.gap width=5 icon.drawing=off label.drawing=off drawing=off \
   --add item ci right \
   --set ci icon.drawing=off label.color=$ERR padding_left=11 padding_right=11 drawing=off \
-        update_freq=120 popup.align=left script="$P/ci.sh" click_script="$P/popup_click.sh ci"
+        update_freq=120 updates=on popup.align=left script="$P/ci.sh" click_script="$P/popup_click.sh ci"
 
 # settings circle (rev 4) — 5 left of the right island, circle 33, click opens config.sh. Glyph: SETTINGS_GLYPH (config.sh)
 sketchybar --add item settings right \
@@ -264,7 +289,7 @@ sketchybar --default y_offset=0   # from here on brackets (islands, underlines) 
 # the two islands — opaque --bg, 1pt --line border, corner 13 (this bar is the only exception to the design system's radius-0 rule). Width follows content
 ISL="background.color=$BG background.height=$NOTCH_H background.corner_radius=13 background.border_width=1 background.border_color=$LINE background.drawing=on"
 [ $FLAT = 1 ] && ISL="background.drawing=on background.color=0x00000000 background.border_width=0 background.height=$NOTCH_H"   # transparent, not off: media.sh measures the left edge from island.left, and a bracket with no background stops tracking its size
-sketchybar --add bracket island.left wordmark wordmark.cursor app.padl front_app cwd git cal \
+sketchybar --add bracket island.left wordmark wordmark.cursor app.padl front_app cwd git cal sep.app \
   --set island.left $ISL \
   --add bracket island.right agent.gap agent agent.claude agent.codex agent.grok bat bat.1 bat.2 bat.3 bat.4 bat.5 wifi clock \
   --set island.right $ISL
@@ -284,8 +309,23 @@ CAP="background.drawing=on background.color=$BG background.height=33 background.
   --set settings drawing=off \
   --set agent icon.drawing=off --set bat icon.drawing=off --set docker icon=":orbstack:" icon.font="$GF" \
   --set wifi icon=$'\xf3\xb0\x96\xa9' icon.font="${AG%:*}:16.0" --set vol icon.font="${AG%:*}:16.0" --set agent.grok icon.font="${GF%:*}:16.0" \
-  --set front_app icon.font="${GF%:*}:16.0" icon.width=20 icon.padding_right=0 --set app.padl width=10 --set wordmark label.padding_left=7; }   # cat and pilo keep their background image, raised onto the text line without their circles · text tags become icons as on Omarchy, or are dropped where the values already speak for themselves
-# icon scale (flat): text 12pt · every glyph drawn 12–17pt tall. Material glyphs (wifi, speaker) and grok draw small for their size, hence 16 against 14 for the rest (ink measured 2026-11-08). The app icon is 16 too, in a 20 cell: icon.padding_right is ignored once icon.width is fixed, so the ~4 gap to the name lives inside the cell; app.padl 10 keeps it near the workspace name, still a separate group · logo↔workspace 7
+  --set front_app icon.font="${GF%:*}:18.0" icon.width=22 icon.padding_right=0 --set app.padl width=10 --set wordmark label.padding_left=7; }   # cat and pilo keep their background image, raised onto the text line without their circles · text tags become icons as on Omarchy, or are dropped where the values already speak for themselves
+# flat: the island frames are gone, so the right side would read as one even row. A full-height 1pt line in --line (faint; a short 12pt --text-3 tick read as a stray glyph) splits the strip into segments, the volume divider included:
+#   [docker] | [pilo cat ports ts] | [agents] | [bat] | [wifi] | [clock], 12 of space on each side of every divider
+#   on the right an item added earlier sits further right, so 'before X' in the list is right of X on screen. Paddings that used to make a 24 gap are split 12 + 12 around the divider
+#   width comes from an empty 1pt label: with a fixed item width the paddings beside the divider are not laid out (measured 2026-11-29)
+#   docker.gap becomes the docker divider, so docker.sh shows and hides it with the cell (1 + docker's own 11 = 12 · 6 + the blank ~6 inside the pilo cell = 12)
+if [ $FLAT = 1 ]; then
+  SEP="icon.drawing=off label= label.drawing=on label.width=1 y_offset=0 background.drawing=on background.color=$LINE background.height=$NOTCH_H"
+  sketchybar --set docker.gap width=dynamic $SEP padding_left=1 padding_right=6 \
+    --set vol.sep y_offset=0 background.color=$LINE background.height=$NOTCH_H \
+    --set sep.app y_offset=0 background.drawing=on background.color=$LINE background.height=$NOTCH_H \
+    --add item sep.tools right --set sep.tools $SEP --move sep.tools after agent.gap --set isl.gap width=1 --set agent.gap width=12 \
+    --add item sep.agents right --set sep.agents $SEP padding_right=12 --move sep.agents before agent.grok --set agent.grok padding_right=12 \
+    --add item sep.bat right --set sep.bat $SEP padding_left=12 --move sep.bat after wifi --set wifi padding_left=12 \
+    --add item sep.clock right --set sep.clock $SEP --move sep.clock after clock
+fi
+# icon scale (flat): text 12pt · every glyph drawn 12–17pt tall. Material glyphs (wifi, speaker) and grok draw small for their size, hence 16 against 14 for the rest (ink measured 2026-11-08). The app icon is 18, in a 22 cell (enlarged by request 2026-11-29): icon.padding_right is ignored once icon.width is fixed, so the ~4 gap to the name lives inside the cell; app.padl 10 keeps it near the workspace name, still a separate group · logo↔workspace 7
 sketchybar --add bracket docker.cap docker --set docker.cap $CAP --add bracket ci.cap ci --set ci.cap $CAP   # same capsule as apps.cap; hidden while its item is hidden
 sketchybar --add bracket agent.u agent agent.claude agent.codex agent.grok --set agent.u $UL background.y_offset=$(( 2 - NOTCH_H / 2 ))
 sketchybar --add bracket bat.u bat bat.1 bat.2 bat.3 bat.4 bat.5 --set bat.u $UL background.y_offset=$(( 2 - NOTCH_H / 2 ))
@@ -314,4 +354,5 @@ sketchybar --bar y_offset=$BAR_Y; trap - EXIT
 sketchybar --update
 sketchybar --query displays | md5 > "$HOME/.cache/sketchybar/displays"   # for the popup_guard comparison
 (nohup "$P/blink.sh" >/dev/null 2>&1 &)   # cursor blink
+[ $FLAT = 1 ] && (nohup "$P/logo.sh" "$LOGO_DIR" $LOGO_T 6 >/dev/null 2>&1 &)   # logo: one pass of the frames (1~1.6 s), then 6 s of rest
 date +%s > "$HOME/.cache/sketchybar/ready"   # marks that everything was loaded (for checks)

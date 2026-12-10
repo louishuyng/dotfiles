@@ -1,5 +1,5 @@
 #!/bin/bash
-# Battery popup BATTERY (rev 8): charge · power · left · lid · open (the low-power row was dropped by request, 10-02). Opens on clicking the bat cell. Every 30 s and on power change
+# Battery popup BATTERY (rev 8): charge · power · left · lid · open (the low-power row was dropped by request, 10-02). Opens on clicking the bat cell. Every 120 s and on power change
 #   lid button via bat_act.sh lid
 source "$CONFIG_DIR/colors.sh"; source "$CONFIG_DIR/config.sh"; source "$CONFIG_DIR/plugins/popup.sh"
 P="$CONFIG_DIR/plugins"; C="$HOME/.cache/sketchybar"

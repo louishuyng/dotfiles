@@ -1,6 +1,6 @@
 #!/bin/bash
 # agent cell (rev 6): [agent  ✳ 40%  ◎ 12%  grok 8%] — claude·codex 5-hour usage, grok weekly pool. Popup AGENTS: 5h·week % · bar · reset
-# Values come from `dotbin sb agent-usage`, rust/dotbin/src/sb_plugins.rs (Claude: usage API every 5 min via the keychain OAuth token; Codex: ~/.codex/sessions; Grok: Grok Bot weekly reading). Every 15 s (0.03 s). Missing or past-reset values show —
+# Values come from `dotbin sb agent-usage`, rust/dotbin/src/sb_plugins.rs (Claude: usage API every 5 min via the keychain OAuth token; Codex: ~/.codex/sessions; Grok: Grok Bot weekly reading). Every 60 s. Missing or past-reset values show —
 source "$CONFIG_DIR/colors.sh"; source "$CONFIG_DIR/config.sh"; source "$CONFIG_DIR/plugins/popup.sh"
 CL=0xffd97757   # claude color (design doc)
 [ -f "$HOME/.claude.json" ] || [ -d "$HOME/.codex" ] || [ -d "$HOME/Library/Application Support/Grok Bot" ] || [ -d "$HOME/.grok" ] || { sketchybar --set agent drawing=off --set agent.claude drawing=off --set agent.codex drawing=off --set agent.grok drawing=off; exit 0; }
@@ -38,16 +38,18 @@ gauge() { # <row index> <color> <%>
   for ((i=0;i<50;i++)); do [ $i -lt $n ] && f+="▋" || e+="▋"; done
   # At the boundary between lit cells (icon) and empty cells (label) SketchyBar trims the padding beside the glyph, shrinking the cell gap by 2.5pt → widen by 3 only when both exist (measured from a capture)
   local bp=0; [ -n "$f" ] && [ -n "$e" ] && bp=1
-  sketchybar --set agent.p.$1 icon.drawing=on icon="$f" icon.color=$2 icon.width=dynamic icon.padding_left=65 icon.padding_right=0 \
-    icon.font="Menlo:Regular:9.8" label="$e" label.color=$LINE label.font="Menlo:Regular:9.8" label.padding_left=$bp label.padding_right=10 \
-    background.height=16 2>/dev/null
+  A+=(--set agent.p.$1 icon.drawing=on icon="$f" icon.color=$2 icon.width=dynamic icon.padding_left=65 icon.padding_right=0
+    icon.font="Menlo:Regular:9.8" label="$e" label.color=$LINE label.font="Menlo:Regular:9.8" label.padding_left=$bp label.padding_right=10
+    background.height=16)
 }
-glyph() { sketchybar --set agent.p.$1 icon.drawing=on icon="$2" icon.font="${4:-JetBrainsMono Nerd Font Propo:Regular:14.0}" icon.color=$3 \
-  icon.width=64 icon.padding_left=12 label.padding_left=0 2>/dev/null; }
-rowA() { sketchybar --set agent.p.$1 icon.width=64 icon.padding_left=12 label.padding_left=0 label.width=dynamic label.align=left 2>/dev/null; }   # value = same start line as the model name and gauge
+A=()   # all popup decoration below goes out as one command
+glyph() { A+=(--set agent.p.$1 icon.drawing=on icon="$2" icon.font="${4:-JetBrainsMono Nerd Font Propo:Regular:14.0}" icon.color=$3
+  icon.width=64 icon.padding_left=12 label.padding_left=0); }
+rowA() { A+=(--set agent.p.$1 icon.width=64 icon.padding_left=12 label.padding_left=0 label.width=dynamic label.align=left); }   # value = same start line as the model name and gauge
 for k in 1 3 6 8 11; do rowA $k; done
 glyph 0 $'\xee\xb2\x82' $CL; gauge 2 $CL "$C5"; gauge 4 $CL "$CW"
 glyph 5 $'\xee\xb2\x81' $TEXT; gauge 7 $TEXT "$X5"; gauge 9 $TEXT "$XW"
 glyph 10 ":grok_bot:" $TEXT "sketchybar-app-font:Regular:14.0"; gauge 12 $TEXT "$GW"
-sketchybar --set agent.p.5 background.height=30 icon.y_offset=-3 label.y_offset=-3 2>/dev/null   # 6 more between agents — row taller and text 3 lower, so the gap lands on top only
-sketchybar --set agent.p.10 background.height=30 icon.y_offset=-3 label.y_offset=-3 2>/dev/null
+A+=(--set agent.p.5 background.height=30 icon.y_offset=-3 label.y_offset=-3   # 6 more between agents — row taller and text 3 lower, so the gap lands on top only
+    --set agent.p.10 background.height=30 icon.y_offset=-3 label.y_offset=-3)
+sketchybar "${A[@]}" 2>/dev/null

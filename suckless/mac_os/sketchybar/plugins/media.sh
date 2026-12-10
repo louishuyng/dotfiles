@@ -1,12 +1,13 @@
 #!/bin/bash
-# Media island. [ EQ  app  title   «  ❚❚  » ] — every 2 s, and right after a control is pressed
+# Media island. [ EQ  app  title   «  ❚❚  » ] — on media_update (media_watch.sh), every 5 s as a backstop (2 s while the popup is open), and right after a control is pressed
 source "$CONFIG_DIR/colors.sh"; source "$CONFIG_DIR/config.sh"; source "$CONFIG_DIR/plugins/popup.sh"
-case "$SENDER" in   # control hover: --text-3 → --text (left as is when nothing is playing — it cannot be pressed)
+case "$NAME" in media|media.hit) ;; *) case "$SENDER" in   # the title and disc refresh the popup on hover (below) · control hover: --text-3 → --text (left as is when nothing is playing — it cannot be pressed)
   mouse.entered) [ "$(cut -f1 "$HOME/.cache/sketchybar/media_state" 2>/dev/null)" = none ] || sketchybar --set "$NAME" label.color=$TEXT; exit 0 ;;
   mouse.exited)  [ "$(cut -f1 "$HOME/.cache/sketchybar/media_state" 2>/dev/null)" = none ] || sketchybar --set "$NAME" label.color=$TEXT3; exit 0 ;;
-esac
+esac ;; esac
+[ "$NAME" = media.hit ] && [ "$SENDER" != mouse.entered ] && exit 0   # the disc cell only carries the hover; every other run belongs to media
 P="$CONFIG_DIR/plugins"; LAST="$HOME/.cache/sketchybar/media_last"
-MEDIA_TITLE_MAX=240   # pt, about 33 Latin characters
+MEDIA_TITLE_MAX=150   # pt, about 20 Latin characters
 NOTCH_L=$(cat "$HOME/.cache/sketchybar/notch_l" 2>/dev/null || echo 785)   # right end of the media island = notch left − 5 (sketchybarrc measures it with helper/notch and writes it here)
 fill() {  # <app name> <title> — size the title cell to the title, at most MEDIA_TITLE_MAX and the room between the left island + 5 and notch − 5; overflow gets …
   local le tw iw text
@@ -26,8 +27,9 @@ fill() {  # <app name> <title> — size the title cell to the title, at most MED
   [ -n "$le" ] && [ -n "$LE_GROW" ] && le=$(( le + LE_GROW ))   # final left-island edge after the label animation
   [ -n "$le" ] && echo "$le" > "$HOME/.cache/sketchybar/media_le"   # cache the final edge: a fallback to the pre-animation edge would push the media island over the new app name
   [ -z "$le" ] && le=216   # right end of the left island (relative to the bar's left edge on screen — does not rely on the first display being named display-1)
-  # fixed widths inside the island: 9 + disc 18 + 8 + [title] + 12 + 14 + 12 + 14 + 12 + 14 + 10 + divider 1 + volume(glyph cell 34 + gauge 2×5+2×4) + 11
-  iw=$(( 9 + 18 + 8 + 12 + 14 + 12 + 14 + 12 + 14 + 10 + 1 + 34 + 18 + 11 ))
+  # fixed widths inside the island: 9 + disc 18 + 8 + [title] + 12 + ▶ 14 + 12 + divider 1 + volume(glyph cell 34 + gauge 2×5+2×4) + 11
+  #   « and » are not on the bar (hidden in sketchybarrc); the popup has Previous and Next
+  iw=$(( 9 + 18 + 8 + 12 + 14 + 12 + 1 + 34 + 18 + 11 ))
   # gap between the left island and the media island: 5 between islands; with no frames (omarchy) the app name's padding 11 + disc padding 9 already space them (about 20 in total)
   local gap=5; [ "$BAR_STYLE" = omarchy ] && gap=0
   tw=$(( NOTCH_L - (le + gap) - iw ))
@@ -43,7 +45,7 @@ fill() {  # <app name> <title> — size the title cell to the title, at most MED
   #   media keeps updates=on (sketchybarrc): hidden items get no updates by default, so playback starting would never show it again
   local show=on vis=() i
   [ "$(cat "$HOME/.cache/sketchybar/media_state" 2>/dev/null)" = none ] && { show=off; ng=$(( 5 + room + iw - tw - 63 )); }
-  for i in media media.disc media.hit media.prev media.play media.next vol.sep; do vis+=(--set $i drawing=$show); done
+  for i in media media.disc media.hit media.play vol.sep; do vis+=(--set $i drawing=$show); done
   vis+=(--set vol.ul popup.align=$([ $show = on ] && echo right || echo left))   # volume alone sits far from the notch: right-aligned, the popup would run off the left screen edge
   text=$(printf 'k\t%s\n' "$2" | "$HOME/.local/bin/dotbin" sb fit "$tw" | cut -f2)
   # animate (0.2 s) only when the island width changes. Otherwise apply at once (the 2 s refresh), and at startup (SB_BOOT)
@@ -64,6 +66,14 @@ fill() {  # <app name> <title> — size the title cell to the title, at most MED
 }
 [ "$SENDER" = media_layout ] && { IFS=$'\t' read -r _ a t _ <<<"$(cat "$HOME/.cache/sketchybar/media_shown" 2>/dev/null)"; fill "${a:-media}" "${t:-—}"; exit 0; }
 IFS=$'\t' read -r S APP TITLE ARTIST EL DUR SRC <<<"$("$P/media_src.sh")"
+# Nothing new to draw: a periodic run with the popup closed and the same state, track and length as the last full run ends here (0.1 s of CPU instead of 0.3).
+#   The elapsed time shows only in the popup; a run on mouse.entered brings it up to date before the click
+SIG="$S|$APP|$TITLE|$ARTIST|$DUR"; SIGF="$HOME/.cache/sketchybar/media_sig"; OPEN=$(cat "$POPUP_OPEN" 2>/dev/null)
+if [ "$SENDER" = routine ] && [ "$OPEN" != media ] && [ "$SIG" = "$(cat "$SIGF" 2>/dev/null)" ]; then
+  [ -f "$SIGF.fast" ] && { rm -f "$SIGF.fast"; sketchybar --set media update_freq=5; }   # the popup closed: back from the 2 s poll
+  exit 0
+fi
+echo "$SIG" > "$SIGF"
 echo "$S" > "$HOME/.cache/sketchybar/media_state"
 t() { [ -n "$1" ] && printf '%d:%02d' $(( $1 / 60 )) $(( $1 % 60 )); }
 CTL="$P/media_ctl.sh"
@@ -100,7 +110,8 @@ printf 'x\t%s\t%s\t\n' "$APP" "$LINE_TEXT" > "$HOME/.cache/sketchybar/media_show
 sketchybar --set media label.color=$TC \
   --set media.play label="$PL" label.y_offset=$([ "$PL" = "▶" ] && echo 0 || echo 1) label.color=$CC click_script="$CTL toggle" \
   --set media.prev label.color=$CC click_script="$CTL prev" --set media.next label.color=$CC click_script="$CTL next"
-[ "$S" = playing ] && sketchybar --set media update_freq=2 || sketchybar --set media update_freq=5   # playing 2 s · paused 5 s (stream backstop)
+if [ "$S" = playing ] && [ "$OPEN" = media ]; then touch "$SIGF.fast"; sketchybar --set media update_freq=2   # 2 s only while the popup shows the elapsed time
+else sketchybar --set media update_freq=5; fi   # otherwise 5 s (stream backstop)
 OPEN="open -a '$APP'"; { [ "$SRC" = music ] || [ "$APP" = 'Apple Music' ]; } && OPEN="open -b com.apple.Music"
 # popup: album art 238 · title · artist · time (position --text-2 / length --text-3) · 40-cell gauge · controls · open
 LIVE=0; [ "${DUR:-0}" -gt 0 ] 2>/dev/null || LIVE=1

@@ -1,7 +1,7 @@
 -- Adapter: catppuccin/nvim → semantic palette.
 --
 -- Preserves the "Cyberpunk Terminal" palette overrides:
---   - mocha (dark)  : gruvbox-material colors with phosphor-green lead
+--   - mocha (dark)  : Doom One with doom-vibrant accents on a darker base, used by the doom adapter
 --   - latte (light) : solarized-leaning colors
 --
 -- mocha and latte are the two flavors actually used; macchiato/frappe are
@@ -16,8 +16,34 @@ local opts = {
   },
   transparent_background = false, -- disables setting the background color.
   color_overrides = {
+    -- Doom One puts blue on keywords and magenta on functions, so mauve and blue swap hues.
     mocha = {
-      base = '#11111B',
+      rosewater = '#f2f4f8',
+      flamingo = '#e0b0f0',
+      pink = '#c57bdb',
+      mauve = '#51afef',
+      red = '#ff665c',
+      maroon = '#e0b0f0',
+      peach = '#e69055',
+      yellow = '#fcce7b',
+      green = '#7bc275',
+      teal = '#4db5bd',
+      sky = '#51afef',
+      sapphire = '#5cefff',
+      blue = '#c57bdb',
+      lavender = '#a991f1',
+      text = '#dde3ee',
+      subtext1 = '#c3c9d4',
+      subtext0 = '#a9afba',
+      overlay2 = '#8a919b',
+      overlay1 = '#737a83',
+      overlay0 = '#5f666e',
+      surface2 = '#3d424c',
+      surface1 = '#2f333c',
+      surface0 = '#23262e',
+      base = '#16181d',
+      mantle = '#111317',
+      crust = '#0c0d10',
     },
     macchiato = {
       base = '#0F0F0F',
@@ -72,8 +98,8 @@ function M.apply(variant)
   vim.cmd.colorscheme('catppuccin')
 end
 
-function M.resolve(variant)
-  local flavor = variant == 'light' and 'latte' or 'macchiato'
+function M.resolve(variant, dark_flavor)
+  local flavor = variant == 'light' and 'latte' or dark_flavor or 'macchiato'
   local ok, palettes = pcall(require, 'catppuccin.palettes')
   if not ok then
     return nil

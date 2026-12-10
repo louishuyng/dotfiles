@@ -66,3 +66,9 @@ export PATH="$PATH:/Users/louishuyng/.lmstudio/bin"
 # End of LM Studio CLI section
 
 export TYPESAFE_API_KEY="$(cat ~/.config/jev/key)"
+
+. "$HOME/.config/laravel-cli/env.sh"
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/louishuyng/.local/bin:$PATH"

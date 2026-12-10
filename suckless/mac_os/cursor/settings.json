@@ -461,7 +461,7 @@
   "workbench.preferredDarkColorTheme": "dark-jetbrains-color-theme",
   "editor.fontFamily": "Jetbrains Mono Nerd Font",
   "editor.formatOnSave": true,
-  "workbench.colorTheme": "Cursor Dark Midnight",
+  "workbench.colorTheme": "Cursor Dark",
   "remote.autoForwardPorts": true,
   "workbench.preferredLightColorTheme": "light-jetbrains-color-theme",
   "update.releaseTrack": "dev"
