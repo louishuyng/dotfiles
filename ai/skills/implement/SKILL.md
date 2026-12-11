@@ -8,7 +8,11 @@ Implement the work described by the user in the spec or tickets.
 
 If the user passes a ticket reference, fetch it from the issue tracker and state its title before starting. If the reference is ambiguous, ask.
 
-Follow [TDD.md](TDD.md) in this skill folder where possible, at pre-agreed seams.
+Follow [TDD.md](TDD.md) in this skill folder, at pre-agreed seams. Where no seam exists, prove each acceptance criterion with a command you run (e2e, curl, script) and keep its output for the PR.
+
+Turn each acceptance criterion into a test named `<ticket key> ACn: …`, as [acceptance-criteria.md](../to-tickets/acceptance-criteria.md) says. Write them all first. Mark the ones this ticket has not made work yet as `known_failure`, and remove the mark in the same commit that makes one pass. Run each criterion's `Run:` command before you report it done.
+
+In the PR body, list the commands you ran and paste the last lines of their real output in one fenced block. A bug fix shows the red run before the fix and the green run after. "Tests pass" is not evidence; the command and the count are.
 
 Run typechecking regularly, single test files regularly, and the full test suite once at the end.
 

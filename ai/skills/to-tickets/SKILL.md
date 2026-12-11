@@ -76,8 +76,8 @@ Do NOT close or modify any parent issue.
 
 **Status:** ready-for-agent
 
-- [ ] Acceptance criterion 1
-- [ ] Acceptance criterion 2
+- [ ] AC1: Given / When / Then / And, as [acceptance-criteria.md](acceptance-criteria.md) says
+- [ ] AC2: …
 
 </local-ticket-template>
 
@@ -93,8 +93,10 @@ The end-to-end behaviour this ticket makes work, from the user's perspective, no
 
 ## Acceptance criteria
 
-- [ ] Criterion 1
-- [ ] Criterion 2
+Two or three criteria in the Given–When–Then format of [acceptance-criteria.md](acceptance-criteria.md): the input data, the request, the response and the side effect, each with its `Run:` command.
+
+- [ ] AC1: …
+- [ ] AC2: …
 
 ## Blocked by
 
