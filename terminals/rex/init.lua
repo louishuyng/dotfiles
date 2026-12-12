@@ -61,6 +61,16 @@ rex.action {
   run = function(ctx, args) popup(ctx, args.command) end,
 }
 
+-- prefix tab: back to the tab Rex key navigation last left (tmux last-window). The app
+-- doesn't tell the server which session it shows, so sidebar clicks aren't seen; the
+-- keys that switch tabs record where they left from.
+local last_tab
+local function current_tab(ctx)
+  local att = ctx.session_id and rex.call('session.attach', { session_id = ctx.session_id })
+  if att then return { session_id = ctx.session_id, window_id = att.view.active_window_id } end
+end
+local function remember(ctx) last_tab = current_tab(ctx) or last_tab end
+
 -- prefix s: project picker. Must return at once: the app takes no keys until a key's
 -- action returns, so waiting here for the pick freezes Rex.
 local picker = '~/.dotfiles/terminals/rex/scripts/project-picker.sh'
@@ -68,6 +78,7 @@ rex.action {
   name = 'project_picker',
   title = 'Projects',
   run = function(ctx)
+    remember(ctx)
     -- A narrow box near the top, like the Herdr app's 680×540 projects popup.
     if ctx.session_id then
       return popup(ctx, { home .. '/.dotfiles/terminals/rex/scripts/project-picker.sh' }, { 0.25, 0.08, 0.5, 0.55 })
@@ -99,15 +110,44 @@ rex.action {
   end,
 }
 
--- prefix tab: back to the tab Rex key navigation last left (tmux last-window). The app
--- doesn't tell the server which session it shows, so sidebar clicks aren't seen; the
--- keys that switch tabs record where they left from.
-local last_tab
-local function current_tab(ctx)
-  local att = ctx.session_id and rex.call('session.attach', { session_id = ctx.session_id })
-  if att then return { session_id = ctx.session_id, window_id = att.view.active_window_id } end
-end
-local function remember(ctx) last_tab = current_tab(ctx) or last_tab end
+-- The app's own tab actions, recording the tab they leave so prefix tab can return to it.
+rex.action {
+  name = 'tab_step',
+  title = 'Next or Previous Tab',
+  args = { step = 'integer' },
+  run = function(ctx, args)
+    remember(ctx)
+    rex.client.queue(args.step > 0 and 'client.tab.next' or 'client.tab.previous')
+  end,
+}
+rex.action {
+  name = 'tab_goto',
+  title = 'Go to Tab N',
+  args = { index = 'integer' },
+  run = function(ctx, args)
+    remember(ctx)
+    rex.client.queue('client.tab.goto', { index = args.index })
+  end,
+}
+rex.action {
+  name = 'tab_new',
+  title = 'New Tab',
+  run = function(ctx)
+    remember(ctx)
+    rex.client.queue 'client.tab.new'
+  end,
+}
+
+-- The app's own session switches (session.next, session.switch, ...), recorded the same way.
+rex.action {
+  name = 'session_leave',
+  title = 'Switch Session',
+  args = { action = 'string' },
+  run = function(ctx, args)
+    remember(ctx)
+    rex.client.queue(args.action)
+  end,
+}
 
 -- Herdr's space.select:N; Rex only selects sessions by ID.
 rex.action {
@@ -233,15 +273,15 @@ rex.bind('resize/escape', 'client.mode.exit')
 rex.bind('resize/enter', 'client.mode.exit')
 
 -- Global keys (keys.json "global").
-rex.bind('cmd+t', 'client.tab.new')
+rex.bind('cmd+t', 'tab_new')
 rex.bind('cmd+w', 'client.close')
-rex.bind('ctrl+tab', 'client.tab.next')
-rex.bind('ctrl+shift+tab', 'client.tab.previous')
-rex.bind('shift+cmd+]', 'client.tab.next')
-rex.bind('shift+cmd+[', 'client.tab.previous')
-rex.bind('alt+cmd+]', 'session.next')
-rex.bind('alt+cmd+[', 'session.previous')
-rex.bind('cmd+n', 'session.new')
+rex.bind('ctrl+tab', 'tab_step', { step = 1 })
+rex.bind('ctrl+shift+tab', 'tab_step', { step = -1 })
+rex.bind('shift+cmd+]', 'tab_step', { step = 1 })
+rex.bind('shift+cmd+[', 'tab_step', { step = -1 })
+rex.bind('alt+cmd+]', 'session_leave', { action = 'session.next' })
+rex.bind('alt+cmd+[', 'session_leave', { action = 'session.previous' })
+rex.bind('cmd+n', 'session_leave', { action = 'session.new' })
 rex.bind('cmd+p', 'project_picker')
 rex.bind('cmd+i', 'pane.view_activity')
 rex.bind('shift+cmd+p', 'client.palette.toggle')
@@ -263,7 +303,7 @@ rex.bind('shift+cmd+=', 'client.font.increase')
 rex.bind('cmd+-', 'client.font.decrease')
 rex.bind('cmd+0', 'client.font.reset')
 for n = 1, 9 do
-  rex.bind('cmd+' .. n, 'client.tab.goto', { index = n })
+  rex.bind('cmd+' .. n, 'tab_goto', { index = n })
   rex.bind('ctrl+' .. n, 'session_nth', { index = n })
 end
 
@@ -284,8 +324,8 @@ end
 for key, step in pairs { j = 1, k = -1 } do
   rex.bind(P .. 'ctrl+' .. key, 'sidebar_step', { step = step })
 end
-rex.bind(P .. 'ctrl+h', 'client.tab.previous')
-rex.bind(P .. 'ctrl+l', 'client.tab.next')
+rex.bind(P .. 'ctrl+h', 'tab_step', { step = -1 })
+rex.bind(P .. 'ctrl+l', 'tab_step', { step = 1 })
 for _, dir in ipairs { 'left', 'right', 'up', 'down' } do
   rex.bind(P .. dir, 'pane.move', { direction = dir })
 end
@@ -294,18 +334,18 @@ rex.bind(P .. '\\', 'pane.split', { direction = 'right' })
 rex.bind(P .. 'shift+\\', 'pane.split', { direction = 'right' })
 rex.bind(P .. 'x', 'pane.close')
 rex.bind(P .. 'z', 'pane.zoom')
-rex.bind(P .. 'c', 'client.tab.new')
+rex.bind(P .. 'c', 'tab_new')
 rex.bind(P .. 'shift+x', 'client.tab.close')
 rex.bind(P .. ',', 'client.tab.rename')
 rex.bind(P .. 'shift+,', 'client.tab.move.backward')
 rex.bind(P .. 'shift+.', 'client.tab.move.forward')
-rex.bind(P .. 'ctrl+c', 'session.new')
+rex.bind(P .. 'ctrl+c', 'session_leave', { action = 'session.new' })
 rex.bind(P .. 'shift+4', 'session.rename')
 rex.bind(P .. 'shift+[', 'session_move', { step = -1 })
 rex.bind(P .. 'shift+]', 'session_move', { step = 1 })
 rex.bind(P .. 'b', 'client.sidebar.toggle')
 rex.bind(P .. 's', 'project_picker')
-rex.bind(P .. 'w', 'session.switch')
+rex.bind(P .. 'w', 'session_leave', { action = 'session.switch' })
 rex.bind(P .. 'tab', 'last_tab')
 rex.bind(P .. 'shift+/', 'client.palette.toggle')
 rex.bind(P .. 'shift+s', 'client.settings')
@@ -314,7 +354,7 @@ rex.bind(P .. 'v', 'scrollback_nvim')
 rex.bind(P .. '[', 'scrollback_nvim')
 rex.bind(P .. 'ctrl+a', 'pane.send_key', { key = 'ctrl+a' })
 for n = 1, 9 do
-  rex.bind(P .. n, 'client.tab.goto', { index = n })
+  rex.bind(P .. n, 'tab_goto', { index = n })
 end
 -- prefix shift+1..9 picks a session; shift+4 stays session.rename, as in herdr.
 for n = 1, 9 do
