@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Render the LOUIS intro frames: the avatar spins to rest inside a drifting
-dot field while the text decrypts. Frames go to stdout, separated by \\f.
+"""Render the LOUIS intro frames: the art spins to rest inside a drifting
+dot field while the text decrypts. Frames go to stdout, separated by \\f;
+the field's "width height" in cells goes to stderr.
 
-usage: louis_intro.py avatar.ansi DIM_LINE BRIGHT_LINE BRIGHT_LINE INFO_LINE
+usage: louis_intro.py [--scale=N] ART DIM_LINE BRIGHT_LINE BRIGHT_LINE INFO_LINE
+       louis_intro.py --play FRAMES
+ART is braille art (chafa output) or plain ASCII art; --scale enlarges ASCII art.
+--play animates a frames file (two header lines, then the frames) in place, in a
+terminal of its own: nvim's dashboard.
 """
 import math
 import random
 import sys
+import time
 
-W, H, FRAMES = 72, 20, 40
-AX, AY = 4, 2  # avatar cell offset inside the field
-TX = 42  # text column
-TEXT_ROWS = (7, 8, 9, 13)
+FRAMES = 40
+AX, AY = 4, 2  # art cell offset inside the field
+TEXT_WIDTH = 28
+# W, H, TX (text column) and TEXT_ROWS depend on the art's size: set_layout
 TEXT_START = (4, 8, 12, 18)  # frame each line starts decrypting
 TEXT_SGR = ("38;5;244", "1;39", "1;39", "38;5;244")
 NOISE_SGR, GLITCH_SGR = "38;5;22", "38;5;35"
@@ -21,8 +27,28 @@ BIT = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
 NOISE = " ⠁⠄⠅⠕⢕⢝⢵⢽"  # dot field glyphs, sparse to dense
 
 
-def load_avatar(path):
+def load_ascii(rows, scale):
+    """One dot column and two dot rows per character, which keeps the art's proportions."""
+    width = max(len(row) for row in rows)
+    base = [[False] * width for _ in range(len(rows) * 2)]
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch != " ":
+                base[y * 2][x] = ch not in "_.,"  # low glyphs light only the lower dot
+                base[y * 2 + 1][x] = ch not in "'\"`~^"  # high glyphs only the upper
+    w = round(width * scale)
+    h = round(len(base) * scale)
+    px, py = 8, 8  # blank dots around the art, so it doesn't touch the edge of its card
+    return [
+        [0 <= y < h and 0 <= x < w and base[int(y / scale)][int(x / scale)] for x in range(-px, w + w % 2 + px)]
+        for y in range(-py, -(-h // 4) * 4 + py)
+    ]
+
+
+def load_avatar(path, scale):
     rows = [line.rstrip("\n") for line in open(path, encoding="utf-8") if line.strip()]
+    if not any(ord(ch) >= 0x2800 for ch in "".join(rows)):
+        return load_ascii(rows, scale)
     dots = [[False] * (len(rows[0]) * 2) for _ in range(len(rows) * 4)]
     for cy, row in enumerate(rows):
         for cx, ch in enumerate(row):
@@ -31,6 +57,15 @@ def load_avatar(path):
                 for dx in range(2):
                     dots[cy * 4 + dy][cx * 2 + dx] = bool(bits & BIT[dy][dx])
     return dots
+
+
+def set_layout(avatar):
+    global W, H, TX, TEXT_ROWS
+    cols, rows = len(avatar[0]) // 2, len(avatar) // 4
+    H = rows + 2 * AY
+    TX = AX + cols + 6
+    W = TX + TEXT_WIDTH + 2
+    TEXT_ROWS = (H // 2 - 3, H // 2 - 2, H // 2 - 1, H // 2 + 3)
 
 
 def density(x, y, t):
@@ -104,9 +139,29 @@ def render(avatar, lines, f):
     return "\r\n".join(out)  # \r: the player draws frames at an absolute position
 
 
+def play(path):
+    frames = open(path, encoding="utf-8").read().split("\n", 2)[2].split("\f")
+    up = frames[0].count("\n")
+    sys.stdout.write("\x1b[?25l")
+    for frame in frames[:-1]:
+        # no trailing newline: the frame fills the terminal exactly, a newline would scroll it
+        sys.stdout.write(f"{frame}\r\x1b[{up}A")
+        sys.stdout.flush()
+        time.sleep(0.03)
+    sys.stdout.write(frames[-1])
+
+
 def main():
-    avatar = load_avatar(sys.argv[1])
-    lines = [line[: W - TX - 2] for line in sys.argv[2:6]]
+    if sys.argv[1] == "--play":
+        return play(sys.argv[2])
+    scale = 1.0
+    if sys.argv[1].startswith("--scale="):
+        scale = float(sys.argv.pop(1).split("=")[1])
+    avatar = load_avatar(sys.argv[1], scale)
+    set_layout(avatar)
+    assert (W, H, TX, TEXT_ROWS) == (72, 20, 42, (7, 8, 9, 13)) or len(avatar) != 64  # the avatar's layout
+    sys.stderr.write(f"{W + 2} {H}")
+    lines = [line[:TEXT_WIDTH] for line in sys.argv[2:6]]
     sys.stdout.write("\f".join(render(avatar, lines, f) for f in range(FRAMES)))
 
 

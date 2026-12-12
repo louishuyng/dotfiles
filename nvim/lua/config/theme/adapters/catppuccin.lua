@@ -1,11 +1,9 @@
 -- Adapter: catppuccin/nvim → semantic palette.
 --
 -- Preserves the "Cyberpunk Terminal" palette overrides:
---   - mocha (dark)  : Doom One with doom-vibrant accents on a darker base, used by the doom adapter
+--   - mocha (dark)  : Doom One with doom-vibrant accents on the terminal's background, used by the doom adapter
+--   - frappe (dark) : Netrunner, the fish intro's phosphor greens, used by the netrunner adapter
 --   - latte (light) : solarized-leaning colors
---
--- mocha and latte are the two flavors actually used; macchiato/frappe are
--- intentionally not selected here so the color_overrides below always apply.
 
 local M = {}
 
@@ -18,32 +16,63 @@ local opts = {
   color_overrides = {
     -- Doom One puts blue on keywords and magenta on functions, so mauve and blue swap hues.
     mocha = {
+      -- accents, text and surfaces are nudged to the terminal's palette (terminals/rex/themes/netrunner)
       rosewater = '#f2f4f8',
       flamingo = '#e0b0f0',
-      pink = '#c57bdb',
+      pink = '#bd5eff',
       mauve = '#51afef',
-      red = '#ff665c',
+      red = '#ff3f81',
       maroon = '#e0b0f0',
       peach = '#e69055',
-      yellow = '#fcce7b',
-      green = '#7bc275',
-      teal = '#4db5bd',
+      yellow = '#ffd75f',
+      green = '#00d75f',
+      teal = '#00d7af',
       sky = '#51afef',
-      sapphire = '#5cefff',
-      blue = '#c57bdb',
+      sapphire = '#00e5ff',
+      blue = '#bd5eff',
       lavender = '#a991f1',
-      text = '#dde3ee',
-      subtext1 = '#c3c9d4',
-      subtext0 = '#a9afba',
-      overlay2 = '#8a919b',
-      overlay1 = '#737a83',
-      overlay0 = '#5f666e',
-      surface2 = '#3d424c',
-      surface1 = '#2f333c',
-      surface0 = '#23262e',
-      base = '#16181d',
-      mantle = '#111317',
-      crust = '#0c0d10',
+      text = '#c6d0f5',
+      subtext1 = '#b0bad9',
+      subtext0 = '#99a3bf',
+      overlay2 = '#808a86',
+      overlay1 = '#6b756f',
+      overlay0 = '#566059',
+      surface2 = '#37423b',
+      surface1 = '#26302a',
+      surface0 = '#1a221d',
+      -- the terminal's background (terminals/rex/themes/netrunner), so nvim has no seam against it
+      base = '#0b0f0c',
+      mantle = '#090c0a',
+      crust = '#070a08',
+    },
+    -- Greens run keyword → function → cursor like the intro avatar's gradient; amber marks constants.
+    frappe = {
+      rosewater = '#00ff87',
+      flamingo = '#87ffd7',
+      pink = '#d787ff',
+      mauve = '#00d75f',
+      red = '#ff5f6e',
+      maroon = '#a8c9b0',
+      peach = '#ffb454',
+      yellow = '#d7ff87',
+      green = '#8fe0a8',
+      teal = '#5fffd7',
+      sky = '#5fd7af',
+      sapphire = '#5fd7ff',
+      blue = '#00ff87',
+      lavender = '#c6d0f5',
+      text = '#c6d0f5',
+      subtext1 = '#b0bad9',
+      subtext0 = '#99a3bf',
+      overlay2 = '#808a86',
+      overlay1 = '#6b756f',
+      overlay0 = '#566059',
+      surface2 = '#37423b',
+      surface1 = '#26302a',
+      surface0 = '#1a221d',
+      base = '#0b0f0c',
+      mantle = '#080b09',
+      crust = '#050706',
     },
     macchiato = {
       base = '#0F0F0F',
@@ -77,6 +106,17 @@ local opts = {
     },
   },
   highlight_overrides = {
+    -- folders in the terminal's folder green (ANSI blue slot of the netrunner theme)
+    mocha = function()
+      local folder = { fg = '#00ff87' }
+      return {
+        Directory = folder,
+        NvimTreeFolderName = folder,
+        NvimTreeOpenedFolderName = { fg = folder.fg, bold = true },
+        NvimTreeEmptyFolderName = folder,
+        NvimTreeFolderIcon = folder,
+      }
+    end,
     all = function(colors)
       return {
         TelescopeSelection = { fg = 'None', bg = colors.surface0 },

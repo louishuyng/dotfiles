@@ -27,6 +27,9 @@ local adapter_loaders = {
   jetbrains = function()
     return require('config.theme.adapters.jetbrains')
   end,
+  netrunner = function()
+    return require('config.theme.adapters.netrunner')
+  end,
 }
 
 local adapters = {}

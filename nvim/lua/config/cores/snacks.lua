@@ -250,7 +250,17 @@ snacks.setup {
 ]],
     },
     sections = {
-      { section = 'header' },
+      -- the header art, animated like the fish greeting; the plain header when that can't be rendered
+      function(self)
+        return require('ui.intro').section(self, self.opts.preset.header, {
+          { 'MOOSE', 'TAKES', 'ACTION' },
+          { 'WRITE', 'AMBITIOUS', 'CODE' },
+          { 'EDIT AT', 'THE SPEED', 'OF THOUGHT' },
+          { 'LESS MOUSE', 'MORE', 'MOOSE' },
+          { 'STAY', 'IN THE', 'FLOW' },
+          { 'SHIP IT', 'THEN', 'REFACTOR' },
+        }) or { section = 'header' }
+      end,
     },
   },
 }
