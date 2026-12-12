@@ -46,7 +46,7 @@ function fish_prompt
     if test "$_appearance" != "$_cached_appearance"
         set -g _cached_appearance $_appearance
         if test "$_appearance" = Dark
-            source ~/.dotfiles/terminals/fish/themes/catppuccin-mocha.fish
+            source ~/.dotfiles/terminals/fish/themes/netrunner.fish
             set -gx STARSHIP_CONFIG ~/.dotfiles/terminals/starship/config.toml
         else
             source ~/.dotfiles/terminals/fish/themes/catppuccin-latte.fish

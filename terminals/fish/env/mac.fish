@@ -113,7 +113,11 @@ set -gx DISABLE_SPRING true
 set -gx YABAI_CERT yabai-cert
 #
 # # Bat
-set -gx BAT_THEME TwoDark
+# ansi: bat takes its colors from the terminal palette, so it follows the terminal theme
+set -gx BAT_THEME ansi
+
+# eza: dates in cyan and the owner column in grey, so folder names stand out; palette indexes follow the terminal theme
+set -gx EZA_COLORS 'da=36:uu=90:gu=90'
 
 # #Rust
 fish_add_path $HOME/.cargo/bin

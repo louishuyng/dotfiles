@@ -10,7 +10,8 @@ function fzf_bindings
 end
 
 function custom_bindings
-    bind --mode insert \cn 'clear; nvim'
+    # the greeting comes back after nvim quits, not before it: its player stops when nvim takes the terminal
+    bind --mode insert \cn 'command clear; nvim; clear; commandline -f repaint'
 
     # C-e to edit the current command line in nvim
     bind --mode insert \ce edit_command_buffer

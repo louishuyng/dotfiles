@@ -1,0 +1,23 @@
+# Netrunner: the fish intro's phosphor greens on near-black, Ghostty theme format, for Rex
+background = #0b0f0c
+foreground = #c6d0f5
+cursor-color = #00ff87
+cursor-text = #0b0f0c
+selection-background = #0f3d24
+selection-foreground = #e6ecff
+palette = 0=#1a221d
+palette = 1=#ff3f81
+palette = 2=#00d75f
+palette = 3=#ffd75f
+palette = 4=#00ff87
+palette = 5=#bd5eff
+palette = 6=#00e5ff
+palette = 7=#c6d0f5
+palette = 8=#6b756f
+palette = 9=#ff7aa8
+palette = 10=#00ff87
+palette = 11=#ffe98a
+palette = 12=#5fffd7
+palette = 13=#d9a0ff
+palette = 14=#7df9ff
+palette = 15=#e6ecff

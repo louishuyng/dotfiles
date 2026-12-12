@@ -173,6 +173,15 @@ rex.action {
   end,
 }
 
+-- Netrunner, the fish intro's phosphor greens (themes/netrunner): "Use Netrunner Theme".
+rex.action {
+  name = 'netrunner_theme',
+  title = 'Use Netrunner Theme',
+  run = function()
+    rex.client.queue('client.theme.import', { path = home .. '/.dotfiles/terminals/rex/themes/netrunner' })
+  end,
+}
+
 rex.action {
   name = 'last_tab',
   title = 'Last Tab',

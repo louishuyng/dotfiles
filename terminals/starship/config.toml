@@ -1,12 +1,12 @@
+# Laravel CLI prompt glyphs. One line: fish redraws a two-line prompt one row too high after ctrl-l.
 format = """\
-»\
+[λ](bold green) \
 $directory\
-${custom.giturl}\
 $git_branch\
 ${custom.git_worktree}\
 $git_status\
 (\
-    via \
+    [─](overlay0) \
     $python\
     $golang\
     $nodejs\
@@ -14,8 +14,8 @@ $git_status\
     $rust\
     $terraform\
     $java\
-    $character\
 )\
+$character\
 """
 
 right_format = """\
@@ -25,7 +25,7 @@ $kubernetes\
 $time \
 """
 
-palette = "tokyonight_night"
+palette = "netrunner"
 
 # Add the modules you need
 
@@ -36,8 +36,8 @@ add_newline = true
 # I disabled some modules (Rust, Java...) since some things aren't installed in my machine, enable them if you need.
 
 [directory]
-style = "sapphire"
-format = "[ $path ]($style)"
+style = "bold sapphire"
+format = "[ $path]($style) "
 truncation_length = 4
 
 [directory.substitutions]
@@ -81,15 +81,15 @@ Windows = " "
 
 [character] 
 disabled = false
-success_symbol = "[ ](bold fg:green)"
-error_symbol = "[✘ ](bold fg:red)"
-vimcmd_symbol = "[: ](bold fg:yellow)"
+success_symbol = "[›](bold green)"
+error_symbol = "[›](bold red)"
+vimcmd_symbol = "[:](bold yellow)"
 
 [cmd_duration]
 disabled = false
-format = "took [ $duration]($style) "
+format = "[$duration]($style) "
 min_time = 500
-
+style = "overlay2"
 
 [custom.giturl]
 description = "Display symbol for remote Git server"
@@ -122,14 +122,13 @@ git_dir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)
 '''
 when = "git rev-parse --is-inside-work-tree 2>/dev/null"
 shell = ["bash", "--norc", "--noprofile"]
-format = " ([$output ]($style))"
+format = "( [$output]($style))"
 style = "bold green"
 require_repo = true
 
 [git_branch]
-symbol = "(base) "
-style = "fg:lavender bg:base"
-format =  " [$symbol$branch]($style)(base) "
+style = "bold text"
+format = "[─](overlay0) [$branch]($style)"
 
 
 # [git_status] 
@@ -140,10 +139,10 @@ format =  " [$symbol$branch]($style)(base) "
 # diverged = "⇕⇡${ahead_count}⇣${behind_count} "
 
 [git_status]
-format = "[$staged$modified$renamed$conflicted$ahead_behind]($style)"
+format = " ([$staged$modified$renamed$conflicted$ahead_behind]($style))"
 # options available for format
 staged     = "[+${count} ](green)"
-modified   = "[!${count} ](yellow)"
+modified   = "[!${count} ](teal)"
 renamed    = "[»${count} ](blue)"
 deleted    = "[-${count} ](red)"
 untracked  = "[?${count} ](sapphire)"
@@ -157,12 +156,14 @@ diverged   = "[⇕⇡${ahead_count}⇣${behind_count} ](mauve)"
 
 [docker_context]
 disabled=false
-symbol = " "
+symbol = "● "
+style = "overlay2"
 
 [kubernetes]
 disabled=false
-symbol = " "
+symbol = "○ "
 format = "[$symbol$context]($style) "
+style = "overlay2"
 
 [time]
 disabled = true
@@ -177,15 +178,17 @@ symbol = " "
 
 [nodejs]
 format = "[$symbol$version ]($style)"
-symbol = " "
+symbol = "node "
 version_format = "${raw}"
 disabled=false
+style = "overlay2"
 
 [python]
 disabled=false
 format = '[${symbol}${pyenv_prefix}(${version})( \($virtualenv\)) ]($style)'
-symbol = " "
+symbol = "py "
 version_format = "${raw}"
+style = "overlay2"
 
 [java]
 format = "[$symbol$version ]($style)"
@@ -200,19 +203,22 @@ version_format = "${raw}"
 disabled=true
 
 [golang]
-symbol = ""
-format = '[$symbol( $version) ]($style)'
+symbol = "go "
+format = '[$symbol($version) ]($style)'
+style = "overlay2"
 
 [rust]
 format ="[$symbol$version ]($style)"
-symbol = " "
+symbol = "rs "
 version_format = "${raw}"
+style = "overlay2"
 
 [terraform]
 format = "[$symbol($version) ]($style)"
-symbol = "🏎 "
+symbol = "tf "
 version_format = "${raw}"
 disabled=false
+style = "overlay2"
 
 [palettes.catppuccin_mocha]
 # --- background ---
@@ -318,3 +324,39 @@ sky = "#7dcfff"
 sapphire = "#7aa2f7" # dir fg 
 blue = "#7aa2f7"
 lavender = "#bb9af7" # git branch fg
+
+# the fish intro's phosphor greens; matches terminals/rex/themes/netrunner
+[palettes.netrunner]
+# --- background ---
+crust = "#050706"
+mantle = "#080b09"
+base = "#0b0f0c" # git branch bg
+
+surface0 = "#1a221d"
+surface1 = "#26302a"
+surface2 = "#37423b"
+
+overlay0 = "#005f00" # rules: the dot field
+overlay1 = "#6b756f"
+overlay2 = "#808080" # muted text: the intro info line
+
+# --- text ---
+text = "#c6d0f5"
+subtext0 = "#99a3bf"
+subtext1 = "#b0bad9"
+
+# --- accents netrunner ---
+rosewater = "#00ff87"
+flamingo = "#ffb454"
+pink = "#d787ff"
+mauve = "#d787ff"
+red = "#ff5f6e"
+maroon = "#ff8796"
+peach = "#ffb454"
+yellow = "#ffd787"
+green = "#00d75f"
+teal = "#00af5f"
+sky = "#5fd7ff"
+sapphire = "#00ff87" # dir fg
+blue = "#5fafff"
+lavender = "#87d7af" # git branch fg

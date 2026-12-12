@@ -6,7 +6,7 @@ function _louis_intro_cache
     set -e argv[1]
     set -l key (string join ' | ' -- $argv)
     if not test $cache -nt $dir/louis_intro.py -a $cache -nt $dir/louis_avatar.ansi; or test "$(head -n1 $cache)" != "$key"
-        mkdir -p (path dirname $cache)
+        mkdir -p (builtin path dirname $cache)
         begin
             echo $key
             python3 $dir/louis_intro.py $dir/louis_avatar.ansi $argv
@@ -27,6 +27,7 @@ function _louis_cursor_row
 end
 
 function louis_greet --description 'Cyberpunk LOUIS start page'
+    _louis_intro_stop
     echo
     # one per line of the intro: dim|bright|bright, 28 characters each at most
     set -l taglines \
@@ -55,8 +56,9 @@ function louis_greet --description 'Cyberpunk LOUIS start page'
             printf '%s\n\n\n\n\n\e[4A' $frames[1]
             if set -l row (_louis_cursor_row)
                 set -l skip ~/.cache/fish/louis_intro.$fish_pid.skip
-                fish -N $__fish_config_dir/assets/louis_intro_play.fish $cache (math $row - $height) $skip &
+                fish -N $__fish_config_dir/assets/louis_intro_play.fish $cache (math $row - $height) $skip $fish_pid &
                 set -l pid $last_pid
+                set -g __louis_intro_pid $pid
                 disown $pid
 
                 # command output scrolls the field away from that row, so finish the animation first
@@ -64,7 +66,11 @@ function louis_greet --description 'Cyberpunk LOUIS start page'
                     functions -e _louis_intro_finish
                     kill -0 $pid 2>/dev/null; or return
                     echo >$skip
+                    set -l tries 0
                     while kill -0 $pid 2>/dev/null
+                        # a player blocked on a frozen terminal (ctrl-s) must not hang the shell
+                        set tries (math $tries + 1)
+                        test $tries -gt 100; and kill -KILL $pid 2>/dev/null
                         sleep 0.01
                     end
                     command rm -f $skip
