@@ -136,7 +136,11 @@ A diagram earns its place when the relationship is hard to hold in a sentence: c
 - **Caption below, a few words, stating the takeaway** — not "Figure 3: architecture".
 - **Direct attention.** One highlight that breaks the pattern (a colored outline, an arrow, a callout) beats a paragraph of "note that on the left...".
 - **Color is redundant.** It must survive grayscale and meet contrast requirements; never encode meaning in color alone.
-- **Default to Mermaid** in the repo — it diffs in review and renders in GitHub and most wikis. Reach for a drawing tool and export SVG only when Mermaid can't express the shape.
+- **Default to Mermaid** in the repo — it diffs in review and renders in GitHub and most wikis.
+- **Make the default layout work.** Set the direction (`LR` for a flow, `TB` for a hierarchy). Declare nodes in reading order; the layout follows it. Keep labels to three words and wrap with `<br/>`. Past nine nodes, split the diagram.
+- **No fixed colours.** Skip `style fill:` and `%%{init}%%` themes: GitHub switches between light and dark, and a fixed fill is unreadable in one of them. Mark the one focal node with a `classDef` stroke.
+- **When the diagram must leave Markdown** (a chat message, a ticket, a slide, a terminal), render the Mermaid source to SVG, PNG or text with the `pretty-mermaid` skill, and keep the `.mmd` source beside the image.
+- **When Mermaid can't express the shape, or the document is an HTML page,** follow Diagram Design, vendored at `~/.dotfiles/ai/vendor/diagram-design/skills/diagram-design`: read its `SKILL.md` §3 to pick the type, then draw by its rules and run its checks. Export SVG to embed in Markdown.
 
 Pick the type by the question the reader is asking:
 

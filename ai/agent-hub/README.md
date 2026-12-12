@@ -197,6 +197,22 @@ Update it from **Plugins → Vendored plugins** or with
 `python3 ai/skills/architect-report/scripts/check_report.py ai/skills/architect-report/assets/report.html`
 to confirm the shipped template still passes the updated gates.
 
+The `diagram-design` library skill is a pointer to the same vendored folder, so
+an agent asked for one standalone diagram reads the vendored `SKILL.md` and
+runs its checks. Diagrams inside Markdown stay Mermaid, by `write-doc`.
+
+## Rendered Mermaid with Pretty Mermaid
+
+The `pretty-mermaid` library skill renders Mermaid source to themed SVG, PNG,
+or terminal text, for a diagram that must leave Markdown. The renderer is
+[Pretty Mermaid](https://github.com/imxv/Pretty-mermaid-skills), vendored in
+[`ai/vendor/pretty-mermaid`](../vendor/pretty-mermaid) without its theme
+gallery. It needs its npm dependencies: after a fresh clone or an update, run
+`npm ci --ignore-scripts` in that folder, then
+`node scripts/render.mjs --input assets/example_diagrams/flowchart.mmd --output /tmp/flowchart.svg`
+to confirm it renders. `node_modules` is ignored by Git. It supports six
+diagram types; a `gantt` stays a Mermaid block.
+
 ## Under the hood books
 
 The `under-the-hood` library skill writes a short visual book about how a

@@ -1,0 +1,21 @@
+{
+  "name": "pretty-mermaid",
+  "title": "Pretty Mermaid",
+  "repo": "https://github.com/imxv/Pretty-mermaid-skills",
+  "ref": "main",
+  "commit": "e234ab73c2992f03c36db04fd55ebb90abca9c45",
+  "version": "1.0.0",
+  "date": "2026-08-23",
+  "include": [
+    "SKILL.md",
+    "references",
+    "scripts",
+    "assets/example_diagrams",
+    "package.json",
+    "package-lock.json",
+    "LICENSE"
+  ],
+  "skill": "pretty-mermaid",
+  "exclude": [],
+  "native": {}
+}
