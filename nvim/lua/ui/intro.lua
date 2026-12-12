@@ -10,6 +10,7 @@ local generator = assets .. '/louis_intro.py'
 local scales = { 1.5, 1.25, 1, 0.75, 0.5 } -- art sizes to try, largest first
 local pick -- the session's tagline: drawn once, so a resize redraws the same text
 local played, rendering = false, false
+local base_width -- the dashboard's own width, before the intro widened it
 
 local function cache_path(tagline, scale)
   return ('%s/louis_intro.%d.x%s.frames'):format(vim.fn.stdpath('cache'), tagline, scale)
@@ -88,6 +89,11 @@ function M.section(dashboard, art, taglines)
   local version = ('Neovim %d.%d.%d'):format(v.major, v.minor, v.patch)
   local art_id = vim.fn.sha256(art):sub(1, 12)
 
+  -- the dashboard window's size, not the editor's: a file tree beside it leaves less room
+  local room = dashboard:size()
+  base_width = base_width or dashboard.opts.width
+  dashboard.opts.width = base_width
+
   local found, missing = nil, {}
   -- the session's tagline first; another one's frames beat no animation
   local order = { pick }
@@ -104,7 +110,7 @@ function M.section(dashboard, art, taglines)
       local width, height = size(cache, key, generator_stat.mtime.sec)
       if not width then
         missing[#missing + 1] = { cache = cache, key = key, lines = lines, scale = scale }
-      elseif not found and width <= vim.o.columns - 4 and height <= vim.o.lines - 6 then
+      elseif not found and width <= room.width - 4 and height <= room.height - 6 then
         -- room to spare, so the art is never cut off at the window's edge
         found = { cache = cache, width = width, height = height }
       end
@@ -125,7 +131,7 @@ function M.section(dashboard, art, taglines)
     return
   end
 
-  dashboard.opts.width = math.max(dashboard.opts.width, found.width)
+  dashboard.opts.width = math.max(base_width, found.width)
   -- snacks builds the sections again on every resize: animate once, then show the last frame.
   -- cat: a redraw must be instant, or the dashboard sits dark while a player starts
   local cmd = played and { 'cat', found.cache .. '.last' } or { 'python3', generator, '--play', found.cache }
