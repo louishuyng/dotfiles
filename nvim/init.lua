@@ -15,6 +15,20 @@ vim.g.loaded_zipPlugin = 2
 -- Enable built-in optional plugins (nvim 1.12)
 vim.cmd.packadd('nvim.undotree')
 
+-- Plugins still call names Nvim 0.14 deprecates (lazydev, copilot.vim, todo-comments), which warns on
+-- every start. Point the old names at their replacements; drop this once the plugins catch up.
+for old, new in pairs({
+  uri_from_bufnr = 'from_buf',
+  uri_to_fname = 'to_fname',
+  uri_from_fname = 'from_fname',
+  uri_to_bufnr = 'to_buf',
+}) do
+  vim[old] = vim.uri[new]
+end
+vim.treesitter.get_captures_at_pos = function(buf, row, col)
+  return vim.treesitter.get_captures(buf, { row, col })
+end
+
 -- Leader keys (must be set before plugins load)
 vim.g.mapleader = ' '
 vim.g.maplocalleader = ','

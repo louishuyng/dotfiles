@@ -1,4 +1,6 @@
 vim.lsp.config('gopls', {
+  -- lspconfig also lists gotmpl, which Nvim never sets
+  filetypes = { 'go', 'gomod', 'gowork' },
   settings = {
     gopls = {
       directoryFilters = { '-**/node_modules', '-.git' },

@@ -19,6 +19,7 @@ return {
   -- Python
   'ruff',
   'pyright',
+  'autopep8',
 
   -- Protobuf
   'buf',

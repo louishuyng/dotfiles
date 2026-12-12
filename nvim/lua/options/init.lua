@@ -1,7 +1,10 @@
 vim.g.loaded_perl_provider = 0
+vim.g.loaded_node_provider = 0
+vim.g.loaded_ruby_provider = 0
 
 -- Keep the pynvim host independent of the current project's mise Python.
-local python_host = vim.fn.expand('~/.local/share/mise/installs/python/3.11.0/bin/python3')
+-- Create it with: python3 -m venv ~/.local/share/nvim/pynvim && ~/.local/share/nvim/pynvim/bin/pip install pynvim
+local python_host = vim.fn.expand('~/.local/share/nvim/pynvim/bin/python3')
 if vim.fn.executable(python_host) == 1 then
   vim.g.python3_host_prog = python_host
 end

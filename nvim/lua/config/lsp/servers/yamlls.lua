@@ -1,4 +1,6 @@
 vim.lsp.config('yamlls', {
+  -- lspconfig also lists yaml.docker-compose, yaml.gitlab and yaml.helm-values, which Nvim never sets
+  filetypes = { 'yaml' },
   settings = {
     yaml = {
       schemaStore = {
