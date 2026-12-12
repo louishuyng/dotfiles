@@ -3,9 +3,9 @@
   "title": "Diagram Design",
   "repo": "https://github.com/cathrynlavery/diagram-design",
   "ref": "main",
-  "commit": "f6db0decea96de66b901331a0f79a8d4b147ebae",
+  "commit": "bba7a08388a2a9f41c1922435d8e54347dd13c4f",
   "version": "2.6",
-  "date": "2026-11-12",
+  "date": "2026-12-12",
   "include": [
     "skills/diagram-design/SKILL.md",
     "skills/diagram-design/references",
@@ -17,6 +17,8 @@
     "THIRD_PARTY_LICENSES.md"
   ],
   "skill": "architect-report",
-  "exclude": [],
+  "exclude": [
+    "skills/diagram-design/scripts/report_issue.py"
+  ],
   "native": {}
 }

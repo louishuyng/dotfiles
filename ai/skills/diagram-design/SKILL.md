@@ -19,6 +19,15 @@ commit in `vendor.json` two folders up).
 If the vendored folder is missing, say so and stop. Do not draw from memory of
 the rules.
 
+## Limits of the vendored copy
+
+- Do not file upstream issues. Skip its section 13: `scripts/report_issue.py`
+  is not vendored, because it posts to a public repository from the user's
+  GitHub account. Tell the user what failed instead.
+- Only `template.html`, `template-dark.html` and `template-full.html` are
+  vendored. For motion or an interactive document, say that
+  `template-motion.html` and `template-explore.html` are not installed.
+
 ## When another skill fits better
 
 | The diagram goes | Use |
