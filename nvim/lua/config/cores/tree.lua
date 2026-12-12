@@ -28,7 +28,7 @@ local function copy_selector()
     ['PATH (CWD)'] = modify(filepath, ':.'),
     ['PATH (HOME)'] = modify(filepath, ':~'),
     ['PATH'] = filepath,
-    ['URI'] = vim.uri_from_fname(filepath),
+    ['URI'] = vim.uri.from_fname(filepath),
   }
 
   local options = vim.tbl_filter(function(val)
@@ -60,7 +60,7 @@ local function on_attach(bufnr)
   local api = require('nvim-tree.api')
   local function map(lhs, rhs, desc, mode)
     vim.keymap.set(mode or 'n', lhs, rhs, {
-      buffer = bufnr,
+      buf = bufnr,
       noremap = true,
       nowait = true,
       silent = true,

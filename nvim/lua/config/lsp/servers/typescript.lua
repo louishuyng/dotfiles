@@ -48,7 +48,7 @@ vim.keymap.set('n', '<leader>oi', function()
       command = 'typescript.organizeImports',
       arguments = { vim.api.nvim_buf_get_name(0) },
     }
-    client.request('workspace/executeCommand', params, nil, 0)
+    client:request('workspace/executeCommand', params, nil, 0)
   else
     vim.notify('vtsls client not found', vim.log.levels.WARN)
   end

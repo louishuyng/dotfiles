@@ -17,7 +17,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
       return
     end
 
-    local opts = { buffer = bufnr, silent = true, noremap = true }
+    local opts = { buf = bufnr, silent = true, noremap = true }
 
     vim.keymap.set('n', 'gf', vim.lsp.buf.definition, vim.tbl_extend('force', opts, { desc = 'Go to definition' }))
     vim.keymap.set('n', 'gd', vim.lsp.buf.declaration, vim.tbl_extend('force', opts, { desc = 'Go to declaration' }))
