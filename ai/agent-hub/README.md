@@ -155,17 +155,7 @@ Native plugin packages and vendor-owned hook executables remain in their native
 installations. Displaced global files are preserved in the private
 `original-global-files/` backup directory.
 
-## Design review with EGM
-
-The `egm` library skill runs the [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model)
-in every synced agent. The plugin's runtime files are vendored in
-[`ai/vendor/egm`](../vendor/egm) (pinned commit in `vendor.json`); the wrapper skill
-tells agents to resolve EGM's `agents/`, `resources/`, and `docs/` paths against
-that root and to use general-purpose subagents that read the persona files.
-Claude Code (`egm@egm`) and Grok Build (`grok plugin install … --trust`) also
-have the native plugin, which registers named reviewer subagents; the wrapper
-defers to it when present. Codex cannot use the native plugin: skill sync
-disables Codex skills outside the library.
+## Vendored plugins
 
 Manage vendored plugins in **Plugins → Vendored plugins**. Each folder under
 `ai/vendor` with a `vendor.json` (repo, tracked ref, pinned commit, copied
@@ -178,10 +168,11 @@ ref. **Sync native** installs or updates the Claude and Grok plugins from
 upstream's latest version, not the reviewed vendored commit, so it asks first. Preview
 rejects upstream symlinks, because agents follow vendored paths. Agent Hub
 never commits: review `git diff ai/vendor` first, because vendored prompts run
-in every agent. `scripts/update-egm.sh [ref]` runs the preview and apply steps
-from Terminal; it leaves native plugins alone.
-Adding a new vendor still needs a hand-written `vendor.json` and wrapper skill. See
-[the decision](../../docs/adr/0006-shared-agent-setup.md#accepted-update-egm-replaces-plannotator-and-grilling).
+in every agent. `node scripts/vendor.mjs update <name> [ref]` runs the preview and
+apply steps from Terminal; it leaves native plugins alone. The `update-vendor`
+library skill wraps that command with a review of the diff and each vendor's
+checks.
+Adding a new vendor still needs a hand-written `vendor.json` and wrapper skill.
 
 ## Architecture reports with Diagram Design
 
@@ -192,6 +183,8 @@ a scenario does not touch. The diagram rules and check scripts come from
 [`ai/vendor/diagram-design`](../vendor/diagram-design) with the pinned commit in
 `vendor.json`. Only the skill's `SKILL.md`, `references/`, `scripts/`, three
 templates, and the licences are vendored; the example gallery is left out.
+`scripts/report_issue.py` is excluded in `vendor.json`: it files issues upstream
+from the owner's GitHub account.
 Update it from **Plugins → Vendored plugins** or with
 `node scripts/vendor.mjs update diagram-design [ref]`, then run
 `python3 ai/skills/architect-report/scripts/check_report.py ai/skills/architect-report/assets/report.html`

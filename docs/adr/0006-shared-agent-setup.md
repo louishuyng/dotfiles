@@ -321,3 +321,16 @@ Accepted on 2026-11-24. The owner added three more
 - **Trade-off:** `diagnosing-bugs` and `research` stay model-invoked, as upstream ships them, so they add
   two descriptions to every agent's skill list. If that costs too much context,
   set `disable-model-invocation: true` and call them by name.
+
+## Accepted update: EGM vendor removed
+
+Accepted on 2026-12-13. The owner removed the vendored copy of the
+Elephant-Goldfish Model in `ai/vendor/egm`, because no agent used it: the
+library had no `egm` wrapper skill, and the native Claude plugin was already
+disabled. This reverses the addition in
+[the EGM update](#accepted-update-egm-replaces-plannotator-and-grilling); the
+removals made there stand.
+
+- **Trade-off:** no skill reviews a design document with fresh-context
+  reviewers before implementation. `grill-with-docs` and `code-review` remain.
+  To bring EGM back, vendor it again and write the wrapper skill it never had.

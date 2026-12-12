@@ -1,6 +1,6 @@
 ---
 name: update-vendor
-description: Update the third-party skills vendored in ~/.dotfiles/ai/vendor (diagram-design, egm, pretty-mermaid) to a newer upstream commit, review what changed, and run each vendor's checks. Use when the user asks to update, bump or refresh a vendored skill or plugin, or asks whether a vendor is behind upstream.
+description: Update the third-party skills vendored in ~/.dotfiles/ai/vendor (diagram-design, pretty-mermaid) to a newer upstream commit, review what changed, and run each vendor's checks. Use when the user asks to update, bump or refresh a vendored skill or plugin, or asks whether a vendor is behind upstream.
 disable-model-invocation: true
 ---
 
@@ -58,7 +58,6 @@ that points at it.
    | --- | --- |
    | `diagram-design` | `python3 ai/skills/architect-report/scripts/check_report.py ai/skills/architect-report/assets/report.html`. Confirm `references/primitives-core.md` and `references/layout-budget.md` still exist; `under-the-hood` reads them. |
    | `pretty-mermaid` | In the vendored folder: `npm ci --ignore-scripts`, because the update removed `node_modules`. Then render `assets/example_diagrams/flowchart.mmd` to SVG and to `--format ascii` in a temporary folder; both must succeed. |
-   | `egm` | No script. Confirm the `agents/`, `resources/` and `docs/` paths the wrapper names still exist. Native Claude and Grok plugins are separate: they install upstream's latest, so leave them unless the user asks. |
 
 6. **Fix the wrappers** if step 4 or 5 found a broken reference, and update
    the vendor's section in `ai/agent-hub/README.md` if a command or limit
