@@ -216,28 +216,6 @@ with
 `python3 ai/skills/under-the-hood/scripts/check_book.py <book-dir>`; the
 script enforces the word budgets in the skill's `references/book.md`.
 
-## Capy: skills through Capy Drive
-
-Capy reads no skill folder in the home directory and skips symlinked skill
-folders, so skill sync cannot link the library into it. Threads on this Mac
-load skills from the project's `.agents/skills` or `.claude/skills`, and from
-Capy Drive. Plugin skills load only on Capy's cloud machines.
-
-The library lives in the personal Drive scope **Your drive** at
-`skills/<name>/`. Capy holds a copy, so repeat this after a skill change: push
-`main`, start a thread with **Start without a repository** on this Mac, and
-send:
-
-> Only write to my Drive. Install every skill folder from
-> https://github.com/louishuyng/dotfiles/tree/main/ai/skills into my personal
-> Drive scope "Your drive" at skills/<name>/, keeping each folder's files and
-> subfolders exactly. Skip manifest.json. Then list the skills you installed.
-
-The `$` menu shows fifteen suggestions; type `$` and a name to reach the rest.
-Capy ignores hooks, so the shared context hooks do not run there. MCP servers
-are added by hand in **Settings → MCP & plugins**. See
-[Capy's skills guide](https://docs.capy.ai/skills.md).
-
 ## Shared hook sources and cleanup
 
 In **Hooks → Add hook**, choose **Context text**, **Skill reference**, or
