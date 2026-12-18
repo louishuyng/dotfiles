@@ -3,7 +3,7 @@
 ## Project Overview
 
 This is a personal dotfiles repository managing development environment configuration for macOS.
-Primary components: Neovim (Lua), Fish shell, Tmux, Ghostty/WezTerm terminals, Aerospace window
+Primary components: Neovim (Lua), Fish shell, Tmux, Ghostty/WezTerm terminals, Spaceman window
 manager, SketchyBar, Karabiner, and Nix/Home Manager. There is no traditional build system,
 test suite, or CI pipeline.
 
@@ -20,7 +20,7 @@ nvim/              Neovim config (Lua) - the largest and most actively edited co
   lua/utils/       Small utility modules
   lua/functions/   Custom Lua functions
 terminals/         Shell and terminal emulator configs (fish/, tmux/, ghostty/, wezterm/, etc.)
-suckless/          Window manager and desktop tool configs (aerospace, sketchybar, karabiner, yazi)
+suckless/          Window manager and desktop tool configs (spaceman, sketchybar, karabiner, yazi)
 bootstrap/         OS setup scripts (mac.sh, arch.sh, debian.sh)
 scripts/           Standalone utility scripts (shell)
 config/            Git config, SSH config, docker-compose name mappings
@@ -154,7 +154,7 @@ sketchybar --reload
 
 ### TOML / Config Files
 
-- Aerospace config: `suckless/mac_os/aerospace/aerospace.toml`
+- Spaceman config: `suckless/mac_os/spaceman/config.toml` (validate with `spaceman config-check`)
 - Ghostty config: `terminals/ghostty/config` (key = value format, no extension)
 - Alacritty: `terminals/alacritty/alacritty.toml`
 - StyLua: `nvim/.stylua.toml`
@@ -191,7 +191,7 @@ Configs are symlinked from this repo to their expected system locations:
 - Editor: Neovim (latest) with lazy.nvim plugin manager
 - Shell: Fish (primary), Nushell (secondary)
 - Terminal: Ghostty (primary), WezTerm, Kitty
-- Window Manager: Aerospace (tiling)
+- Window Manager: Spaceman (tiling)
 - Menu Bar: SketchyBar
 - Version Manager: mise (asdf-compatible)
 - Font: JetBrains Mono Nerd Font

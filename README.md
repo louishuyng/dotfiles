@@ -10,7 +10,7 @@ My daily development setup: Neovim, Fish, and a tiled macOS desktop.
 
 | Terminal & coding                       | macOS desktop                                        |
 | --------------------------------------- | ---------------------------------------------------- |
-| [Neovim](nvim) · editor                 | [Aerospace](suckless/mac_os/aerospace) · windows     |
+| [Neovim](nvim) · editor                 | [Spaceman](suckless/mac_os/spaceman) · windows       |
 | [Fish](terminals/fish) · shell          | [SketchyBar](suckless/mac_os/sketchybar) · menu bar  |
 | [Ghostty](terminals/ghostty) · terminal | [Karabiner](suckless/mac_os/karabiner) · keybindings |
 | [Tmux](terminals/tmux) · sessions       |                                                      |

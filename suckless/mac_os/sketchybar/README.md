@@ -1,4 +1,4 @@
-# SketchyBar Island with AeroSpace
+# SketchyBar Island with Spaceman
 
 This is an adaptation of [garamnohhh/sketchybar-island](https://github.com/garamnohhh/sketchybar-island/tree/26b80f66fb7ac1cfc940cc7eebc8e41c06c3797b), used under its [MIT license](LICENSE). It replaced the earlier Lua bar (removed 2026-11-29, still in the Git history) with notch-aligned islands, media controls, agent usage, a CPU cat, and popups. The upstream documentation is in [README.upstream.md](README.upstream.md).
 
@@ -13,11 +13,11 @@ bash helper/build.sh
 sketchybar --reload
 ```
 
-SketchyBar, AeroSpace, Python 3, and Xcode Command Line Tools must already be installed. Compiled helpers are ignored by Git and must be rebuilt on a new Mac. Do not run the upstream installer: it replaces the dotfiles symlink.
+SketchyBar, Spaceman, jq, Python 3, and Xcode Command Line Tools must already be installed. Compiled helpers are ignored by Git and must be rebuilt on a new Mac. Do not run the upstream installer: it replaces the dotfiles symlink.
 
-Edit [config.sh](config.sh) for appearance and personal settings. The theme follows macOS appearance; Rectangle auto-maximize is disabled because AeroSpace manages windows. The ports popup searches processes under the home directory.
+Edit [config.sh](config.sh) for appearance and personal settings. The theme follows macOS appearance; Rectangle auto-maximize is disabled because Spaceman manages windows. The ports popup searches processes under the home directory.
 
-The leftmost title shows the focused AeroSpace workspace, followed by the green cursor. The existing `aerospace_workspace_change` hook updates it immediately, with a 30-second polling fallback. Failed or stalled AeroSpace calls leave the last good display intact. Workspace and front-app names share a layout lock; each title resize, media resize, and progress-fill adjustment is sent in one animation. macOS Reduce Motion disables that animation.
+The leftmost title shows the focused Spaceman workspace, mapped from its letter to a name in [left_label.sh](plugins/left_label.sh), followed by the green cursor. Spaceman has no workspace-change hook, so [spaceman_watch.sh](plugins/spaceman_watch.sh) follows its agent log and sends `spaceman_workspace_change` on every completed switch, with a 30-second polling fallback. Failed or stalled Spaceman calls leave the last good display intact. Workspace and front-app names share a layout lock; each title resize, media resize, and progress-fill adjustment is sent in one animation. macOS Reduce Motion disables that animation.
 
 Apple Music is shown by its friendly name even when Spotlight cannot resolve the app's bundle identifier.
 

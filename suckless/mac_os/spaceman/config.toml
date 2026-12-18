@@ -1,0 +1,458 @@
+version = 1
+
+[settings]
+hud_position = "top"
+# Float by default like AeroSpace did; routed apps float on their workspace. Tile one with alt+shift+f, Spaceman remembers it.
+float_new_windows = true
+workspace_order = ["D", "T", "W", "C", "R", "P", "A", "I", "V"]
+menu_bar_icon = "off"
+
+# SketchyBar sits at the bottom (sketchybar/config.sh BAR_POSITION).
+[settings.gaps]
+inner = 16
+top = 0
+bottom = 37
+left = 0
+right = 0
+
+[shortcuts]
+
+# Named workspaces: Dev, Terminal, Web, Chat, Reading, Planing, Any, Inbox, Virtual.
+# Option+letter switches; the bindings below make Option+Shift+letter follow the window.
+[shortcuts.bindings]
+"alt+shift+d" = "move D --follow"
+"alt+shift+t" = "move T --follow"
+"alt+shift+w" = "move W --follow"
+"alt+shift+c" = "move C --follow"
+"alt+shift+r" = "move R --follow"
+"alt+shift+p" = "move P --follow"
+"alt+shift+a" = "move A --follow"
+"alt+shift+i" = "move I --follow"
+"alt+shift+v" = "move V --follow"
+"alt+f" = "fullscreen"
+"alt+shift+f" = "float"
+"alt+0" = "balance"
+# Directional focus skips floating windows; next/prev cycles tiles then floats.
+"alt+h" = "focus prev"
+"alt+l" = "focus next"
+
+# Dev
+[[rules]]
+bundle_id = "com.mongodb.compass"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.raycast.agents"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "sh.paseo.desktop"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.openai.codex"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "io.beekeeperstudio.desktop"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.proxyman.NSProxy"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.superset.desktop"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.electron.kontena-lens"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.jetbrains.rustrover"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "li.zihua.medis2"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.wails.loca-dashboard"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.postmanlabs.mac"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.googlecode.iterm2"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.neovide.neovide"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "app.yaak.desktop"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.jgraph.drawio.desktop"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.install4j.9806-1938-4586-6531.70"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.usebruno.app"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "dev.kdrag0n.MacVirt"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "org.wireshark.Wireshark"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.axosoft.gitkraken"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.todesktop.230313mzl4w4u92"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "io.httpie.desktop"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.exafunction.windsurf"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "tonyapp.devutils"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "dev.zed.Zed"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.zed-industries.delta"
+action = "route"
+workspace = "D"
+windows = "all"
+
+# Terminal
+[[rules]]
+bundle_id = "com.mitchellh.ghostty"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "so.stencil.tern"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "dev.herdr.app"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.superlogical.rex"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.conductor.app"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.github.wez.wezterm"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "org.alacritty"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "app.liten.Gram"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "ai.opencode.desktop"
+action = "route"
+workspace = "T"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.anthropic.claudefordesktop"
+action = "route"
+workspace = "T"
+windows = "all"
+
+# Web
+[[rules]]
+bundle_id = "app.zen-browser.zen"
+action = "route"
+workspace = "W"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.brave.Browser"
+action = "route"
+workspace = "W"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.apple.Safari"
+action = "route"
+workspace = "W"
+windows = "all"
+
+[[rules]]
+bundle_id = "net.imput.helium"
+action = "route"
+workspace = "W"
+windows = "all"
+
+[[rules]]
+bundle_id = "company.thebrowser.dia"
+action = "route"
+workspace = "W"
+windows = "all"
+
+[[rules]]
+bundle_id = "at.studio.AsideBrowser"
+action = "route"
+workspace = "W"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.anysphere.sand"
+action = "route"
+workspace = "W"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.figma.Desktop"
+action = "route"
+workspace = "W"
+windows = "all"
+
+# Reading
+[[rules]]
+bundle_id = "com.kingsoft.wpsoffice.mac.global"
+action = "route"
+workspace = "R"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.amazon.Lassen"
+action = "route"
+workspace = "R"
+windows = "all"
+
+# Planing
+[[rules]]
+bundle_id = "md.obsidian"
+action = "route"
+workspace = "P"
+windows = "all"
+
+[[rules]]
+bundle_id = "info.pkpk.inkdrop"
+action = "route"
+workspace = "P"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.linear"
+action = "route"
+workspace = "P"
+windows = "all"
+
+# Chat
+[[rules]]
+bundle_id = "com.hnc.Discord"
+action = "route"
+workspace = "C"
+windows = "all"
+
+[[rules]]
+bundle_id = "us.zoom.xos"
+action = "route"
+workspace = "C"
+windows = "all"
+
+[[rules]]
+bundle_id = "sh.dev-null.mac"
+action = "route"
+workspace = "C"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.tdesktop.Telegram"
+action = "route"
+workspace = "C"
+windows = "all"
+
+[[rules]]
+bundle_id = "app.legcord.Legcord"
+action = "route"
+workspace = "C"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.microsoft.teams2"
+action = "route"
+workspace = "C"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.tinyspeck.slackmacgap"
+action = "route"
+workspace = "C"
+windows = "all"
+
+[[rules]]
+bundle_id = "net.whatsapp.WhatsApp"
+action = "route"
+workspace = "C"
+windows = "all"
+
+# Any
+[[rules]]
+bundle_id = "com.facebook.archon"
+action = "route"
+workspace = "A"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.spotify.client"
+action = "route"
+workspace = "A"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.apple.TV"
+action = "route"
+workspace = "A"
+windows = "all"
+
+[[rules]]
+bundle_id = "org.mozilla.firefox"
+action = "route"
+workspace = "A"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.deezer.deezer-desktop"
+action = "route"
+workspace = "A"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.apple.Music"
+action = "route"
+workspace = "A"
+windows = "all"
+
+# Inbox
+[[rules]]
+bundle_id = "com.apple.iCal"
+action = "route"
+workspace = "I"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.microsoft.Outlook"
+action = "route"
+workspace = "I"
+windows = "all"
+
+# Virtual
+[[rules]]
+bundle_id = "org.virtualbox.app.VirtualBox"
+action = "route"
+workspace = "V"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.utmapp.UTM"
+action = "route"
+workspace = "V"
+windows = "all"
+
+[labs]
+command_tab = true
+window_overlay = true

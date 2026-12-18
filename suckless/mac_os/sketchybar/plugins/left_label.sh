@@ -1,5 +1,24 @@
 #!/bin/bash
 
+# Spaceman names workspaces by letter (spaceman/config.toml); show the full name.
+focused_workspace() {
+  local ws
+  ws=$(timeout 3 spaceman ctl status | jq -r '.active_workspaces[0] // empty') || return 1
+  case "$ws" in
+    D) echo Dev ;;
+    T) echo Terminal ;;
+    W) echo Web ;;
+    C) echo Chat ;;
+    R) echo Reading ;;
+    P) echo Planing ;;
+    A) echo Any ;;
+    I) echo Inbox ;;
+    V) echo Virtual ;;
+    '') return 1 ;;
+    *) echo "$ws" ;;
+  esac
+}
+
 resize_left_label() {
   local item="$1" text="$2" cache="$HOME/.cache/sketchybar/$3"
   local lock="$HOME/.cache/sketchybar/front_app.lock" acquired=0
@@ -15,7 +34,7 @@ resize_left_label() {
 
   # Read after taking the lock so queued events use the current workspace/app.
   if [ "$item" = wordmark ]; then
-    text=$(timeout 3 aerospace list-workspaces --focused) || return 0
+    text=$(focused_workspace) || return 0
   elif [ -z "$SB_BOOT" ]; then
     local front
     front=$(lsappinfo info -only name "$(lsappinfo front)" 2>/dev/null | perl -ne 'print /^"LSDisplayName"="(.*)"$/ ? $1 : /^"([^\"]+)"/ ? $1 : "" if $. == 1')

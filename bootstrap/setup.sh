@@ -106,7 +106,7 @@ if [[ "$platform" == mac ]]; then
   add_task tern 'Tern settings snapshot + tool-keys plugin (install Tern separately)'
   add_task zsh 'Alternative Zsh config + shell tools'
   add_task rio 'Rio terminal + config'
-  add_task desktop 'Aerospace + SketchyBar/Lua + Borders + fonts'
+  add_task desktop 'Spaceman + SketchyBar/Lua + Borders + fonts'
   add_task karabiner 'Karabiner Elements + config'
   add_task editors 'Cursor + Zed + config + VSCodeVim'
   add_task extras 'Marta + Mailspring + GoTiengViet + Superfile + configs'
@@ -442,7 +442,7 @@ apply_task() {
     zsh) packages zsh mise television starship atuin zoxide pyenv; link_file "$repo_root/terminals/zsh/.zshrc" "$HOME/.zshrc" ;;
     rio) casks rio; config terminals/rio rio ;;
     desktop)
-      casks nikitabobko/tap/aerospace font-satoshi sf-symbols font-sf-pro
+      casks anomalyco/tap/spaceman font-satoshi sf-symbols font-sf-pro
       packages lua git felixkratz/formulae/sketchybar felixkratz/formulae/borders switchaudio-osx nowplaying-cli
       if ! $links_only; then
         clone_repo https://github.com/FelixKratz/SbarLua.git "$cache_dir/SbarLua"
@@ -450,7 +450,7 @@ apply_task() {
         run make -C "$repo_root/suckless/mac_os/sketchybar/helpers"
         install_dotbin   # sketchybar plugins need it for text widths and popup queries
       fi
-      config suckless/mac_os/aerospace aerospace
+      link_file "$repo_root/suckless/mac_os/spaceman/config.toml" "$HOME/Library/Application Support/Spaceman/config.toml"
       config suckless/mac_os/sketchybar sketchybar
       link_file "$repo_root/sketchybar-app-font/dist/sketchybar-app-font.ttf" "$HOME/Library/Fonts/sketchybar-app-font.ttf" ;;
     karabiner) casks karabiner-elements; config suckless/mac_os/karabiner karabiner ;;

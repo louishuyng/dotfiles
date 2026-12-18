@@ -175,7 +175,7 @@ configuration uses the separate `ai` task above.
    its [upstream instructions](https://github.com/doomemacs/doomemacs#install),
    then run `doom sync` for the linked `.doom.d`. Herdr is config-only; its binary
    and optional popup applications require separate installation.
-5. For `desktop`, grant Aerospace accessibility permission, then start Aerospace
+5. For `desktop`, grant Spaceman accessibility permission, then start Spaceman
    and `brew services start sketchybar` yourself. The task builds
    [SbarLua](https://github.com/FelixKratz/SbarLua), installs SketchyBar's helper
    binary, Satoshi/SF fonts, and the checked-in app font. Karabiner and Docker

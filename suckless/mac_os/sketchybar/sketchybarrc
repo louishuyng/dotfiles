@@ -42,7 +42,7 @@ sketchybar --default updates=when_shown \
   popup.background.border_width=1 popup.background.corner_radius=0 popup.y_offset=2
 
 sketchybar --default y_offset=1   # island: island height is 33 (odd), so text sits 1pt low → raise bar items only by 1 (brackets and popups are set back to 0 below)
-sketchybar --add event aerospace_workspace_change \
+sketchybar --add event spaceman_workspace_change \
   --add event shell_cwd \
   --add event theme_change AppleInterfaceThemeChangedNotification \
   --add event meters_click \
@@ -57,7 +57,7 @@ sketchybar --add event aerospace_workspace_change \
   --add item motion left --set motion drawing=off updates=on script="$P/motion.sh" \
   --subscribe motion screen_locked screen_unlocked \
   --add item popups left --set popups drawing=off updates=on script="$P/popup_guard.sh" \
-  --subscribe popups front_app_switched aerospace_workspace_change space_change display_change system_woke
+  --subscribe popups front_app_switched spaceman_workspace_change space_change display_change system_woke
 
 spacer() { sketchybar --add item "$1" "$2" --set "$1" width=12 icon.drawing=off label.drawing=off; }
 
@@ -89,9 +89,10 @@ sketchybar --add item wordmark left \
   --set wordmark.cursor icon.drawing=off label="" label.width=6 y_offset=$WM_CURSOR_Y \
         background.color=$ACCENT background.height=11 background.drawing=on
 
-# AeroSpace updates the wordmark; keep the media island fitted as its name changes.
+# spaceman_watch.sh turns Spaceman's switch log into spaceman_workspace_change; polling is the backstop.
 sketchybar --add item spaces left --set spaces drawing=off updates=on update_freq=30 script="$P/spaces.sh" \
-  --subscribe spaces aerospace_workspace_change system_woke
+  --subscribe spaces spaceman_workspace_change system_woke
+(nohup "$P/spaceman_watch.sh" >/dev/null 2>&1 &)
 flush; rm -f "$HOME/.cache/sketchybar/spaces.n"; SB_BOOT=1 CONFIG_DIR="$CONFIG_DIR" "$P/spaces.sh"
 
 # code — app name only. The window title was removed

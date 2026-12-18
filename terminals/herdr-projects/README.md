@@ -90,12 +90,12 @@ In /Users/louishuyng/.dotfiles, research how the Herdr pane-swap script works.
 Create a research-only task. Explain its edge cases without changing files.
 ```
 
-### Aerospace shortcuts
+### Spaceman shortcuts
 
-Aerospace owns several Alt keys globally, including `Alt+C/P/T/A/D/J/K`.
+Spaceman owns several Alt keys globally, including `Alt+C/P/T/A/D/J/K`.
 Projects 1.0.1 does not expose configurable board shortcuts. Keep the input
 empty and press `?`: its action menu lets you select the same actions with
-arrow keys and `Enter`, without pressing Alt. Aerospace's bindings stay as-is.
+arrow keys and `Enter`, without pressing Alt. Spaceman's bindings stay as-is.
 
 | Key | Use |
 | --- | --- |

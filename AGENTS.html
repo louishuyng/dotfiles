@@ -242,7 +242,7 @@ Instructions</h1>
 <h2 id="project-overview">Project Overview</h2>
 <p>This is a personal dotfiles repository managing development
 environment configuration for macOS. Primary components: Neovim (Lua),
-Fish shell, Tmux, Ghostty/WezTerm terminals, Aerospace window manager,
+Fish shell, Tmux, Ghostty/WezTerm terminals, Spaceman window manager,
 SketchyBar, Karabiner, and Nix/Home Manager. There is no traditional
 build system, test suite, or CI pipeline.</p>
 <h2 id="repository-structure">Repository Structure</h2>
@@ -256,7 +256,7 @@ build system, test suite, or CI pipeline.</p>
   lua/utils/       Small utility modules
   lua/functions/   Custom Lua functions
 terminals/         Shell and terminal emulator configs (fish/, tmux/, ghostty/, wezterm/, etc.)
-suckless/          Window manager and desktop tool configs (aerospace, sketchybar, karabiner, yazi)
+suckless/          Window manager and desktop tool configs (spaceman, sketchybar, karabiner, yazi)
 bootstrap/         OS setup scripts (mac.sh, arch.sh, debian.sh)
 scripts/           Standalone utility scripts (shell)
 config/            Git config, SSH config, docker-compose name mappings
@@ -413,8 +413,8 @@ universal variables</li>
 </ul>
 <h3 id="toml--config-files">TOML / Config Files</h3>
 <ul>
-<li>Aerospace config:
-<code>suckless/mac_os/aerospace/aerospace.toml</code></li>
+<li>Spaceman config:
+<code>suckless/mac_os/spaceman/config.toml</code></li>
 <li>Ghostty config: <code>terminals/ghostty/config</code> (key = value
 format, no extension)</li>
 <li>Alacritty: <code>terminals/alacritty/alacritty.toml</code></li>
@@ -461,7 +461,7 @@ locations:</p>
 <li>Editor: Neovim (latest) with lazy.nvim plugin manager</li>
 <li>Shell: Fish (primary), Nushell (secondary)</li>
 <li>Terminal: Ghostty (primary), WezTerm, Kitty</li>
-<li>Window Manager: Aerospace (tiling)</li>
+<li>Window Manager: Spaceman (tiling)</li>
 <li>Menu Bar: SketchyBar</li>
 <li>Version Manager: mise (asdf-compatible)</li>
 <li>Font: JetBrains Mono Nerd Font</li>
