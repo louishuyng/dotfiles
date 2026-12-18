@@ -1,6 +1,6 @@
 #!/bin/bash
 # agent cell (rev 6): [agent  ✳ 40%  ◎ 12%  grok 8%] — claude·codex 5-hour usage, grok weekly pool. Popup AGENTS: 5h·week % · bar · reset
-# Values come from `dotbin sb agent-usage`, rust/dotbin/src/sb_plugins.rs (Claude: usage API every 5 min via the keychain OAuth token; Codex: ~/.codex/sessions; Grok: Grok Bot weekly reading). Every 60 s. Missing or past-reset values show —
+# Values come from `dotbin sb agent-usage`, rust/dotbin/src/sb_plugins.rs (Claude: usage API every 5 min via the keychain OAuth token; Codex: ChatGPT usage API every 5 min via ~/.codex/auth.json, else ~/.codex/sessions; Grok: Grok Bot weekly reading). Every 60 s. Missing or past-reset values show —
 source "$CONFIG_DIR/colors.sh"; source "$CONFIG_DIR/config.sh"; source "$CONFIG_DIR/plugins/popup.sh"
 CL=0xffd97757   # claude color (design doc)
 [ -f "$HOME/.claude.json" ] || [ -d "$HOME/.codex" ] || [ -d "$HOME/Library/Application Support/Grok Bot" ] || [ -d "$HOME/.grok" ] || { sketchybar --set agent drawing=off --set agent.claude drawing=off --set agent.codex drawing=off --set agent.grok drawing=off; exit 0; }
@@ -10,7 +10,8 @@ IFS=$'\t' read -r C5 C5R CW CWR X5 X5R XW XWR C5E CWE X5E XWE GW GWR GWE <<<"$("
 col() { case "$1" in (—|"") echo $TEXT3 ;; (*) [ "$1" -ge 95 ] && echo $ERR || { [ "$1" -ge 80 ] && echo $WARN || echo $TEXT; } ;; esac; }
 pct() { [ "$1" = — ] || [ -z "$1" ] && echo "—" || echo "$1%"; }
 anim_label agent.claude "$(pct "$C5")" label.color=$(col "$C5")
-anim_label agent.codex "$(pct "$X5")" label.color=$(col "$X5")
+XB=$X5; [ "$XB" = — ] && XB=$XW   # weekly-only Codex plans have no 5h window
+anim_label agent.codex "$(pct "$XB")" label.color=$(col "$XB")
 anim_label agent.grok "$(pct "$GW")" label.color=$(col "$GW")
 
 # Popup (rev 5, 17:43): row A = name (5h/week) · value % · reset on the right / row B = 50-cell gauge (2% per cell), height 16

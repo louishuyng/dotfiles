@@ -23,7 +23,7 @@ pub fn main(args: &[&str]) -> Option<i32> {
         ["agent-usage"] => {
             let home = PathBuf::from(std::env::var("HOME").ok()?);
             let t = now();
-            agent_line(&collect_usage(&home, t, &fetch_claude_usage), t)
+            agent_line(&collect_usage(&home, t, &fetch_claude_usage, &fetch_codex_usage), t)
         }
         ["wifi-nets", saved, ssid, scan] => wifi_nets(saved, ssid, &std::fs::read_to_string(scan).ok()?)?,
         ["display", which] => display(&stdin_json()?, which)?,
@@ -554,10 +554,12 @@ fn window(percent: f64, reset: Option<f64>, now: f64) -> Window {
     }
 }
 
-fn collect_usage(home: &Path, now: f64, fetch: &dyn Fn() -> Option<Value>) -> Usage {
+type Fetch<'a> = &'a dyn Fn() -> Option<Value>;
+
+fn collect_usage(home: &Path, now: f64, fetch_claude: Fetch, fetch_codex: Fetch) -> Usage {
     let mut u = Usage::default();
-    claude_usage(&mut u, home, now, fetch);
-    codex_usage(&mut u, home, now);
+    claude_usage(&mut u, home, now, fetch_claude);
+    codex_usage(&mut u, home, now, fetch_codex);
     grok_usage(&mut u, home, now);
     u
 }
@@ -640,8 +642,52 @@ fn walk_rollouts(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Codex: the newest rate_limits record in the last 200KB of recent rollout-*.jsonl files.
-fn codex_usage(u: &mut Usage, home: &Path, now: f64) -> Option<()> {
+/// Codex: ChatGPT usage API (≤ every 5 min, cached), or the session files' record when that is newer.
+fn codex_usage(u: &mut Usage, home: &Path, now: f64, fetch: Fetch) -> Option<()> {
+    let cache = home.join(".cache/codex-usage.json");
+    let mut live = read_json(&cache).unwrap_or(json!({}));
+    let fetched_at = |v: &Value| v.get("fetchedAtMs").and_then(Value::as_f64).unwrap_or(0.0) / 1000.0;
+    if now - fetched_at(&live) > 300.0 {
+        if let Some(rate_limit) = fetch() {
+            live = json!({"fetchedAtMs": (now * 1000.0) as i64, "rate_limit": rate_limit});
+            if let Some(dir) = cache.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&cache, live.to_string());
+        }
+    }
+    let live = live.get("rate_limit").map(|rl| (fetched_at(&live), codex_live_limits(rl)));
+    let (_, lim) = [live, codex_session_limits(home)]
+        .into_iter()
+        .flatten()
+        .max_by(|a, b| a.0.total_cmp(&b.0))?;
+    // Some plans (prolite) report only the weekly window, as primary; window_minutes says which is which.
+    for key in ["primary", "secondary"] {
+        let Some(w) = truthy(lim.get(key)) else { continue };
+        let Some(pct) = w.get("used_percent").filter(|v| v.is_number()).and_then(Value::as_f64) else { continue };
+        let reset = truthy(w.get("resets_at")).and_then(Value::as_f64);
+        let minutes = w.get("window_minutes").and_then(Value::as_f64);
+        let is_week = minutes.map_or(key == "secondary", |m| m >= 24.0 * 60.0);
+        let slot = if is_week { &mut u.codex_week } else { &mut u.codex_five };
+        *slot = window(pct, reset, now);
+    }
+    Some(())
+}
+
+/// The API's rate_limit, in the session files' rate_limits shape.
+fn codex_live_limits(rate_limit: &Value) -> Value {
+    let convert = |w: &Value| {
+        let minutes = w.get("limit_window_seconds").and_then(Value::as_f64).map(|s| s / 60.0);
+        json!({"used_percent": w["used_percent"], "window_minutes": minutes, "resets_at": w["reset_at"]})
+    };
+    json!({
+        "primary": truthy(rate_limit.get("primary_window")).map(convert),
+        "secondary": truthy(rate_limit.get("secondary_window")).map(convert),
+    })
+}
+
+/// The newest rate_limits record in the last 200KB of recent rollout-*.jsonl files, with its time.
+fn codex_session_limits(home: &Path) -> Option<(f64, Value)> {
     let mut files = Vec::new();
     for d in ["sessions", "archived_sessions"] {
         walk_rollouts(&home.join(".codex").join(d), &mut files);
@@ -659,7 +705,7 @@ fn codex_usage(u: &mut Usage, home: &Path, now: f64) -> Option<()> {
             cand.push(p);
         }
     }
-    let mut best: Option<(String, Value)> = None;
+    let mut best: Option<(f64, Value)> = None;
     for f in cand {
         let Ok(mut fh) = std::fs::File::open(&f) else { continue };
         let size = fh.metadata().map(|m| m.len()).unwrap_or(0);
@@ -676,21 +722,13 @@ fn codex_usage(u: &mut Usage, home: &Path, now: f64) -> Option<()> {
             if !is_num(truthy(lim.get("primary")).and_then(|p| p.get("used_percent"))) {
                 continue;
             }
-            let at = row.get("timestamp").map(py_str).unwrap_or_default();
+            let at = row.get("timestamp").and_then(Value::as_str).and_then(parse_iso).unwrap_or(0.0);
             if best.as_ref().is_none_or(|(b, _)| at > *b) {
                 best = Some((at, lim));
             }
         }
     }
-    let (_, lim) = best?;
-    let reset = |w: &Value| truthy(w.get("resets_at")).and_then(Value::as_f64);
-    let p = truthy(lim.get("primary")).cloned().unwrap_or(json!({}));
-    u.codex_five = window(p.get("used_percent")?.as_f64()?, reset(&p), now);
-    let s = truthy(lim.get("secondary")).cloned().unwrap_or(json!({}));
-    if let Some(pct) = s.get("used_percent").filter(|v| v.is_number()).and_then(Value::as_f64) {
-        u.codex_week = window(pct, reset(&s), now);
-    }
-    Some(())
+    best
 }
 
 /// Grok: newest sand-client-persistence blob with usage.percentUsed (weekly pool, no 5-hour window).
@@ -735,6 +773,27 @@ fn fetch_claude_usage() -> Option<Value> {
         Duration::from_secs(6),
     )?;
     serde_json::from_str(&body).ok()
+}
+
+/// GET chatgpt.com/backend-api/wham/usage with Codex's ChatGPT token → its rate_limit. Token on stdin, as above.
+fn fetch_codex_usage() -> Option<Value> {
+    let home = PathBuf::from(std::env::var("HOME").ok()?);
+    let auth = read_json(&home.join(".codex/auth.json"))?;
+    let tokens = auth.get("tokens")?;
+    let token = tokens.get("access_token")?.as_str()?;
+    let account = tokens.get("account_id").and_then(Value::as_str).unwrap_or("");
+    if token.contains(['\r', '\n']) || account.contains(['\r', '\n']) {
+        return None;
+    }
+    let headers = format!("Authorization: Bearer {token}\nChatGPT-Account-Id: {account}\nUser-Agent: codex_cli_rs\n");
+    let body = run_timeout(
+        "/usr/bin/curl",
+        &["-fsS", "--max-time", "5", "-H", "@-", "https://chatgpt.com/backend-api/wham/usage"],
+        Some(headers.as_bytes()),
+        Duration::from_secs(6),
+    )?;
+    let body: Value = serde_json::from_str(&body).ok()?;
+    truthy(body.get("rate_limit")).cloned()
 }
 
 fn fmt_local(ts: Option<f64>, monthday: bool) -> String {
@@ -874,7 +933,7 @@ mod tests {
     const RESET: &str = "2027-01-16T12:00:00Z";
 
     fn usage(files: &[(&str, Value)]) -> Usage {
-        collect_usage(&tmp_home(files), NOW, &|| None)
+        collect_usage(&tmp_home(files), NOW, &|| None, &|| None)
     }
 
     // ported from tests/sketchybar/test_usage.py
