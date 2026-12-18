@@ -10,7 +10,7 @@ BAR_OPACITY=85   # bar opacity % (100 = opaque, 0 = transparent). Run sketchybar
 BAR_BLUR=0       # blur behind the bar (0 = off). macOS 27: with blur on, the bar turns opaque after wake or a monitor change — keep off
 POPUP_OPACITY=$BAR_OPACITY   # popup opacity %. Set a number to make it differ
 POPUP_BLUR=20   # popups are redrawn on every open, so no blur problem
-LOGO=golang                                    # logo left of the workspace name (omarchy style): skull (pixel skull in a tactical helmet, eyes flicker on) | hoodie (the same skull in a hood) | loop (DevOps infinity loop) | dolphin (frames in assets/logo/dolphin) | laravel (Laravel mark with a light sweep, frames in assets/logo/laravel) | golang (ettercap icon from Kali, still, frames in assets/logo/golang). Run sketchybar --reload after changing
+LOGO=golang                                    # logo left of the workspace name (omarchy style): skull (pixel skull in a tactical helmet, eyes flicker on) | hoodie (the same skull in a hood) | loop (DevOps infinity loop) | dolphin (frames in assets/logo/dolphin) | laravel (Laravel mark with a light sweep, frames in assets/logo/laravel) | golang (ettercap icon from Kali, walks left and right, frames in assets/logo/golang). Run sketchybar --reload after changing
 TERMINAL_APP="Rex"                      # terminal opened from popups
 CAL_NEXT=0                                    # next-event text on the left island ("10:00 standup +8m"). 0 = off, 1 = on. Separate from the calendar popup
 CAL_WINDOW_MIN=60                             # only events within this many minutes are shown on the bar

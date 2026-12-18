@@ -71,12 +71,12 @@ WM_CURSOR_Y=1   # cursor vertical position (up is +). Value that aligns its bott
 #   skull: pixel skull in a tactical helmet · hoodie: the same skull in a hood — eyes flicker on (30×28pt) · loop: DevOps infinity loop (44×18pt). All three drawn by pixel.py (from the last start until pixel.py runs below)
 #   dolphin: assets/logo/dolphin (67px wide)
 #   laravel: assets/logo/laravel (52px wide) — the Laravel mark, a light sweep crossing it
-#   golang: assets/logo/golang (84px wide, 74px tall = the full omarchy bar height, NOTCH_H + 4) — ettercap tool icon, drawn 62px tall from Kali Linux (kalilinux/packages/kali-menu, GPL-3.0+), one still frame. Not a gopher any more; the option name is kept
+#   golang: assets/logo/golang (84px wide, 74px tall = the full omarchy bar height, NOTCH_H + 4) — ettercap tool icon, drawn 62px tall from Kali Linux (kalilinux/packages/kali-menu, GPL-3.0+), 6 walk frames (the lower legs swing; 01–05 are warped from 00), played while it sways 5pt left and right (LOGO_SWAY). Not a gopher any more; the option name is kept
 case "$LOGO" in
   loop) LOGO_DIR="$HOME/.cache/sketchybar/px/logo"; LOGO_W=44; LOGO_T=0.1 ;;
   dolphin) LOGO_DIR="$CONFIG_DIR/assets/logo/dolphin"; LOGO_W=34; LOGO_T=0.08 ;;
   laravel) LOGO_DIR="$CONFIG_DIR/assets/logo/laravel"; LOGO_W=26; LOGO_T=0.06 ;;
-  golang) LOGO_DIR="$CONFIG_DIR/assets/logo/golang"; LOGO_W=42; LOGO_T=0.07 ;;
+  golang) LOGO_DIR="$CONFIG_DIR/assets/logo/golang"; LOGO_W=42; LOGO_T=0.07; LOGO_SWAY=5 ;;
   hoodie) LOGO_DIR="$HOME/.cache/sketchybar/px/logo_hoodie"; LOGO_W=30; LOGO_T=0.1 ;;
   *) LOGO_DIR="$HOME/.cache/sketchybar/px/logo_skull"; LOGO_W=30; LOGO_T=0.1 ;;
 esac
@@ -354,5 +354,5 @@ sketchybar --bar y_offset=$BAR_Y; trap - EXIT
 sketchybar --update
 sketchybar --query displays | md5 > "$HOME/.cache/sketchybar/displays"   # for the popup_guard comparison
 (nohup "$P/blink.sh" >/dev/null 2>&1 &)   # cursor blink
-[ $FLAT = 1 ] && (nohup "$P/logo.sh" "$LOGO_DIR" $LOGO_T 6 >/dev/null 2>&1 &)   # logo: one pass of the frames (1~1.6 s), then 6 s of rest
+[ $FLAT = 1 ] && (nohup "$P/logo.sh" "$LOGO_DIR" $LOGO_T 6 $LOGO_SWAY >/dev/null 2>&1 &)   # logo: one pass of the frames (1~1.6 s), a sway when LOGO_SWAY is set (2 s), then 6 s of rest
 date +%s > "$HOME/.cache/sketchybar/ready"   # marks that everything was loaded (for checks)
