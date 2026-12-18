@@ -140,3 +140,11 @@ Required before declaring done:
 - [ ] The hypothesis that turned out correct is stated in the commit / PR message, so the next debugger learns
 
 When the bug came from a ticket, post the root cause on it: the cause, the evidence and the fix. A cause in data or configuration needs no fix PR: the steps in the comment are the fix.
+
+## After the merge
+
+Once the fix PR is merged, close out what this work left behind, in one message:
+
+- List the worktrees and local branches this work created, and say whether each is merged, pushed and clean. Leave every other worktree alone.
+- Name any dev server this work started, with its port.
+- Ask once to remove them all. Remove a worktree that holds uncommitted or unpushed work only when the user names it.
