@@ -1,0 +1,15 @@
+{
+  "title": { "en": "Checkout", "vi": "Thanh toán" },
+  "mermaid": "flowchart TD\n  A[Cart] --> B{Pay}\n  B -->|Approved| C[Confirm]\n  C --> D[Receipt]\n  B -->|Declined| E[Declined]",
+  "nodes": {
+    "A": { "en": "Calculate the cart total.", "vi": "Tính tổng tiền trong giỏ hàng.", "icon": "cart" },
+    "B": { "en": "Request payment approval.", "vi": "Gửi yêu cầu duyệt thanh toán.", "icon": "pay" },
+    "C": { "en": "Confirm the paid order.", "vi": "Xác nhận đơn hàng đã thanh toán.", "icon": "confirm" },
+    "D": { "en": "Send the customer a receipt.", "vi": "Gửi biên lai cho khách hàng.", "icon": "receipt" },
+    "E": { "en": "Ask the customer to try another payment method.", "vi": "Đề nghị khách hàng thử cách thanh toán khác.", "icon": "declined" }
+  },
+  "routes": [
+    { "en": "Payment approved", "vi": "Thanh toán được duyệt", "steps": ["A", "B", "C", "D"] },
+    { "en": "Payment declined", "vi": "Thanh toán bị từ chối", "steps": ["A", "B", "E"] }
+  ]
+}

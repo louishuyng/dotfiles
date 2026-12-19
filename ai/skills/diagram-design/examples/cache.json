@@ -1,0 +1,15 @@
+{
+  "title": { "en": "Cache lookup", "vi": "Tra cứu bộ nhớ đệm" },
+  "mermaid": "flowchart TD\n  A[Request] --> B{Cache}\n  B -->|Miss| C[(Database)]\n  C --> D[Store]\n  D --> E[Response]\n  B -->|Hit| E",
+  "nodes": {
+    "A": { "en": "Read the key from the request.", "vi": "Đọc khóa từ yêu cầu.", "icon": "request" },
+    "B": { "en": "Look up the key in the cache.", "vi": "Tra khóa trong bộ nhớ đệm.", "icon": "cache" },
+    "C": { "en": "Fetch the value from the database.", "vi": "Lấy giá trị từ cơ sở dữ liệu.", "icon": "database" },
+    "D": { "en": "Cache the value under the key.", "vi": "Lưu giá trị theo khóa vào bộ nhớ đệm.", "icon": "store" },
+    "E": { "en": "Return the value to the caller.", "vi": "Trả giá trị cho bên gửi yêu cầu.", "icon": "response" }
+  },
+  "routes": [
+    { "en": "Cache miss", "vi": "Không có trong bộ nhớ đệm", "steps": ["A", "B", "C", "D", "E"] },
+    { "en": "Cache hit", "vi": "Có trong bộ nhớ đệm", "steps": ["A", "B", "E"] }
+  ]
+}

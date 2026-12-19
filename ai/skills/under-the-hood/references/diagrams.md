@@ -112,6 +112,15 @@ follow Diagram Design when it is installed at
 colours only from the node kinds above, and ignore its templates and scripts;
 they reject the stepped runtime.
 
+## Source traces
+
+For a chapter grounded in code, start with the action from the cover map. Reuse its component names. Expand only the current mechanism, not the entire repository.
+
+- Label the node with its responsibility. Put the exact symbol and pinned file link beside the code, outside the drawing.
+- For each step, name the input, the operation and the observable result. Highlight the caller, the connecting edge and the receiver with `data-on`. For a branch, show the condition that changes the path.
+- Use the same node IDs, edges and step order in both editions. Translate explanations, not identifiers. Check that the step still points to the same code in each edition.
+- For example, trace a Git add from a working file through object storage to the index. Explain why the index records an object ID, not another copy of the file.
+
 ## Review each figure
 
 1. Cover the steps with your hand. Does the drawing alone show the structure?

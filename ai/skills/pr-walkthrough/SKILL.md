@@ -1,9 +1,19 @@
 ---
 name: pr-walkthrough
-description: Explain a PR or diff file by file, trace one file, map tests, check a walkthrough layout or narrate a review. Generate a diagram or audio only on request.
+description: Explain a PR or diff file by file, trace one file, map tests or narrate a review. Also render bilingual interactive source maps for a pinned repository, book or architecture report without requiring a PR.
 ---
 
 # PR Walkthrough
+
+## Source map without a diff
+
+For an interactive repository map or a companion to a book or report, skip the PR inventory and review. Follow one concrete action at one pinned revision. Reuse the host's verified flow, not its rendered HTML. Record the entry point, transformation and result. For each hop, identify the caller, callee, payload and evidence at a file and line. Distinguish calls from data flow.
+
+Use the interactive map below with the [repository example](../../vendor/repo-walkthrough/examples/self-walkthrough/data.js) instead of the diff example. Omit diffRange and node.diff. Use real source excerpts in snippet, a stable path and a line permalink in url when available. Do not fabricate a PR, counts or source links. Without source evidence, keep the host diagram instead.
+
+For a companion, write a separate self-contained HTML file outside the book or report and return both links together. Do not inject scripts into the host or publish either output without permission.
+
+## PR or diff
 
 Reuse the review's exact base, head, findings and file list. Never run another review or execute code from the diff. For a standalone request use gh api with pagination for PR files or git diff --find-renames --numstat and git diff for the requested range. Check counts against the PR. Report incomplete input.
 
@@ -25,7 +35,18 @@ Run only the requested outputs. Reuse the pinned file inventory across them. Do 
 
 - Audio: write a short script in the user's language covering scope, one concrete flow, findings and verification gaps. Use local speech synthesis with a matching installed voice, such as macOS say with a fresh AIFF path. Convert to M4A if ffmpeg is available. Verify duration and audio stream. If unavailable, return the script and label it as text. Do not send code to an external TTS service.
 - Visual QA: test the trusted renderer with inert data at phone and desktop widths, including both sides of its breakpoint. Measure overflow and overlapping labels. Exercise group navigation, file selection, linked files and dismissal. Report tested dimensions and failures. Distinguish fixture checks from real device tests. Do not claim visual inspection from static checks.
-- Diagram: use the original Google renderer below. Keep the full inventory in the review. If the graph focuses on a subset, state both counts and provide the remaining file links outside the graph.
+- Diagram: for a process, branch or execution path, call [diagram-design](../diagram-design/SKILL.md#interactive-flows). For the file graph and diff inspector, keep the Google renderer below. For a full review, combine both.
+
+## Visual review
+
+Run `node review.mjs input.json output.html` from this skill with absolute paths in a fresh directory. The input combines:
+
+- title, url, summary, standards, spec, tests and optional evidence (GitHub line permalink). Report review scope and unrun tests honestly.
+- files: one object per changed path with path, role, optional GitHub url and redacted diff excerpt. Check against the PR count.
+- flow: the [shared flow contract](../diagram-design/SKILL.md#interactive-flows). Use only evidenced routes. Explain the finding at the affected step.
+- map: the Google data object below. Note any subset in summary and keep every path accessible in files.
+
+Keep the same revision across all tabs. Check both interactive tabs and file disclosures. If a host forbids embedded frames, return the two standalone outputs and file list instead.
 
 ## Interactive map
 

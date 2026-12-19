@@ -61,6 +61,10 @@ The report is the user's, never Vercel's: no Vercel wordmark, triangle or name.
 
 ## Case contract
 
+For code-backed cases, trace one request from entry to result at a pinned revision. Keep shared nodes stable across cases. Put the file, symbol, responsibility and source permalink in each node's existing inspector, not in the SVG label. Explain what crosses each edge and where the failure path diverges. Do not represent a case as a separate copy of the graph.
+
+Use [diagram-design](../diagram-design/SKILL.md#interactive-flows) for a requested animated flow companion. Map each verified case to a route over shared node IDs. Use [pr-walkthrough](../pr-walkthrough/SKILL.md#source-map-without-a-diff) for file inspection. Keep the report's own case switcher and comparison. Skip companions when a single file is required.
+
 The runtime reads these attributes. Nothing else is needed to add a case.
 
 | Attribute | On | Meaning |

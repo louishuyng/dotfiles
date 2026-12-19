@@ -87,7 +87,7 @@ End with a one-line summary: total findings per axis, and the worst issue _withi
 
 ### 6. Explain the changed files
 
-For a nonempty PR, use the sibling `pr-walkthrough` skill with the same revisions and findings before the closing summary. Default to one linked row per changed file explaining its role and what changed. Skip this for findings-only requests. Generate and link HTML only on explicit visual requests. If the skill is unavailable, keep the findings and summarize the files directly.
+For a nonempty PR, use the sibling `pr-walkthrough` skill with the same revisions and findings before the closing summary. Default to one linked row per changed file explaining its role and what changed. Skip this for findings-only requests. Generate and link HTML only on explicit visual requests. If the skill is unavailable, keep the findings and summarize the files directly. For a full visual review use the [combined review](../pr-walkthrough/SKILL.md#visual-review) with [diagram-design](../diagram-design/SKILL.md#interactive-flows) for the execution flow.
 
 ## Why two axes
 

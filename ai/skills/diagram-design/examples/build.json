@@ -1,0 +1,14 @@
+{
+  "title": { "en": "Diagram build", "vi": "Tạo sơ đồ" },
+  "mermaid": "flowchart TD\n  A[JSON] --> B[Validate]\n  B --> C[Bundle]\n  C --> D[SVG]\n  D --> E[Inspect]",
+  "nodes": {
+    "A": { "en": "Read the diagram from JSON.", "vi": "Đọc sơ đồ từ tệp JSON.", "icon": "json" },
+    "B": { "en": "Check node IDs and route edges.", "vi": "Kiểm tra mã nút và các cạnh trên từng tuyến.", "icon": "validate" },
+    "C": { "en": "Bundle labels and icons with the diagram.", "vi": "Gộp nhãn và biểu tượng vào sơ đồ.", "icon": "bundle" },
+    "D": { "en": "Render the diagram as SVG.", "vi": "Vẽ sơ đồ dưới dạng SVG.", "icon": "svg" },
+    "E": { "en": "Review the layout and labels.", "vi": "Kiểm tra bố cục và nhãn.", "icon": "inspect" }
+  },
+  "routes": [
+    { "en": "Build", "vi": "Tạo sơ đồ", "steps": ["A", "B", "C", "D", "E"] }
+  ]
+}

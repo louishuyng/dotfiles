@@ -140,6 +140,7 @@ A diagram earns its place when the relationship is hard to hold in a sentence: c
 - **Make the default layout work.** Set the direction (`LR` for a flow, `TB` for a hierarchy). Declare nodes in reading order; the layout follows it. Keep labels to three words and wrap with `<br/>`. Past nine nodes, split the diagram.
 - **No fixed colours.** Skip `style fill:` and `%%{init}%%` themes: GitHub switches between light and dark, and a fixed fill is unreadable in one of them. Mark the one focal node with a `classDef` stroke.
 - **When the diagram must leave Markdown** (a chat message, a ticket, a slide, a terminal), render the Mermaid source to SVG, PNG or text with the `pretty-mermaid` skill, and keep the `.mmd` source beside the image.
+- **For guided playback**, use [diagram-design](../diagram-design/SKILL.md#interactive-flows) as a separate HTML output. Use [pr-walkthrough](../pr-walkthrough/SKILL.md#source-map-without-a-diff) for file inspection. Keep Markdown diagrams in Mermaid.
 - **When Mermaid can't express the shape, or the document is an HTML page,** follow Diagram Design, vendored at `~/.dotfiles/ai/vendor/diagram-design/skills/diagram-design`: read its `SKILL.md` §3 to pick the type, then draw by its rules and run its checks. Export SVG to embed in Markdown.
 
 Pick the type by the question the reader is asking:

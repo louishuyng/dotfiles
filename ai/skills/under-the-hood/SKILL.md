@@ -39,6 +39,8 @@ The reader has ADHD. Three things follow, and they are the skill:
 
 ## Steps
 
+For a code-backed book, reuse the [source trace](references/diagrams.md#source-traces) in the overview and chapter figures. Use [diagram-design](../diagram-design/SKILL.md#interactive-flows) for a requested animated flow companion, or [pr-walkthrough](../pr-walkthrough/SKILL.md#source-map-without-a-diff) for file inspection. Keep native reader-paced figures and the book usable on their own.
+
 1. **Pick the spine.** A book follows one action through the machine, from the
    user's hand to the final effect: a `setState` call to pixels on screen,
    `kubectl apply` to a running container, an `INSERT` to bytes on disk. Name

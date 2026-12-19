@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive Flow</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ink:var(--rc-fg,CanvasText);
+  --paper:var(--rc-surface,Canvas);
+  --muted:var(--rc-text-secondary,GrayText);
+  --active:var(--rc-blue,light-dark(#155cbb,#86baff));
+  --past:var(--rc-green,light-dark(#087555,#66dbb0));
+  --other:var(--rc-orange,light-dark(#b44b00,#ffab69));
+}
+* {box-sizing:border-box}
+main {max-width:840px;margin:auto;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header,nav,.controls,.legend {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header {justify-content:space-between}
+h1 {font-size:20px;letter-spacing:-.03em;line-height:1.2;flex:1;margin:12px 0}
+button,select {font:inherit;color:inherit;background:var(--paper);border:1px solid color-mix(in srgb,var(--muted) 45%,transparent);border-radius:8px;min-width:44px;min-height:44px;padding:6px 10px;cursor:pointer}
+button:disabled {opacity:.4}
+button[aria-pressed=true],#play {background:var(--active);color:light-dark(white,#091b36);border-color:transparent}
+nav:has(:only-child) {display:none}
+.legend {font-size:12px;gap:14px;margin:10px 0}
+.legend span::before {content:"";display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%;background:var(--active)}
+.legend span:nth-child(2)::before {background:var(--past);border-radius:2px}
+.legend span:last-child::before {background:none;width:15px;height:3px;border-top:3px dashed var(--other);border-radius:0}
+#graph {width:100%;height:clamp(300px,49dvh,530px);display:block;overflow:hidden;--_text:var(--ink);--_text-sec:var(--ink);--_inner-stroke:none;--bg:var(--paper)}
+.node {cursor:pointer;--tone:var(--muted);--_node-stroke:var(--tone);--_node-fill:color-mix(in srgb,var(--tone) 9%,var(--paper))}
+[data-state=other] {--tone:var(--other);stroke-dasharray:5 4}
+[data-state=past] {--tone:var(--past)}
+.node[data-state=active],.edge[data-state=active] {--tone:var(--active);--_node-fill:color-mix(in srgb,var(--active) 18%,var(--paper))}
+.node :is(rect,polygon,ellipse,line) {stroke-width:1.5}
+.node[data-state=active] :is(rect,polygon,ellipse,line) {stroke-width:2.8}
+.node[data-state=active] text {font-weight:750}
+.icon {stroke:var(--tone);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none}
+.edge {stroke:var(--tone,var(--muted));stroke-width:1.7}
+#pulse {fill:var(--active);stroke:var(--paper);stroke-width:1.5;pointer-events:none}
+.node:focus-visible {outline:2px solid var(--active)}
+#caption {min-height:3em;overflow-wrap:anywhere;margin:8px 0}
+#step {font:600 13px ui-monospace,monospace;color:var(--active);margin-right:8px}
+input[type=range] {width:100%;accent-color:var(--active);margin:0;min-height:30px}
+.controls {gap:6px}
+.controls>* {padding:6px}
+#play {min-width:82px}
+.options {display:flex;gap:16px;flex-wrap:wrap;margin:8px 0;font-size:14px}
+.options label {display:flex;align-items:center;gap:4px;min-height:36px}
+summary {cursor:pointer;padding:8px 0}
+pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+</style>
+<main>
+<header><h1 id="title">Interactive Flow</h1><button id="language">EN</button></header>
+<nav id="routes"></nav>
+<div class="legend"><span id="active">Hiện tại</span><span id="past">Đã qua</span><span id="other">Nhánh khác</span></div>
+<!-- graph -->
+<p id="caption" aria-live="polite"><span id="step"></span><span id="description"></span></p>
+<input id="timeline" type="range" min="0" max="1000" value="0" aria-label="Timeline">
+<div class="controls">
+  <button id="prev" aria-label="Previous">←</button>
+  <button id="play">Phát</button>
+  <button id="next" aria-label="Next">→</button>
+  <select id="speed" aria-label="Speed"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+</div>
+<div class="options">
+  <label><input id="camera" type="checkbox"><span id="follow">Theo bước</span></label>
+  <label><input id="repeat" type="checkbox" checked><span id="loop">Lặp lại</span></label>
+</div>
+<details><summary>Mermaid · .mmd</summary><pre id="source"></pre></details>
+</main>
+<script type="application/json" id="data"><!-- payload --></script>
+<script>
+<!-- player -->
+</script>
+</html>

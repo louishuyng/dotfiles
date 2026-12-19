@@ -18,6 +18,8 @@ This skill is a pointer. The renderer, references and examples are
    next change is a text diff and a re-render.
 4. Look at the output before you deliver it: open the PNG, or read the text.
 
+For animated flowcharts, use [diagram-design](../diagram-design/SKILL.md#interactive-flows). It consumes this renderer's installed library directly. Keep static exports here.
+
 ## Limits
 
 - Six diagram types: flowchart, sequence, state, class, ER and XY chart. A
