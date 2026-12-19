@@ -10,11 +10,17 @@ Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
 
 Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window.
 
-The issue tracker should have been provided to you. If not, tell the user to run `/flow`, which sets it up.
+For a file list, deep dive, test map, visual walkthrough or audio summary without a review request, use `pr-walkthrough` directly. Do not start reviewers just to explain code.
 
 ## Process
 
 ### 1. Pin the fixed point
+
+For a GitHub PR, use `gh api repos/{owner}/{repo}/pulls/{number}` to pin base and head SHAs. Collect paginated files and commits, compare counts, and check that the head and base have not moved before reporting. Use those revisions instead of the local checkout in both reviews. If a patch is truncated, read the pinned source. State any coverage gaps. Never post comments or execute PR code.
+
+Before reviewing a large change, identify independent concerns that could ship separately. Distinguish generated copies from authored logic without dropping files. Continue the review unless the user only requested a scope check.
+
+For a local branch:
 
 Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
 
@@ -29,7 +35,7 @@ Look for the originating spec, in this order:
 1. Issue references in the commit messages (`#123`, `Closes #45`, GitLab `!67`, etc.), fetched via the workflow in the tracker doc.
 2. A path the user passed as an argument.
 3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
-4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
+4. If no dedicated spec exists, use explicit requirements from the PR description and label that limitation. Otherwise skip Spec and report "no spec available". Never infer requirements from implementation.
 
 ### 3. Identify the standards sources
 
@@ -78,6 +84,10 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
 
 End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
+
+### 6. Explain the changed files
+
+For a nonempty PR, use the sibling `pr-walkthrough` skill with the same revisions and findings before the closing summary. Default to one linked row per changed file explaining its role and what changed. Skip this for findings-only requests. Generate and link HTML only on explicit visual requests. If the skill is unavailable, keep the findings and summarize the files directly.
 
 ## Why two axes
 
