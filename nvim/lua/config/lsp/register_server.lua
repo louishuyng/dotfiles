@@ -1,6 +1,7 @@
 require 'config/lsp/servers/elixir'
 require 'config/lsp/servers/golang'
 require 'config/lsp/servers/html'
+require('intellij-lsp').setup({})
 require 'config/lsp/servers/json'
 -- require 'config/lsp/servers/ltex' -- Disabled: typos_lsp is lighter for spell checking
 require 'config/lsp/servers/lua'

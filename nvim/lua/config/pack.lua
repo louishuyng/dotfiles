@@ -89,6 +89,7 @@ vim.pack.add({
 
   -- LSP
   'https://github.com/neovim/nvim-lspconfig',
+  'https://github.com/JetBrains/intellij-lsp.nvim',
   'https://github.com/folke/lazydev.nvim',
   'https://github.com/williamboman/mason.nvim',
   'https://github.com/WhoIsSethDaniel/mason-tool-installer.nvim',
