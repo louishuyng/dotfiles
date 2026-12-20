@@ -206,15 +206,9 @@ gallery. It needs its npm dependencies: after a fresh clone or an update, run
 to confirm it renders. `node_modules` is ignored by Git. It supports six
 diagram types; a `gantt` stays a Mermaid block.
 
-## Under the hood books
+## Interactive lessons
 
-The `under-the-hood` library skill writes a short visual book about how a
-framework or system works inside: a cover with a map, a preface, chapters with
-a stepped diagram each, a cheatsheet and a glossary. Books go to
-`~/under-the-hood/<tool>-<spine>/` unless the user names a folder. Check one
-with
-`python3 ai/skills/under-the-hood/scripts/check_book.py <book-dir>`; the
-script enforces the word budgets in the skill's `references/book.md`.
+[Learn](../skills/learn/SKILL.md) combines the original Learn and Teach references with [Diagram Design](../skills/diagram-design/SKILL.md). Each lesson is one standalone HTML file.
 
 ## Shared hook sources and cleanup
 
