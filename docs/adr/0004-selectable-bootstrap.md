@@ -2,7 +2,7 @@
 
 Accepted on 2026-10-12. The dotfiles owner approved a shared terminal installer
 for macOS, Arch, and Debian after reviewing
-[the proposal](../../plans/006-bootstrap-options.md).
+[the proposal](../plans/006-bootstrap-options.md).
 
 ## Decision
 

@@ -4,7 +4,7 @@
 # and automatically updates tmux, sketchybar, and k9s themes
 
 TMUX_SWITCHER="$HOME/.dotfiles/terminals/tmux/scripts/switch-theme.sh"
-SKETCHYBAR_SWITCHER="$HOME/.dotfiles/suckless/mac_os/sketchybar/scripts/switch-theme.sh"
+SKETCHYBAR_SWITCHER="$HOME/.dotfiles/desktop/sketchybar/scripts/switch-theme.sh"
 K9S_SWITCHER="$HOME/.config/k9s/scripts/switch-theme.sh"
 LOG_FILE="/tmp/appearance-monitor.log"
 

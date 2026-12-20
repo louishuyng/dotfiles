@@ -13,7 +13,7 @@ const jiti = createJiti(import.meta.url, {
   fsCache: false,
   alias: { '@earendil-works/pi-tui': require.resolve('@earendil-works/pi-tui') },
 });
-const { default: companion } = await jiti.import(fileURLToPath(new URL('../../pi/agent/extensions/companion.ts', import.meta.url)));
+const { default: companion } = await jiti.import(fileURLToPath(new URL('../../ai/pi/agent/extensions/companion.ts', import.meta.url)));
 const { visibleWidth } = await import(require.resolve('@earendil-works/pi-tui'));
 const plain = text => text.replace(/\x1b\[[0-9;]*m/g, '');
 
@@ -241,7 +241,7 @@ test('the theater theme validates, renders the panel, and keeps text contrast on
   const { loadThemeFromPath, setThemeJsonValidator } = await import(themeModule.href);
   const { validateThemeJson } = await import(schemaModule.href);
   setThemeJsonValidator(validateThemeJson);
-  const path = new URL('../../pi/agent/themes/wired-theater.json', import.meta.url);
+  const path = new URL('../../ai/pi/agent/themes/wired-theater.json', import.meta.url);
   const document = JSON.parse(readFileSync(path, 'utf8'));
   const palette = loadThemeFromPath(fileURLToPath(path), 'truecolor');
   assert.equal(palette.name, 'wired-theater');

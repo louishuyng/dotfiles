@@ -6,7 +6,7 @@ Status: accepted by explicit user request for permanent setup, not a trial.
 
 Install [Pitago v0.11.32](https://github.com/cavaldos/pitago/releases/tag/v0.11.32) at `~/.local/bin/pitago`. Use its upstream Go/Bubble Tea interface rather than rebuilding its logo, sidebar, pet, and input layout as native Pi widgets. Keep the real `pi` executable available: Pitago starts it with `--mode rpc`. Do not alias or replace that executable with Pitago.
 
-The Apple Silicon release is verified against its published SHA-256 digest before execution. Store the non-secret theme and display preferences in [`terminals/pitago/`](../../terminals/pitago/README.md), with individual symlinks under a real, private `~/.config/pitago/` directory. Do not symlink the whole directory: credentials, login mirrors, recent models, and update state must remain outside the repository.
+The Apple Silicon release is verified against its published SHA-256 digest before execution. Store the non-secret theme and display preferences in `terminals/pitago/` (since removed), with individual symlinks under a real, private `~/.config/pitago/` directory. Do not symlink the whole directory: credentials, login mirrors, recent models, and update state must remain outside the repository.
 
 Use Gruvbox and the animated ASCII sidebar pet. Keep existing Pi provider/model defaults, credentials, extensions, and sessions. This supersedes the custom-companion visual direction in [ADR 0007](0007-pi-animated-companion.md); its native UI remains a fallback, not the Pitago renderer.
 

@@ -4,8 +4,8 @@
 
 This is a personal dotfiles repository managing development environment configuration for macOS.
 Primary components: Neovim (Lua), Fish shell, Tmux, Ghostty terminal, Spaceman window
-manager, SketchyBar, Karabiner, and Nix/Home Manager. There is no traditional build system,
-test suite, or CI pipeline.
+manager, SketchyBar, and Karabiner. There is no traditional build system or CI pipeline;
+each component has its own check.
 
 ## Repository Structure
 
@@ -19,16 +19,25 @@ nvim/              Neovim config (Lua) - the largest and most actively edited co
   lua/ui/          Statusline, winbar, buffer UI, dashboard
   lua/utils/       Small utility modules
   lua/functions/   Custom Lua functions
-terminals/         Shell and terminal emulator configs (fish/, tmux/, ghostty/, etc.)
-suckless/          Window manager and desktop tool configs (spaceman, sketchybar, karabiner, yazi)
+shell/             Shells and what they load (fish/, zsh/, nushell/, starship/, atuin/, mise/)
+terminals/         Terminal emulators, multiplexers, session tools (ghostty/, tmux/, herdr/, rex/, sesh/)
+editors/           Editors other than Neovim (doom/, zed/, cursor/, ideavim/)
+desktop/           macOS desktop (spaceman/, sketchybar/, karabiner/, appswitcher/, wallpapers/)
+tools/             Other command-line tools (git/, gh-dash/, yazi/, k9s/, superfile/, irb/, vimium/)
+ai/                Agent instructions, skills, hooks, and per-agent config (opencode/, pi/, agent-hub/)
 bootstrap/         Machine setup: bootstrap.sh (entry), setup.sh (engine), tui/ (OpenTUI setup screen)
-scripts/           Standalone utility scripts (shell)
-config/            Git config, SSH config, docker-compose name mappings
-home-manager/      Nix Home Manager flake (flake.nix, home.nix)
-devops/            Docker compose files, Helm/Terraform configs
-opencode/          OpenCode AI agent config
-.doom.d/           Doom Emacs config (secondary editor)
+scripts/           Standalone scripts on PATH
+rust/dotbin/       Rust helper binary for tmux and SketchyBar
+raycast/           Raycast script commands
+devops/            Docker compose files and Helm values for local services
+tests/             Checks for configs in other folders (bats, unittest, node --test)
+docs/              architecture.md (folder map), adr/, plans/, key-binding references
 ```
+
+Every top-level folder has a `README.md` that lists its contents and links to
+[docs/architecture.md](docs/architecture.md). That guide holds the folder map, the
+rules for where a new config goes, and the full list of checks. Keep a folder's
+README and the guide's folder map in step with any folder you add, move, or remove.
 
 ## Build / Lint / Test Commands
 
@@ -57,10 +66,10 @@ nvim --headless "+Lazy! sync" +qa
 ### Shell Scripts
 ```bash
 # Lint Fish scripts
-fish --no-execute terminals/fish/config.fish
+fish --no-execute shell/fish/config.fish
 
 # Format Fish scripts (used by conform.nvim)
-fish_indent -w terminals/fish/config.fish
+fish_indent -w shell/fish/config.fish
 
 # Lint Bash scripts with shellcheck
 shellcheck bootstrap/bootstrap.sh bootstrap/setup.sh
@@ -82,21 +91,12 @@ bash bootstrap/tests/setup.sh
 bash bootstrap/bootstrap.sh --tasks fish --dry-run
 ```
 
-### Nix / Home Manager
-```bash
-# Apply home-manager configuration
-home-manager switch --flake ~/.dotfiles/home-manager
-
-# Check flake
-nix flake check ~/.dotfiles/home-manager
-```
-
 ### SketchyBar
 ```bash
 # Restart sketchybar after config changes
 sketchybar --reload
 # Or use the restart script
-~/.dotfiles/suckless/mac_os/sketchybar/restart.sh
+~/.dotfiles/desktop/sketchybar/restart.sh
 ```
 
 ## Bootstrap Maintenance
@@ -107,7 +107,9 @@ checkout. Keep it true in the same change that touches a config:
 - **Adding** a config directory, a tool, or a symlink target: add or extend its
   task in `bootstrap/setup.sh` (`add_task` plus the `apply_task` branch).
 - **Removing or renaming** a config directory: remove or update its task, its
-  links, and its mentions in `bootstrap/README.md`. A task that links a missing
+  links, its mentions in `bootstrap/README.md`, and its row in the folder's
+  `README.md` and in `docs/architecture.md`. Rewrite absolute `~/.dotfiles/...`
+  paths that name it (`git grep`), then relink with `--links-only`. A task that links a missing
   path fails the engine check.
 - **Changing** a package a config needs, or where a config is linked: update the
   task's `packages`/`casks`/`link_file` lines.
@@ -170,9 +172,9 @@ The task list lives only in `setup.sh`; the setup screen reads it from
 
 ### Fish Shell
 
-- Aliases go in `terminals/fish/alias/` organized by domain (git.fish, devops.fish, etc.)
-- Functions go in `terminals/fish/functions/` (one function per file, matching filename)
-- Environment variables in `terminals/fish/env/` split by OS (mac.fish, linux.fish)
+- Aliases go in `shell/fish/alias/` organized by domain (git.fish, devops.fish, etc.)
+- Functions go in `shell/fish/functions/` (one function per file, matching filename)
+- Environment variables in `shell/fish/env/` split by OS (mac.fish, linux.fish)
 - Use `set -gx` for global exports, `set -U` for universal variables
 - Format with `fish_indent`
 
@@ -186,18 +188,11 @@ The task list lives only in `setup.sh`; the setup screen reads it from
 
 ### TOML / Config Files
 
-- Spaceman config: `suckless/mac_os/spaceman/config.toml` (validate with `spaceman config-check`)
+- Spaceman config: `desktop/spaceman/config.toml` (validate with `spaceman config-check`)
 - Ghostty config: `terminals/ghostty/config` (key = value format, no extension)
 - Alacritty: `terminals/alacritty/alacritty.toml`
 - StyLua: `nvim/.stylua.toml`
-- Yazi: `suckless/yazi/*.toml`
-
-### Nix
-
-- Home Manager entry: `home-manager/home.nix`
-- Flake: `home-manager/flake.nix`
-- Target: aarch64-darwin (Apple Silicon Mac)
-- Follow nixos-unstable channel
+- Yazi: `tools/yazi/*.toml`
 
 ## Git Conventions
 
@@ -205,17 +200,17 @@ The task list lives only in `setup.sh`; the setup screen reads it from
 - Prefixes used: `feat:`, `fix:`, `setup`, `update`, `add`, `build`
 - Examples from history: `feat: update config`, `fix diagnostic api is deprecated`,
   `setup wezterm flow`, `build theme with lush`
-- Git aliases defined in `config/.gitconfig` (co, br, ci, st, sync, lol, graph)
+- Git aliases defined in `tools/git/.gitconfig` (co, br, ci, st, sync, lol, graph)
 - Uses git-delta as pager, p4merge for diff/merge tool
 
 ## Symlink Architecture
 
 Configs are symlinked from this repo to their expected system locations:
 - `nvim/` -> `~/.config/nvim/`
-- `terminals/fish/` -> `~/.config/fish/`
+- `shell/fish/` -> `~/.config/fish/`
 - `terminals/ghostty/` -> `~/.config/ghostty/`
-- `suckless/mac_os/sketchybar/` -> `~/.config/sketchybar/`
-- `home-manager/` -> `~/.config/home-manager/`
+- `desktop/sketchybar/` -> `~/.config/sketchybar/`
+- The full map is in [docs/architecture.md](docs/architecture.md#folder-map)
 - Bootstrap tasks create symlinks with conflict backups (see `link_file()` in bootstrap/setup.sh)
 
 ## Key Tools and Versions

@@ -6,18 +6,14 @@ pgcli/history
 pgcli/log
 gcloud
 gh
-suckless/mac_os/karabiner/automatic_backups/*
+desktop/karabiner/automatic_backups/*
 configstore
 yarn
 
 pgcli/history
 pgcli/log
 
-suckless/oh-my-zsh/cache
-suckless/oh-my-zsh/log
-suckless/pgcli/log
 
-suckless/bpytop/error.log
 
 .DS_Store
 swap-pane
@@ -35,16 +31,15 @@ scripts/crawl-data/node_modules
 
 nvim/lua-language-server
 
-terminals/fish/functions/fundle.fish
-terminals/fish/fish_variables
-terminals/fish/fisherman
-terminals/fish/env/credential.fish
+shell/fish/functions/fundle.fish
+shell/fish/fish_variables
+shell/fish/fisherman
+shell/fish/env/credential.fish
 
 
-suckless/mailspring
 
-suckless/k9s/clusters
-suckless/k9s/*.log
+tools/k9s/clusters
+tools/k9s/*.log
 
 .idea
 
@@ -63,25 +58,28 @@ raycast/public-extensions-fork
 raycast/config.json
 .superpowers/
 
-pi/*
-!pi/README.md
-!pi/agent/
-pi/agent/*
-!pi/agent/extensions/
-!pi/agent/themes/
-!pi/agent/skills/
-!pi/agent/prompts/
-!pi/agent/settings.json
-!pi/agent/pi-droid-styling.json
+ai/pi/*
+!ai/pi/README.md
+!ai/pi/agent/
+ai/pi/agent/*
+!ai/pi/agent/extensions/
+!ai/pi/agent/themes/
+!ai/pi/agent/skills/
+!ai/pi/agent/prompts/
+!ai/pi/agent/settings.json
+!ai/pi/agent/pi-droid-styling.json
 
 *log
 
 .playwright-mcp/
 
-/pi/agent/skills/codex-shared
+/ai/pi/agent/skills/codex-shared
 
-/pi/agent/skills/LX14-AI-Skills
+/ai/pi/agent/skills/LX14-AI-Skills
 
 raycast/node-compile-cache
 
 bootstrap/tui/node_modules
+
+terminals/herdr/session-snapshots/
+__pycache__/

@@ -10,7 +10,7 @@ Navi bundles feed polling, music integration, persistence, and several animation
 
 ## Decision
 
-Implement the companion in [`pi/agent/extensions/companion.ts`](../../pi/agent/extensions/companion.ts), using Pi's native keyed widget, semantic theme colors, and terminal-width helpers. The original bird was restyled at the user's request into a Navi-inspired moon/particle panel below the editor with the local `wired-theater` theme. Keep the existing editor and Powerline footer. This native visual work is a fallback, not Pitago's sidebar renderer.
+Implement the companion in [`pi/agent/extensions/companion.ts`](../../ai/pi/agent/extensions/companion.ts), using Pi's native keyed widget, semantic theme colors, and terminal-width helpers. The original bird was restyled at the user's request into a Navi-inspired moon/particle panel below the editor with the local `wired-theater` theme. Keep the existing editor and Powerline footer. This native visual work is a fallback, not Pitago's sidebar renderer.
 
 Observe agent, tool, and blocking-UI events without modifying them. Only `agent_settled` signals final completion; intermediate agent runs can still retry or continue. Track overlapping tool calls and prompt depth. Use a single scheduled animation callback, with session/disposal cleanup and no resources in non-terminal modes.
 
@@ -20,4 +20,4 @@ Provide pause/hide commands and a static startup flag. Keep motion subtle and te
 
 A local extension needs small lifecycle/rendering tests but gives a distinctive companion without unrelated features or a Pi fork. Use an upstream companion instead if the owner later wants its feeds, music, progression, or other bundled behavior and approves that expanded scope.
 
-Tern/Herdr/Muxy notification integration is separate from this presentation decision. See [`pi/README.md`](../../pi/README.md) for controls and checks.
+Tern/Herdr/Muxy notification integration is separate from this presentation decision. See [`pi/README.md`](../../ai/pi/README.md) for controls and checks.

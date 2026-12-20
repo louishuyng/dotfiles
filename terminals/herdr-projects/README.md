@@ -144,7 +144,7 @@ Follow the [Projects setup guide](https://github.com/eliasstravik/herdr-projects
 1. Run `herdr plugin install eliasstravik/herdr-projects`.
 2. Find the checkout with `herdr plugin list`, then run
    `sh <checkout>/bin/run.sh install` to create the shell launcher.
-3. Start a new Fish shell; `terminals/fish/env/init.fish` adds
+3. Start a new Fish shell; `shell/fish/env/init.fish` adds
    `~/.herdr-projects/data/bin` to PATH.
 4. Run `herdr-projects doctor`.
 5. Press `ctrl+a`, then `a` to open the board. The binding lives in

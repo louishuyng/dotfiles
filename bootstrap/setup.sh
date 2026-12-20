@@ -91,7 +91,6 @@ add_task tmux 'Tmux + TPM + session config'
 add_task emacs 'Emacs + Doom config (Doom install is manual)'
 add_task runtimes 'mise version manager + global tool versions + irb config'
 add_task ai 'Claude Code + Codex + OpenCode + rtk, with OMP/Pi config and skills links'
-add_task nix 'Nix/Home Manager config links only'
 if [[ "$platform" != debian ]]; then
   add_task cli 'Extra CLI tools + Gum + Television + lint/format tools'
   add_task ghostty 'Ghostty terminal + config'
@@ -310,9 +309,9 @@ apply_task() {
       config scripts scripts ;;
     git)
       packages git gh git-delta
-      config terminals/gh-dash gh-dash
-      link_file "$repo_root/config/.gitconfig" "$HOME/.gitconfig"
-      link_file "$repo_root/config/.gitignore_global" "$HOME/.gitignore_global"
+      config tools/gh-dash gh-dash
+      link_file "$repo_root/tools/git/.gitconfig" "$HOME/.gitconfig"
+      link_file "$repo_root/tools/git/.gitignore_global" "$HOME/.gitignore_global"
       if ! $links_only; then
         if $dry_run; then
           info 'gh-dash is installed only when GitHub CLI is already authenticated.'
@@ -325,12 +324,12 @@ apply_task() {
       fi ;;
     fish)
       if [[ "$platform" == debian ]]; then packages fish starship curl; else packages fish starship atuin curl eza; fi
-      config terminals/fish fish
-      config suckless/atuin atuin
-      config terminals/starship/config.toml starship.toml
+      config shell/fish fish
+      config shell/atuin atuin
+      config shell/starship/config.toml starship.toml
       # Fisher refuses to install over plugin files it has no record of, so install only once.
-      if ! $links_only && [[ ! -d "$repo_root/terminals/fish/fisherman/functions" ]]; then
-        run fish --no-config -c 'set -g fisher_path $argv[1]/fisherman; source $argv[1]/functions/fisher.fish; fisher update' "$repo_root/terminals/fish"
+      if ! $links_only && [[ ! -d "$repo_root/shell/fish/fisherman/functions" ]]; then
+        run fish --no-config -c 'set -g fisher_path $argv[1]/fisherman; source $argv[1]/functions/fisher.fish; fisher update' "$repo_root/shell/fish"
       fi ;;
     nvim)
       if [[ "$platform" == debian ]]; then
@@ -376,15 +375,15 @@ apply_task() {
       if ! $links_only; then clone_repo https://github.com/tmux-plugins/tpm "$HOME/.tmux/plugins/tpm"; fi ;;
     emacs)
       packages emacs
-      link_file "$repo_root/.doom.d" "$HOME/.doom.d"
-      link_file "$repo_root/.ideavimrc" "$HOME/.ideavimrc" ;;
+      link_file "$repo_root/editors/doom" "$HOME/.doom.d"
+      link_file "$repo_root/editors/ideavim/.ideavimrc" "$HOME/.ideavimrc" ;;
     runtimes)
       install_mise
-      config terminals/mise/config.toml mise/config.toml
+      config shell/mise/config.toml mise/config.toml
       # mise installs this list of global npm tools with every Node version.
-      link_file "$repo_root/terminals/mise/default-npm-packages" "$HOME/.default-npm-packages"
+      link_file "$repo_root/shell/mise/default-npm-packages" "$HOME/.default-npm-packages"
       if ! $links_only; then run mise install; fi
-      link_file "$repo_root/.irbrc" "$HOME/.irbrc" ;;
+      link_file "$repo_root/tools/irb/.irbrc" "$HOME/.irbrc" ;;
     ai)
       link_file "$repo_root/ai/config/native-omp.yml" "$HOME/.omp/agent/config.yml"
       link_file "$repo_root/ai/config/native-omp-keybindings.yml" "$HOME/.omp/agent/keybindings.yml"
@@ -393,13 +392,13 @@ apply_task() {
       if [[ ! -L "$HOME/.omp/agent/skills" || "$(readlink "$HOME/.omp/agent/skills")" != "$HOME/.local/share/agent-hub/skills/omp" ]]; then
         link_file "$repo_root/ai/skills" "$HOME/.omp/agent/skills"
       fi
-      config opencode/opencode.jsonc opencode/opencode.jsonc
-      config opencode/agents opencode/agents
+      config ai/opencode/opencode.jsonc opencode/opencode.jsonc
+      config ai/opencode/agents opencode/agents
       if [[ ! -L "$config_dir/opencode/skills" || "$(readlink "$config_dir/opencode/skills")" != "$HOME/.local/share/agent-hub/skills/opencode" ]]; then
         config ai/skills opencode/skills
       fi
-      config opencode/AGENTS.md opencode/AGENTS.md
-      config opencode/.i-have-adhd-always opencode/.i-have-adhd-always
+      config ai/opencode/AGENTS.md opencode/AGENTS.md
+      config ai/opencode/.i-have-adhd-always opencode/.i-have-adhd-always
       if [[ ! -L "$HOME/.claude/skills" || "$(readlink "$HOME/.claude/skills")" != "$HOME/.local/share/agent-hub/skills/claude" ]]; then
         link_file "$repo_root/ai/skills" "$HOME/.claude/skills"
       fi
@@ -414,7 +413,7 @@ apply_task() {
         aur claude-code openai-codex-bin rtk-bin
       fi
       config ai/config/ccstatusline.json ccstatusline/settings.json
-      link_file "$repo_root/pi" "$HOME/.pi" ;;
+      link_file "$repo_root/ai/pi" "$HOME/.pi" ;;
     agent_hub)
       if ! $dry_run; then
         command -v node >/dev/null || fail 'Install Node 24+ before setting up Agent Hub.'
@@ -432,7 +431,6 @@ apply_task() {
           info 'Grant Cua Driver access: cua-driver permissions grant'
         fi
       fi ;;
-    nix) config nix nix; config home-manager home-manager ;;
     cli)
       packages gum television starship atuin eza bottom procs dust sd xh chafa tokei \
         shellcheck shfmt stylua watch hurl lazygit lazydocker
@@ -455,29 +453,29 @@ apply_task() {
       link_file "$cache_dir/zoxide.nu" "$HOME/.zoxide.nu"
       # macOS keeps history and vendor files beside the config, so link the two files only.
       if [[ "$platform" == mac ]]; then
-        link_file "$repo_root/terminals/nushell/config.nu" "$HOME/Library/Application Support/nushell/config.nu"
-        link_file "$repo_root/terminals/nushell/env.nu" "$HOME/Library/Application Support/nushell/env.nu"
-      else config terminals/nushell nushell; fi ;;
+        link_file "$repo_root/shell/nushell/config.nu" "$HOME/Library/Application Support/nushell/config.nu"
+        link_file "$repo_root/shell/nushell/env.nu" "$HOME/Library/Application Support/nushell/env.nu"
+      else config shell/nushell nushell; fi ;;
     fonts)
       if [[ "$platform" == mac ]]; then casks font-jetbrains-mono-nerd-font font-jetbrains-mono
       else packages ttf-jetbrains-mono-nerd ttf-jetbrains-mono; fi ;;
     yazi)
       packages yazi ffmpeg poppler jq fd ripgrep fzf zoxide
-      config suckless/yazi yazi ;;
+      config tools/yazi yazi ;;
     devops)
       if [[ "$platform" == mac ]]; then
         app_cask OrbStack orbstack
         packages lazydocker helm kubectx k9s kubernetes-cli azure-cli azure/kubelogin/kubelogin danielfoehrkn/switch/switcher tfenv hashicorp/tap/terraform-ls hashicorp/tap/vault
-        link_file "$repo_root/suckless/k9s" "$HOME/Library/Application Support/k9s"
+        link_file "$repo_root/tools/k9s" "$HOME/Library/Application Support/k9s"
       else
         packages docker docker-compose lazydocker helm kubectx k9s kubectl azure-cli vault
         aur tfenv terraform-ls kubeswitch
-        config suckless/k9s k9s
+        config tools/k9s k9s
       fi ;;
     zsh)
       packages mise television starship atuin zoxide pyenv
       [[ "$platform" == mac ]] || packages zsh
-      link_file "$repo_root/terminals/zsh/.zshrc" "$HOME/.zshrc" ;;
+      link_file "$repo_root/shell/zsh/.zshrc" "$HOME/.zshrc" ;;
     desktop)
       casks anomalyco/tap/spaceman sf-symbols font-jetbrains-mono font-jetbrains-mono-nerd-font
       app_cask Raycast raycast
@@ -486,13 +484,13 @@ apply_task() {
       [[ -e "$HOME/Library/Fonts/sketchybar-app-font.ttf" ]] || casks font-sketchybar-app-font
       packages felixkratz/formulae/sketchybar media-control coreutils
       if ! $links_only; then
-        run "$repo_root/suckless/mac_os/sketchybar/helper/build.sh"   # Swift helpers; needs Xcode Command Line Tools
+        run "$repo_root/desktop/sketchybar/helper/build.sh"   # Swift helpers; needs Xcode Command Line Tools
         install_dotbin   # sketchybar plugins need it for text widths and popup queries
       fi
-      link_file "$repo_root/suckless/mac_os/spaceman/config.toml" "$HOME/Library/Application Support/Spaceman/config.toml"
-      config suckless/mac_os/sketchybar sketchybar
+      link_file "$repo_root/desktop/spaceman/config.toml" "$HOME/Library/Application Support/Spaceman/config.toml"
+      config desktop/sketchybar sketchybar
       config raycast raycast ;;
-    karabiner) casks karabiner-elements; config suckless/mac_os/karabiner karabiner ;;
+    karabiner) casks karabiner-elements; config desktop/karabiner karabiner ;;
     editors)
       local cursor_user="$HOME/Library/Application Support/Cursor/User" cursor_bin=/Applications/Cursor.app/Contents/Resources/app/bin/cursor file
       if [[ "$platform" == mac ]]; then
@@ -504,10 +502,10 @@ apply_task() {
         cursor_user="$config_dir/Cursor/User" cursor_bin=cursor
       fi
       for file in settings.json keybindings.json tasks.json; do
-        link_file "$repo_root/suckless/mac_os/cursor/$file" "$cursor_user/$file"
+        link_file "$repo_root/editors/cursor/$file" "$cursor_user/$file"
       done
-      config suckless/mac_os/zed/mappings.json zed/keymap.json
-      config suckless/mac_os/zed/settings.json zed/settings.json
+      config editors/zed/mappings.json zed/keymap.json
+      config editors/zed/settings.json zed/settings.json
       if ! $links_only; then run "$cursor_bin" --install-extension vscodevim.vim; fi ;;
     apps)
       app_cask Aside aside
@@ -526,7 +524,7 @@ apply_task() {
     extras)
       app_cask GoTiengViet gotiengviet
       packages superfile
-      link_file "$repo_root/suckless/superfile/config.toml" "$HOME/Library/Application Support/superfile/config.toml" ;;
+      link_file "$repo_root/tools/superfile/config.toml" "$HOME/Library/Application Support/superfile/config.toml" ;;
     security) packages nmap openconnect openvpn; info 'Install ZAP manually: https://www.zaproxy.org/download/ (Homebrew cask is disabled).' ;;
     macos)
       $links_only && return 0

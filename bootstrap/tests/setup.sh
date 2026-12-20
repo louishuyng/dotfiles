@@ -92,7 +92,7 @@ relocated="$bootstrap_test_dir/checkout with spaces"
 mkdir -p "$relocated/bootstrap"
 relocated=$(cd -P "$relocated" && pwd)
 cp "$repo_root/bootstrap/bootstrap.sh" "$repo_root/bootstrap/setup.sh" "$relocated/bootstrap/"
-for directory in terminals nvim suckless; do command ln -s "$repo_root/$directory" "$relocated/$directory"; done
+for directory in shell nvim; do command ln -s "$repo_root/$directory" "$relocated/$directory"; done
 /bin/bash "$relocated/bootstrap/bootstrap.sh" --platform mac --tasks fish,nvim --dry-run --plain >"$bootstrap_test_dir/output"
 assert_output "Repository: $relocated"
 [[ ! -s "$command_log" ]]
@@ -155,7 +155,7 @@ assert_output 'Conflicting configs found'
 [[ ! -e "$XDG_STATE_HOME" ]]
 
 /bin/bash "$repo_root/bootstrap/bootstrap.sh" --platform mac --tasks fish --links-only --backup --yes >"$bootstrap_test_dir/output"
-[[ "$(readlink "$XDG_CONFIG_HOME/fish")" == "$repo_root/terminals/fish" ]]
+[[ "$(readlink "$XDG_CONFIG_HOME/fish")" == "$repo_root/shell/fish" ]]
 saved=$(find "$XDG_STATE_HOME" -name config.fish -type f)
 [[ "$(cat "$saved")" == 'keep my config' ]]
 backup_count=$(find "$XDG_STATE_HOME" -type f | wc -l)
@@ -169,7 +169,7 @@ printf 'OK: conflicts preserved, paths with spaces, reruns, and task deduplicati
 command rm "$XDG_CONFIG_HOME/fish"
 command ln -s /missing/fish "$XDG_CONFIG_HOME/fish"
 /bin/bash "$repo_root/bootstrap/bootstrap.sh" --platform mac --tasks fish --links-only --backup --yes >"$bootstrap_test_dir/output"
-[[ "$(readlink "$XDG_CONFIG_HOME/fish")" == "$repo_root/terminals/fish" ]]
+[[ "$(readlink "$XDG_CONFIG_HOME/fish")" == "$repo_root/shell/fish" ]]
 [[ -n "$(find "$XDG_STATE_HOME" -type l -name fish)" ]]
 
 command rm "$XDG_CONFIG_HOME/fish"
@@ -213,8 +213,8 @@ printf 'OK: shell init generation preserves previous output on failure\n'
 
 for platform in arch debian; do
   mock_os=Linux
-  /bin/bash "$repo_root/bootstrap/bootstrap.sh" --platform "$platform" --tasks nix --links-only --yes >"$bootstrap_test_dir/output"
-  [[ "$(readlink "$XDG_CONFIG_HOME/nix")" == "$repo_root/nix" ]]
+  /bin/bash "$repo_root/bootstrap/bootstrap.sh" --platform "$platform" --tasks core --links-only --yes >"$bootstrap_test_dir/output"
+  [[ "$(readlink "$XDG_CONFIG_HOME/scripts")" == "$repo_root/scripts" ]]
 done
 /bin/bash "$repo_root/bootstrap/bootstrap.sh" --platform debian --tasks nvim --yes >"$bootstrap_test_dir/output"
 [[ "$(cat "$command_log")" == *'mise use --global neovim@latest'* ]]

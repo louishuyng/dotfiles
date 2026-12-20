@@ -1,19 +1,43 @@
 # Dotfiles / terminal to desktop
 
-My daily development setup: Neovim, Fish, and a tiled macOS desktop.
+My daily development setup: Neovim, Fish, and a tiled macOS desktop. One script
+rebuilds it on a new machine.
 
-[![Neovim in Ghostty with the macOS menu bar](https://github.com/user-attachments/assets/b42357d5-1d7f-4966-8aec-333c9be1d0c0)](examples/showcases.md)
+[![Neovim beside a new Fish terminal in Ghostty, under SketchyBar](docs/images/desktop.png)](docs/showcases.md)
 
-[More showcases →](examples/showcases.md)
+[More showcases →](docs/showcases.md)
 
 ## The setup
 
-| Terminal & coding                       | macOS desktop                                        |
-| --------------------------------------- | ---------------------------------------------------- |
-| [Neovim](nvim) · editor                 | [Spaceman](suckless/mac_os/spaceman) · windows       |
-| [Fish](terminals/fish) · shell          | [SketchyBar](suckless/mac_os/sketchybar) · menu bar  |
-| [Ghostty](terminals/ghostty) · terminal | [Karabiner](suckless/mac_os/karabiner) · keybindings |
-| [Tmux](terminals/tmux) · sessions       |                                                      |
+| Terminal & coding                       | macOS desktop                               |
+| --------------------------------------- | ------------------------------------------- |
+| [Neovim](nvim) · editor                 | [Spaceman](desktop/spaceman) · windows      |
+| [Fish](shell/fish) · shell              | [SketchyBar](desktop/sketchybar) · menu bar |
+| [Ghostty](terminals/ghostty) · terminal | [Karabiner](desktop/karabiner) · keybindings |
+| [Tmux](terminals/tmux) · sessions       | [Raycast](raycast) · launcher scripts       |
+
+## Layout
+
+Folders group configs by what the tool is for. Each folder's README lists what it
+holds and which bootstrap task links it.
+
+| Folder | Holds |
+| --- | --- |
+| [`nvim/`](nvim) | Neovim config ([layout](docs/nvim-structure.md)) |
+| [`shell/`](shell/README.md) | Fish, Zsh, Nushell, Starship, Atuin, mise |
+| [`terminals/`](terminals/README.md) | Ghostty, Alacritty, tmux, Herdr, Rex, sesh |
+| [`editors/`](editors/README.md) | Doom Emacs, Zed, Cursor, IdeaVim |
+| [`desktop/`](desktop/README.md) | Spaceman, SketchyBar, Karabiner, wallpapers |
+| [`tools/`](tools/README.md) | Git, gh-dash, Yazi, k9s, Superfile |
+| [`ai/`](ai/README.md) | Agent instructions, skills, hooks, OpenCode, Pi |
+| [`scripts/`](scripts/README.md) | Standalone scripts on `PATH` |
+| [`devops/`](devops/README.md) | Docker Compose and Helm values for local services |
+| [`bootstrap/`](bootstrap/README.md) | The installer and its checks |
+| [`tests/`](tests/README.md) | Checks for the configs above |
+| [`docs/`](docs/README.md) | Architecture guide, decisions, key bindings |
+
+The [architecture guide](docs/architecture.md) shows where each folder is linked
+on the machine and where a new config goes.
 
 ## Set up
 
@@ -34,16 +58,10 @@ bash bootstrap/bootstrap.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --dry-
 See the [bootstrap guide](bootstrap/README.md) for options, backups, platform
 limits, and manual steps.
 
-<details>
-<summary>Optional: Nix / Home Manager</summary>
+## Extend
 
-The [Home Manager flake](home-manager/flake.nix) targets Apple Silicon Macs
-(`aarch64-darwin`). [Install Nix](https://nixos.org/download.html), then:
-
-```bash
-bash bootstrap/bootstrap.sh --tasks nix --links-only
-nix-shell -p home-manager
-home-manager switch --flake ~/.dotfiles/home-manager
-```
-
-</details>
+1. Put the config in the folder the
+   [placement table](docs/architecture.md#where-a-new-config-goes) names.
+2. Add its task to `bootstrap/setup.sh`, following
+   [Maintain the bootstrap](bootstrap/README.md#maintain-the-bootstrap).
+3. Run the [checks](docs/architecture.md#checks).

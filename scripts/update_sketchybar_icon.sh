@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 font_repo=${SKETCHYBAR_APP_FONT_DIR:-"$HOME/.cache/sketchybar-app-font"}
-icon_map="$repo_root/suckless/mac_os/sketchybar/helpers/app_icons.lua"
+icon_map="$repo_root/desktop/sketchybar/helpers/app_icons.lua"
 font="$HOME/Library/Fonts/sketchybar-app-font.ttf"
 
 command -v pnpm >/dev/null || {

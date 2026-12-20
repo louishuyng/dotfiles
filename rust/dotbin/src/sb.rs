@@ -1,4 +1,4 @@
-//! Helpers for the sketchybar plugins in suckless/mac_os/sketchybar/plugins/.
+//! Helpers for the sketchybar plugins in desktop/sketchybar/plugins/.
 //! They replace per-call python3 (~40-60ms startup) and perl width/fit forks.
 use crate::sb_tables::{CJK, EMOJI_PRESENTATION};
 use serde_json::Value;

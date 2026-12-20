@@ -128,7 +128,7 @@ export class Configuration {
     for (const [id, installed] of Object.entries(claudePlugins)) { const p = Array.isArray(installed) ? installed.find((x) => x.scope === 'user') || installed[0] : installed; plugins.push({ id, tool: 'claude', name: id.split('@')[0], enabled: claudeSettings.enabledPlugins?.[id] !== false, version: p?.version, path: p?.installPath, manageable: !!(Array.isArray(installed) && installed.some((x) => x.scope === 'user')), note: 'Restart Claude Code after changing plugin state.' }); }
     const oc = jsonc(await optional(path.join(this.home, '.config/opencode/opencode.jsonc'), '{}'));
     for (const value of oc.plugins || []) { const p = typeof value === 'string' ? value : value.package; plugins.push({ id: p, tool: 'opencode', name: path.basename(p), path: p, enabled: true, manageable: true, note: 'Restart OpenCode to reload plugin registrations.' });
-      if (path.isAbsolute(p) && [`${this.root}/opencode/plugins/`,`${this.root}/ai/plugins/`].some(root=>path.resolve(p).startsWith(root))) {
+      if (path.isAbsolute(p) && [`${this.root}/ai/opencode/plugins/`,`${this.root}/ai/plugins/`].some(root=>path.resolve(p).startsWith(root))) {
         const source=await realpath(p);for (const name of ['index.ts','index.js','index.mjs','src/index.ts']) if (existsSync(path.join(source,name))) docs.push(this.document(`source:${hash(path.join(source,name)).slice(0,12)}`, `${path.basename(source)} · ${name}`, 'opencode', path.join(source,name), 'hook-source', { format: 'source' }));
       }
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 setup() {
-  FUNCTION="$BATS_TEST_DIRNAME/../../terminals/fish/functions/kill-port.fish"
+  FUNCTION="$BATS_TEST_DIRNAME/../../shell/fish/functions/kill-port.fish"
   export PATH="$BATS_TEST_TMPDIR:$PATH"
   export CALLS="$BATS_TEST_TMPDIR/kill-args"
   export LOOKUP="$BATS_TEST_TMPDIR/lsof-args"

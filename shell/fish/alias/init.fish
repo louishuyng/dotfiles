@@ -1,0 +1,12 @@
+source ~/.dotfiles/shell/fish/alias/ai.fish
+source ~/.dotfiles/shell/fish/alias/app.fish
+source ~/.dotfiles/shell/fish/alias/devops.fish
+source ~/.dotfiles/shell/fish/alias/general.fish
+source ~/.dotfiles/shell/fish/alias/git.fish
+source ~/.dotfiles/shell/fish/alias/k8s.fish
+source ~/.dotfiles/shell/fish/alias/languages.fish
+source ~/.dotfiles/shell/fish/alias/learning.fish
+source ~/.dotfiles/shell/fish/alias/network.fish
+source ~/.dotfiles/shell/fish/alias/os.fish
+source ~/.dotfiles/shell/fish/alias/work.fish
+source ~/.dotfiles/shell/fish/alias/workflow.fish

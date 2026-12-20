@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 
-LIBRARY = Path(__file__).resolve().parents[2] / 'suckless/mac_os/sketchybar/plugins/popup.sh'
+LIBRARY = Path(__file__).resolve().parents[2] / 'desktop/sketchybar/plugins/popup.sh'
 
 
 class PopupCacheTests(unittest.TestCase):

@@ -142,7 +142,7 @@ owner's absolute home path; change it when installing for another user.
    [mise](https://mise.jdx.dev/getting-started.html) to install and select
    `neovim@latest` globally because [Debian 13's package](https://packages.debian.org/trixie/neovim)
    is older. Use an activated mise shell afterward. The `runtimes` task links
-   the global tool versions from `terminals/mise/config.toml`; run `mise install`
+   the global tool versions from `shell/mise/config.toml`; run `mise install`
    to fetch them. `mise use --global node@24` edits that file through the link.
 4. In Tmux, press prefix + I to install TPM plugins. Install Doom Emacs through
    its [upstream instructions](https://github.com/doomemacs/doomemacs#install),
@@ -154,7 +154,7 @@ owner's absolute home path; change it when installing for another user.
    and the `dotbin` status helper, and installs the SketchyBar app font.
    Karabiner and OrbStack need their own first-launch permissions. A cask whose
    app you already installed by hand (OrbStack, Cursor, Zed, GoTiengViet) is
-   skipped. AI and Nix tasks link configuration;
+   skipped. The AI task links configuration;
    install those applications separately.
 
 ### Steps the script cannot do
@@ -166,11 +166,11 @@ The script installs software and links configuration. These need you:
 2. Sign in to 1Password first; it holds the credentials for the steps below.
 3. Copy files that are kept out of the repository on purpose: SSH keys and
    `~/.ssh/config`, `~/.claude/settings.json`, `~/.codex/config.toml`, and the
-   Fish credential and token files that `terminals/fish` reads.
+   Fish credential and token files that `shell/fish` reads.
 4. Sign in to each agent: `claude`, `codex`, `opencode`, `pi`, and `gh auth login`.
    The `ai` task installs Claude Code, Codex, OpenCode and rtk on macOS; the
    `runtimes` task installs Pi, ccstatusline and Portless as global npm tools
-   through `terminals/mise/default-npm-packages`. Install Grok, OMP and the
+   through `shell/mise/default-npm-packages`. Install Grok, OMP and the
    Laravel CLI from their own installers if you use them.
 5. Install Berkeley Mono by hand: copy the four `BerkeleyMono-*.ttf` files to
    `~/Library/Fonts`. Zed and Herdr use it, it is a paid font, and Homebrew has
@@ -199,8 +199,6 @@ Starship and git-delta). Its smaller task list avoids new apt repositories. Debi
 optional tools. Shell, tmux, terminal, and Git configs still contain macOS paths
 or commands such as `pbcopy`; the installer does not make those workflows portable.
 Debian tmux session switching requires a separately installed `sesh`.
-The Home Manager flake targets this owner's Apple Silicon Mac; the `nix` task
-links it on Linux but does not apply it.
 
 The Nushell task installs its command dependencies and generates Atuin/Zoxide
 init files. Its environment retains legacy asdf paths; language-manager migration

@@ -16,4 +16,4 @@ The user also requested Pilo. Install its published 0.3.4 npm package and run it
 
 ## Consequences
 
-The reference layout and interactions are available without rebuilding them in Lua. We maintain the vendored shell/Swift configuration and its small AeroSpace adaptation. A Lua port would retain the previous runtime but require reimplementing the reference's helpers and popups. Optional macOS permissions remain under the user's control. Setup and rollback are documented in the [SketchyBar README](../../suckless/mac_os/sketchybar/README.md).
+The reference layout and interactions are available without rebuilding them in Lua. We maintain the vendored shell/Swift configuration and its small AeroSpace adaptation. A Lua port would retain the previous runtime but require reimplementing the reference's helpers and popups. Optional macOS permissions remain under the user's control. Setup and rollback are documented in the [SketchyBar README](../../desktop/sketchybar/README.md).

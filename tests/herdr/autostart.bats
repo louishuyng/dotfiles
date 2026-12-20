@@ -14,17 +14,17 @@ setup() {
   # fragments: dropping the TMUX or SSH_TTY clause, losing
   # `status is-interactive`, or reordering must all fail here. COND is the
   # same string tests 2-5 evaluate, so the two cannot drift apart.
-  grep -qxF "# if $COND" "$REPO/terminals/fish/config.fish"
-  grep -qxF '#     exec herdr' "$REPO/terminals/fish/config.fish"
-  grep -qxF '# end' "$REPO/terminals/fish/config.fish"
+  grep -qxF "# if $COND" "$REPO/shell/fish/config.fish"
+  grep -qxF '#     exec herdr' "$REPO/shell/fish/config.fish"
+  grep -qxF '# end' "$REPO/shell/fish/config.fish"
 
   # An active, uncommented copy would mean autostart got re-enabled.
-  ! grep -qxF "if $COND" "$REPO/terminals/fish/config.fish"
-  ! grep -qxF '    exec herdr' "$REPO/terminals/fish/config.fish"
+  ! grep -qxF "if $COND" "$REPO/shell/fish/config.fish"
+  ! grep -qxF '    exec herdr' "$REPO/shell/fish/config.fish"
 
   # A comment must record that this is deliberate, so nobody "fixes" it by
   # uncommenting.
-  grep -qi 'manually' "$REPO/terminals/fish/config.fish"
+  grep -qi 'manually' "$REPO/shell/fish/config.fish"
 }
 
 @test "guard blocks inside a herdr pane" {

@@ -1,11 +1,11 @@
--- Dashboard intro: the fish greeting's animation (terminals/fish/assets/louis_intro.py)
+-- Dashboard intro: the fish greeting's animation (shell/fish/assets/louis_intro.py)
 -- around the dashboard's own ASCII art, played in a snacks dashboard terminal section.
 -- Nothing here waits on a process: frames are rendered in the background and used from
 -- the next start on, so the dashboard never blocks on them.
 
 local M = {}
 
-local assets = vim.fn.expand('~/.dotfiles/terminals/fish/assets')
+local assets = vim.fn.expand('~/.dotfiles/shell/fish/assets')
 local generator = assets .. '/louis_intro.py'
 local scales = { 1.5, 1.25, 1, 0.75, 0.5 } -- art sizes to try, largest first
 local pick -- the session's tagline: drawn once, so a resize redraws the same text

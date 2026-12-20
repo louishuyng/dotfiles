@@ -1,0 +1,10 @@
+source ~/.dotfiles/shell/zsh/alias/ai.zsh
+source ~/.dotfiles/shell/zsh/alias/app.zsh
+source ~/.dotfiles/shell/zsh/alias/devops.zsh
+source ~/.dotfiles/shell/zsh/alias/general.zsh
+source ~/.dotfiles/shell/zsh/alias/git.zsh
+source ~/.dotfiles/shell/zsh/alias/k8s.zsh
+source ~/.dotfiles/shell/zsh/alias/languages.zsh
+source ~/.dotfiles/shell/zsh/alias/network.zsh
+source ~/.dotfiles/shell/zsh/alias/os.zsh
+source ~/.dotfiles/shell/zsh/alias/workflow.zsh

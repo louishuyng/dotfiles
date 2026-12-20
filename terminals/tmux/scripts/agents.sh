@@ -3,7 +3,7 @@
 # which finished while you were looking somewhere else.
 #
 # Polls pane contents from the status bar rather than wiring Claude's
-# PreToolUse/PostToolUse hooks (which fork per tool call — see plans/004), and
+# PreToolUse/PostToolUse hooks (which fork per tool call — see docs/plans/004), and
 # it also covers codex/opencode panes, which have no hook system.
 #
 # ponytail: screen-scraping heuristic; if the markers below stop matching a

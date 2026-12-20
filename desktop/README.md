@@ -1,0 +1,14 @@
+# desktop
+
+The macOS desktop: windows, menu bar, keyboard. Placement rules and link targets
+are in the [architecture guide](../docs/architecture.md#folder-map).
+
+| Folder | Holds | Bootstrap task |
+| --- | --- | --- |
+| `spaceman/` | Tiling window manager. Validate with `spaceman config-check` | `desktop` |
+| `sketchybar/` | Menu bar: `sketchybarrc`, plugins, Swift helpers. See [sketchybar/README.md](sketchybar/README.md) | `desktop` |
+| `karabiner/` | Key remapping | `karabiner` |
+| `appswitcher/` | A small Swift app switcher; build with `appswitcher/build.sh` | none: built by hand |
+| `wallpapers/` | Wallpaper images | none |
+
+Reload the bar after a change: `sketchybar --reload`.
