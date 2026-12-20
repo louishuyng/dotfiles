@@ -20,8 +20,6 @@ fish_add_path /usr/local/sbin
 fish_add_path /opt/homebrew/sbin
 set -gx PANDOC_PATH /opt/homebrew/bin/pandoc
 #
-# #Qutebrowser
-fish_add_path /Applications/qutebrowser.app/Contents/MacOS
 fish_add_path "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"
 #
 # #Fluter
@@ -91,10 +89,6 @@ fish_add_path /usr/local/opt/openssl/bin
 
 # # Editor
 set -gx EDITOR nvim
-if test "$TERM_PROGRAM" = tern
-    set -gx EDITOR "zed --wait"
-    set -gx VISUAL "$EDITOR"
-end
 set fzf_directory_opts --bind "ctrl-o:execute($EDITOR {} &> /dev/tty)"
 set -gx GIT_EDITOR "$EDITOR"
 set -gx REACT_EDITOR "$EDITOR"
@@ -109,9 +103,6 @@ set -gx TLDR_OS osx
 #
 set -gx DISABLE_SPRING true
 
-# # Yabai
-set -gx YABAI_CERT yabai-cert
-#
 # # Bat
 # ansi: bat takes its colors from the terminal palette, so it follows the terminal theme
 set -gx BAT_THEME ansi
@@ -148,8 +139,6 @@ fish_add_path /Applications/WebStorm.app/Contents/MacOS
 # Postgres Lib
 fish_add_path /opt/homebrew/opt/libpq/bin/pg_restore
 
-# Wezterm
-fish_add_path /Applications/WezTerm.app/Contents/MacOS
 
 # Vault
 set -gx VAULT_ADDR http://127.0.0.1:8200

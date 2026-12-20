@@ -18,23 +18,17 @@ My daily development setup: Neovim, Fish, and a tiled macOS desktop.
 ## Set up
 
 Configs retain personal paths and Git identity. Review them before applying.
-From the repo root, select tasks, review commands, then confirm:
+From the repo root, run one script on macOS, Arch, or Debian/Ubuntu. It opens a
+setup screen: select tasks, review commands, then apply.
 
 ```bash
-# macOS
-bash bootstrap/mac.sh
-
-# Arch Linux
-bash bootstrap/arch.sh
-
-# Debian / Ubuntu
-bash bootstrap/debian.sh
+bash bootstrap/bootstrap.sh
 ```
 
-Preview macOS without changing files:
+Preview without changing files:
 
 ```bash
-bash bootstrap/mac.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --dry-run
+bash bootstrap/bootstrap.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --dry-run
 ```
 
 See the [bootstrap guide](bootstrap/README.md) for options, backups, platform
@@ -47,7 +41,7 @@ The [Home Manager flake](home-manager/flake.nix) targets Apple Silicon Macs
 (`aarch64-darwin`). [Install Nix](https://nixos.org/download.html), then:
 
 ```bash
-bash bootstrap/mac.sh --tasks nix --links-only
+bash bootstrap/bootstrap.sh --tasks nix --links-only
 nix-shell -p home-manager
 home-manager switch --flake ~/.dotfiles/home-manager
 ```

@@ -1,33 +1,41 @@
 # Set up dotfiles with a reviewed plan
 
-Run the entry point for your platform. Select tasks, review their commands, then
-confirm application. This guide is for the dotfiles owner; the configs retain
-personal paths and Git identity.
+Run one script on macOS, Arch, or Debian/Ubuntu. It detects the platform and
+opens a setup screen: select tasks, review their commands, then apply. This guide
+is for the dotfiles owner; the configs retain personal paths and Git identity.
 
 ```bash
-bash bootstrap/mac.sh
-# Other platforms:
-bash bootstrap/arch.sh
-bash bootstrap/debian.sh
+bash bootstrap/bootstrap.sh
 ```
 
-Gum provides a keyboard menu with the first five tasks selected. Space toggles a
-task, Enter reviews the selection, and Ctrl+C cancels. Without Gum, enter task
-numbers separated by spaces. `--plain`, `NO_COLOR`, and a dumb terminal use plain
-output. Install Gum through the `cli` task on macOS/Arch to enable the menu on the
-next run; the installer never installs UI tools before showing the plan.
+| Step | Keys |
+| --- | --- |
+| 1 Select | `↑`/`↓` move, `space` toggle, `a` all, `l` links only, `b` back up conflicts, `enter` review |
+| 2 Review | Shows the dry run. `enter` apply, `b` toggle backup, `esc` back |
+| 3 Apply | Shows each task's status and the live log. `ctrl+c` stops; `q` quits when done |
+
+The first five tasks start selected. Nothing changes before Apply. When existing
+configs are in the way, Apply stays locked until you turn on backup. Before
+installing packages, the screen asks for your password once on the plain
+terminal, because package output is piped into the log afterwards.
+
+The screen is built with [OpenTUI](https://github.com/anomalyco/opentui) and
+runs on [Bun](https://bun.sh). `bootstrap.sh` installs Bun to `~/.bun` when it is
+missing, then installs the pinned screen dependencies into `bootstrap/tui`. If
+either step fails, or the terminal is dumb or absent, it falls back to numbered
+prompts. `--plain` chooses the numbered prompts directly.
 
 ## Preview before applying
 
 ```bash
-bash bootstrap/mac.sh --list
-bash bootstrap/mac.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --dry-run
-bash bootstrap/mac.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --backup
+bash bootstrap/bootstrap.sh --list
+bash bootstrap/bootstrap.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --dry-run
+bash bootstrap/bootstrap.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --backup
 ```
 
 `--dry-run` prints the commands and existing config conflicts without changing
 files, downloading software, or invoking package managers. You can preview any
-platform from any host. Application checks the host platform and refuses root.
+platform from any host with `--platform mac|arch|debian`. Application checks the host platform and refuses root.
 Tasks run once in their declared order; duplicate IDs are ignored.
 
 | Option | Behavior |
@@ -36,13 +44,17 @@ Tasks run once in their declared order; duplicate IDs are ignored.
 | `--links-only` | Skip package and plugin installation; Nushell still generates its required init files from installed tools |
 | `--backup` | Move conflicting configs into a private dated backup before linking |
 | `--yes` | Apply explicit tasks without confirmation; backup permission remains separate |
-| `--plain` | Use numbered prompts and plain text |
+| `--plain` | Use numbered prompts instead of the setup screen |
+| `--platform ID` | Use `mac`, `arch`, or `debian` instead of the detected system |
+
+`--tasks`, `--list`, `--dry-run`, `--yes`, and `--plain` skip the setup screen.
+`--links-only` and `--backup` alone open it with that option already on.
 
 To link installed applications without downloading packages:
 
 ```bash
-bash bootstrap/mac.sh --tasks fish,nvim,tmux,ghostty,ai --links-only --dry-run
-bash bootstrap/mac.sh --tasks fish,nvim,tmux,ghostty,ai --links-only --backup
+bash bootstrap/bootstrap.sh --tasks fish,nvim,tmux,ghostty,ai --links-only --dry-run
+bash bootstrap/bootstrap.sh --tasks fish,nvim,tmux,ghostty,ai --links-only --backup
 ```
 
 Full package tasks require an internet connection and may request administrator
@@ -89,11 +101,11 @@ The `ai` task links OMP configuration on all three platforms without installing
 OMP. Install the binary separately, then apply the links:
 
 ```bash
-bash bootstrap/mac.sh --tasks ai --links-only --dry-run
-bash bootstrap/mac.sh --tasks ai --links-only --backup --yes
+bash bootstrap/bootstrap.sh --tasks ai --links-only --dry-run
+bash bootstrap/bootstrap.sh --tasks ai --links-only --backup --yes
 ```
 
-Use `arch.sh` or `debian.sh` on Linux. Existing files are backed up, not merged;
+The same script runs on Linux. Existing files are backed up, not merged;
 review local preferences before applying.
 
 | Dotfiles source | Installed path |
@@ -108,10 +120,8 @@ An existing `~/.local/share/agent-hub/skills/omp` skills link stays managed by
 Agent Hub. Session auto-naming lives under `title` in `native-omp.yml`; terminal
 project names remain in `terminals/sesh/sesh.toml`.
 
-Global reasoning and timing defaults live in `ai/config/native-omp.yml`, not
-`terminals/tern/settings.json`. The config selects medium reasoning and enables
-turn duration, token usage, and generation speed. Both standalone OMP and Tern's
-bundled OMP read `~/.omp/agent/config.yml`. Start a fresh agent session to use the
+Global reasoning and timing defaults live in `ai/config/native-omp.yml`. The config selects medium reasoning and enables
+turn duration, token usage, and generation speed. Start a fresh agent session to use the
 defaults; resumed sessions can retain their earlier reasoning level. Use
 `omp --thinking high` for a standalone task that needs deeper reasoning.
 
@@ -119,44 +129,6 @@ Only configuration files are linked. Sessions, databases, caches, credentials,
 and other runtime state remain under OMP's local directories. Do not put tokens
 or private MCP headers in tracked configuration. The extension path retains this
 owner's absolute home path; change it when installing for another user.
-
-### Tern configuration
-
-The macOS `tern` task restores the full `terminals/tern/settings.json` snapshot,
-links `terminals/tern` at Tern's `plugins/tool-keys`, and links the shared
-`terminals/sesh` project-root configuration. Install Tern separately.
-
-The snapshot selects `/opt/homebrew/bin/fish` and disables Tern's native prompt
-so Fish renders its configured prompt. Install Fish with the `fish` task first.
-Fish adds Homebrew to `PATH` before activating Mise, so GUI-launched shells can
-resolve Mise-managed tools such as Node without starting a second Fish shell.
-
-```bash
-bash bootstrap/mac.sh --tasks tern --links-only --dry-run
-bash bootstrap/mac.sh --tasks tern --links-only --backup --yes
-tern plugin reload
-```
-
-The default destination is `~/Library/Application Support/Tern`;
-`TERN_CONFIG_DIR` overrides it. Existing settings and conflicting plugin paths
-require backup permission. Unrelated plugins remain installed.
-
-Tern atomically replaces `settings.json` on UI saves, which breaks a file
-symlink. Bootstrap therefore installs a regular copy. Before restoring over
-new UI changes, capture them back into dotfiles:
-
-```bash
-bash ~/.dotfiles/terminals/tern/capture-settings.sh
-```
-
-Capture requires `jq` from the `core` task. It validates a single JSON object
-before replacing the tracked snapshot. Review the full settings file for tokens
-or private environment values before committing. Identical installed snapshots
-are skipped on bootstrap reruns; differing preferences require a backup.
-
-Session state, file-browser history, notes, downloaded agents, account state,
-private host keys, caches, and managed OMP downloads remain local. OMP's own
-configuration uses the separate `ai` task above.
 
 ## Finish selected applications
 
@@ -169,27 +141,64 @@ configuration uses the separate `ai` task above.
    config requires Neovim 0.12+. Debian uses
    [mise](https://mise.jdx.dev/getting-started.html) to install and select
    `neovim@latest` globally because [Debian 13's package](https://packages.debian.org/trixie/neovim)
-   is older. Use an activated mise shell afterward. Language versions remain
-   yours to choose, for example `mise use --global node@24`.
+   is older. Use an activated mise shell afterward. The `runtimes` task links
+   the global tool versions from `terminals/mise/config.toml`; run `mise install`
+   to fetch them. `mise use --global node@24` edits that file through the link.
 4. In Tmux, press prefix + I to install TPM plugins. Install Doom Emacs through
    its [upstream instructions](https://github.com/doomemacs/doomemacs#install),
    then run `doom sync` for the linked `.doom.d`. Herdr is config-only; its binary
    and optional popup applications require separate installation.
 5. For `desktop`, grant Spaceman accessibility permission, then start Spaceman
-   and `brew services start sketchybar` yourself. The task builds
-   [SbarLua](https://github.com/FelixKratz/SbarLua), installs SketchyBar's helper
-   binary, Satoshi/SF fonts, and the checked-in app font. Karabiner and Docker
-   need their own first-launch permissions. AI and Nix tasks link configuration;
+   and `brew services start sketchybar` yourself. The task builds SketchyBar's
+   Swift helpers (`sketchybar/helper/build.sh`, needs Xcode Command Line Tools)
+   and the `dotbin` status helper, and installs the SketchyBar app font.
+   Karabiner and OrbStack need their own first-launch permissions. A cask whose
+   app you already installed by hand (OrbStack, Cursor, Zed, GoTiengViet) is
+   skipped. AI and Nix tasks link configuration;
    install those applications separately.
+
+### Steps the script cannot do
+
+The script installs software and links configuration. These need you:
+
+1. Before cloning on a new Mac, run `xcode-select --install`. Git and the Swift
+   compiler for the SketchyBar helpers come from it.
+2. Sign in to 1Password first; it holds the credentials for the steps below.
+3. Copy files that are kept out of the repository on purpose: SSH keys and
+   `~/.ssh/config`, `~/.claude/settings.json`, `~/.codex/config.toml`, and the
+   Fish credential and token files that `terminals/fish` reads.
+4. Sign in to each agent: `claude`, `codex`, `opencode`, `pi`, and `gh auth login`.
+   The `ai` task installs Claude Code, Codex, OpenCode and rtk on macOS; the
+   `runtimes` task installs Pi, ccstatusline and Portless as global npm tools
+   through `terminals/mise/default-npm-packages`. Install Grok, OMP and the
+   Laravel CLI from their own installers if you use them.
+5. Install Berkeley Mono by hand: copy the four `BerkeleyMono-*.ttf` files to
+   `~/Library/Fonts`. Zed and Herdr use it, it is a paid font, and Homebrew has
+   no cask for it.
+6. In Raycast, import your exported settings (Settings > Advanced > Export) or
+   turn on cloud sync. Hotkeys and extensions are not in this repository.
+7. Turn on "launch at login" in each menu-bar app, and set the default browser.
+8. Install App Store apps (Xcode, Outlook, Excel, WhatsApp, Kindle) and the
+   private work tools yourself.
 
 ## Platform limits and retired commands
 
+Arch gets every task except the macOS desktop ones (`desktop`, `karabiner`,
+`apps`, `extras`, `macos`, `agent_hub`): Spaceman, SketchyBar, Karabiner and
+Raycast have no Linux build. Arch packages come from the official repositories
+when they exist there. The rest come from the AUR through `yay`, which the
+script installs from `yay-bin` when it is missing: `sesh-bin`, `sofka`,
+`urlview`, `herdr-bin`, `claude-code`, `openai-codex-bin`, `rtk-bin`, `crit`,
+`tuxedo-bin`, `acli-bin`, `carapace-bin`, `tfenv`, `terraform-ls`, `kubeswitch`
+and `cursor-bin`. AUR packages are user-maintained; read a PKGBUILD you do not
+trust before you accept it. `pacman` and `yay` ask their own questions (package
+providers, confirmation) even with `--yes`.
+
 Debian tasks target Debian 13+ or Ubuntu 25.04+ package availability (including
-Starship and git-delta). Its smaller task list avoids AUR packages and new apt
-repositories. Debian `fish` omits Atuin installation; the shell skips absent
+Starship and git-delta). Its smaller task list avoids new apt repositories. Debian `fish` omits Atuin installation; the shell skips absent
 optional tools. Shell, tmux, terminal, and Git configs still contain macOS paths
 or commands such as `pbcopy`; the installer does not make those workflows portable.
-Linux tmux session switching requires a separately installed `sesh`.
+Debian tmux session switching requires a separately installed `sesh`.
 The Home Manager flake targets this owner's Apple Silicon Mac; the `nix` task
 links it on Linux but does not apply it.
 
@@ -206,7 +215,7 @@ retired from automatic bootstrap. Install ZAP from its
 
 ```bash
 bash bootstrap/tests/setup.sh
-bats tests/tern
+(cd bootstrap/tui && bun test)
 ```
 
 The checks isolate config and backup paths and mock package managers, downloads,
@@ -214,8 +223,37 @@ and desktop effects. They cover every platform's task previews, invalid input,
 host guards, conflicts, backups, reruns, failed links, failed packages, and the
 Neovim version gate. OMP coverage checks backup permission, preservation of local
 settings and runtime state, Agent Hub skills links, fresh skills links, and
-idempotent reruns on all three platforms. Tern coverage checks settings backups,
-custom config directories, failed-copy recovery, preservation of unrelated
-plugins and private state, and idempotent snapshot restores. The Tern shell suite
-also checks that capture rejects invalid settings without replacing the snapshot.
+idempotent reruns on all three platforms.
+The Bun suite drives the setup screen against a fake
+engine: the arguments it passes, the conflict lock, and the failed-task report.
 A live fresh-machine install is a separate check.
+
+## Maintain the bootstrap
+
+Bootstrap must be able to rebuild this machine from a fresh checkout. Change it
+in the same commit as the config it installs.
+
+| File | Role |
+| --- | --- |
+| `bootstrap/bootstrap.sh` | Entry point: detects the platform, prepares Bun, opens the setup screen or falls back |
+| `bootstrap/setup.sh` | Engine: task list, package installs, links, backups. Every change to the machine happens here |
+| `bootstrap/tui/index.ts` | Setup screen. It reads tasks from `setup.sh --list` and spawns the engine; it holds no task list |
+| `bootstrap/tests/setup.sh`, `bootstrap/tui/index.test.ts` | Checks for the engine and the screen |
+
+When you add a config directory or a tool:
+
+1. Add `add_task ID 'label'` in `setup.sh`, inside the platform block it supports.
+   The setup screen lists it without further changes.
+2. Add the `ID)` branch in `apply_task`. Install with `packages` or `casks`; link
+   with `config` or `link_file`. Guard anything else with `$links_only` and `run`,
+   so `--links-only` and `--dry-run` hold.
+3. Run both checks above. The engine test previews every task on every platform.
+
+When you remove or rename a config directory, remove or update its task, its
+links, and any mention in this guide. When you change an engine output line that
+the screen parses (`[N/M] task`, `[OK] task complete`, `Conflicts: N`), update
+`tui/index.ts` and its test.
+
+To upgrade OpenTUI, run `bun update @opentui/core` in `bootstrap/tui`, commit
+`bun.lock`, and rerun the Bun suite. `@opentui/core` 0.9.19 declares Bun 1.3.14
+or later; it also ran here on Bun 1.3.13.

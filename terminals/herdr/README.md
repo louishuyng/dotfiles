@@ -91,96 +91,7 @@ and hosted-tool input in a disposable session before applying visual refinements
 | `prefix+{` | swap pane with previous | `prefix+{` (`swap-pane -U`) |
 | `prefix+}` | swap pane with next | `prefix+}` (`swap-pane -D`) |
 
-## Tern
-
-The [Tern plugin](../tern/window.luau) adds Herdr-style `Ctrl+A` shortcuts while
-keeping Tern's native shortcuts. The full preference snapshot lives in
-`terminals/tern/settings.json`; plugin commands, metadata, and launchers live
-beside it. Restore them with the macOS bootstrap task:
-
-```bash
-bash bootstrap/mac.sh --tasks tern --links-only --dry-run
-bash bootstrap/mac.sh --tasks tern --links-only --backup --yes
-tern plugin reload
-```
-
-Tern replaces its settings file on UI saves, so bootstrap copies the snapshot
-rather than installing a file symlink. After changing preferences, capture them:
-
-```bash
-bash ~/.dotfiles/terminals/tern/capture-settings.sh
-```
-
-Capture requires `jq` and validates JSON before replacing the snapshot. It copies
-the entire settings file; review it for private values before committing.
-Bootstrap links the plugin directory and project-root configuration separately.
-`tern plugin list --json` should report `tool-keys` as ready with no problems.
-See [bootstrap configuration and recovery](../../bootstrap/README.md#tern-configuration)
-for installed paths, backups, and the runtime files deliberately kept local.
-
-### Project spaces
-
-`Ctrl+A`, then `s` opens the project picker. Named roots come from
-`~/.config/sesh/sesh.toml` (`SESH_TOML` overrides it); other directories come
-from zoxide. The first matching root supplies the session name, just as in
-Herdr. `regask/alert` opens an `alert` tab inside **RegAsk**, and
-`regask/company` opens a sibling tab in the same session. Selecting a project
-again focuses its existing pane. Outside configured roots, the directory's
-basename supplies the session name.
-
-The `dotfiles` choice always opens `~/.dotfiles` under its configured root
-session (`LX-CONFIG`). History entries named `dotfiles` or `.dotfiles` collapse
-into that canonical choice instead of opening a worktree. Existing sessions
-with those names do not override it; use `Ctrl+A w` to select such a session
-explicitly.
-
-For histories longer than Tern 0.9.2's 200-item picker limit, choose **Search
-all projects…**, enter words from the name or path, then select the result.
-Remote hosts list their existing spaces only; local paths are not sent there.
-
-### Keys
-
-Press `Ctrl+A`, then the key below.
-
-| Key | Action |
-| --- | --- |
-| `\` / `-` | Split right / below, both 50/50 |
-| `s` / `w` | Project picker / session switcher |
-| `Ctrl+C` / `$` | New / rename session |
-| `Ctrl+K` / `Ctrl+J` / `Shift+1` … `Shift+9` | Previous / next / numbered session |
-| `Tab` | Toggle the two most recently used workspaces on the current host |
-| `c` / `,` / `Shift+X` | New / rename / close tab |
-| `Ctrl+H` / `Ctrl+L` / `1` … `9` | Previous / next / numbered tab |
-| `<` / `>` | Move tab left / right |
-| `h j k l` / `Shift+Tab` | Focus left / down / up / right / previous pane |
-| `H J K L` / arrows / `{` / `}` | Resize / directional swap / previous swap / next swap |
-| `z` / `x` / `b` | Zoom / close pane / toggle sidebar |
-| `e` | Open Canvas block |
-| `g` / `Shift+G` | Tern Git graph / open the focused local pane's GitHub repository in the external browser (`gh browse`) |
-| `?` / `o` / `v` | Command palette / inbox / scrollback in editor |
-| `Shift+S` / `Ctrl+G` / `Ctrl+Shift+R` | Settings / directory picker / reload settings |
-| `/` / `i` / `t` | Yazi / Lazydocker / Tuxedo |
-| `Shift+R` / `Ctrl+R` / `n` / `p` | Serpl / Tuicr / notes / playzones |
-| `Shift+T` / `Ctrl+A` | Toggle macOS appearance / send Ctrl+A to the program |
-
-Workspace history is local to each window and resets when the plugin reloads.
-With no previous workspace, or after it closes, `Ctrl+A Tab` stays put.
-
-`terminals/tern/settings.json` overrides `Ctrl+A g` with Tern's native Git
-block and selects the Zed project opener. Installed theme and other preferences
-are separate; linking the plugin does not replace them. Custom settings and
-presets take precedence over plugin bindings.
-
-The external repository shortcut uses `/opt/homebrew/bin/gh` so it works when
-Tern's GUI environment does not include Homebrew in `PATH`.
-
-Plain `Ctrl+\` toggles Tern's Files panel. In a terminal running Neovim, it
-passes through to Neovim instead, preserving the existing nvim-tree toggle.
-The handler checks `tern process` for the foreground editor, including
-daemon-backed shells, using `/Applications/Tern.app/Contents/MacOS/tern`.
-It dispatches Files as a window action: synchronous command dispatch can
-exceed the process callback's 50 ms limit and disable the shortcut. If a
-previous failure disabled the handler, run `tern plugin reload`.
+## OMP keybindings
 
 Inside omp, suggestion lists and pickers use `Ctrl+J` / `Ctrl+N` to move down
 and `Ctrl+K` / `Ctrl+P` to move up; arrow keys still work. These bindings live
@@ -190,7 +101,7 @@ use `Alt+P` for the temporary model picker or `Alt+M` for model roles.
 legacy terminals that send only LF treat it as Enter.
 Restart existing omp processes to load the bindings and remove the old Neovim
 shortcut. Fish keeps `Ctrl+N`: clear the screen and open Neovim in the current
-pane. These omp bindings do not remap Tern's own app-owned menus or pickers.
+pane.
 
 Plain `Ctrl+G` in omp opens the active session's repository root in Zed, or its
 current directory when it is not inside a repository. Zed maps that root to its
@@ -201,8 +112,7 @@ is sent; the unsent omp draft stays in omp. For this repository, the mapping is
 
 `Ctrl+E` edits the unsent composer draft in Vim. Save and return with `Esc`,
 `:wq`, then Enter; use `:q!` to discard Vim edits. The extension sets `VISUAL=vim`
-inside OMP so this ignores Tern's Zed editor setting without changing the parent
-shell, Git's `GIT_EDITOR`, or Tern settings. `Ctrl+E` replaces the composer's
+inside OMP without changing the parent shell or Git's `GIT_EDITOR`. `Ctrl+E` replaces the composer's
 usual end-of-line shortcut; use End instead.
 
 The native draft editor is rebound to `Ctrl+E`, leaving `Ctrl+G` for Zed. When
@@ -215,7 +125,3 @@ ln -s ~/.dotfiles/ai/config/native-omp-keybindings.yml ~/.omp/agent/keybindings.
 If that file already contains custom bindings, preserve them and merge
 `app.editor.external: ctrl+e` instead. Restart OMP after changing the extension
 or keybindings.
-
-Unlike Herdr, Tern launchers use tabs instead of popups. `|` is not the right
-split key. Herdr-only copy mode (`[`), detach (`d`), modal resize (`r`), and
-Herdr Projects (`a`) remain unbound rather than running unrelated actions.

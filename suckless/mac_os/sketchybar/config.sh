@@ -2,13 +2,13 @@
 # This is the only file you need to edit.
 BAR_STYLE=omarchy                             # island (rounded islands) | omarchy (one flat full-width strip). Same items, popups and clicks either way. Run sketchybar --reload after changing
 THEME=auto                                    # dark | light | auto (follows the macOS appearance). Run sketchybar --reload after changing
-NOTCH_H=33                                    # island (bar) height — one value with or without a notch. Top 5 + 33 = bottom edge 38 (notch bottom edge)
+NOTCH_H=28                                    # island (bar) height — one value with or without a notch. omarchy adds 4: 28 + 4 = 32 = this Mac's notch height (NSScreen safeAreaInsets.top)
 BAR_H=$NOTCH_H                                # same bar height on displays without a notch (formerly 24 = the pre-island menu bar height; unified 10-06)
-BAR_POSITION=bottom                           # top | bottom. At the bottom there is no notch, so the items run straight on. Spaceman's gaps.top / gaps.bottom (spaceman/config.toml) must follow. Run sketchybar --reload after changing
+BAR_POSITION=top                              # top | bottom. At the bottom there is no notch, so the items run straight on. Spaceman's gaps.top / gaps.bottom (spaceman/config.toml) must follow. Run sketchybar --reload after changing
 BAR_DISPLAY=main                              # display to show the bar on: main (the menu bar display) or a SketchyBar display number (arrangement-id from sketchybar --query displays)
-BAR_OPACITY=85   # bar opacity % (100 = opaque, 0 = transparent). Run sketchybar --reload after changing
+BAR_OPACITY=100  # bar opacity % (100 = opaque, 0 = transparent). Run sketchybar --reload after changing
 BAR_BLUR=0       # blur behind the bar (0 = off). macOS 27: with blur on, the bar turns opaque after wake or a monitor change — keep off
-POPUP_OPACITY=$BAR_OPACITY   # popup opacity %. Set a number to make it differ
+POPUP_OPACITY=85   # popup opacity %
 POPUP_BLUR=20   # popups are redrawn on every open, so no blur problem
 LOGO=golang                                    # logo left of the workspace name (omarchy style): skull (pixel skull in a tactical helmet, eyes flicker on) | hoodie (the same skull in a hood) | loop (DevOps infinity loop) | dolphin (frames in assets/logo/dolphin) | laravel (Laravel mark with a light sweep, frames in assets/logo/laravel) | golang (ettercap icon from Kali, walks left and right, frames in assets/logo/golang). Run sketchybar --reload after changing
 TERMINAL_APP="Rex"                      # terminal opened from popups

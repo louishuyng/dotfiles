@@ -3,7 +3,7 @@
 ## Project Overview
 
 This is a personal dotfiles repository managing development environment configuration for macOS.
-Primary components: Neovim (Lua), Fish shell, Tmux, Ghostty/WezTerm terminals, Spaceman window
+Primary components: Neovim (Lua), Fish shell, Tmux, Ghostty terminal, Spaceman window
 manager, SketchyBar, Karabiner, and Nix/Home Manager. There is no traditional build system,
 test suite, or CI pipeline.
 
@@ -19,9 +19,9 @@ nvim/              Neovim config (Lua) - the largest and most actively edited co
   lua/ui/          Statusline, winbar, buffer UI, dashboard
   lua/utils/       Small utility modules
   lua/functions/   Custom Lua functions
-terminals/         Shell and terminal emulator configs (fish/, tmux/, ghostty/, wezterm/, etc.)
+terminals/         Shell and terminal emulator configs (fish/, tmux/, ghostty/, etc.)
 suckless/          Window manager and desktop tool configs (spaceman, sketchybar, karabiner, yazi)
-bootstrap/         OS setup scripts (mac.sh, arch.sh, debian.sh)
+bootstrap/         Machine setup: bootstrap.sh (entry), setup.sh (engine), tui/ (OpenTUI setup screen)
 scripts/           Standalone utility scripts (shell)
 config/            Git config, SSH config, docker-compose name mappings
 home-manager/      Nix Home Manager flake (flake.nix, home.nix)
@@ -63,11 +63,23 @@ fish --no-execute terminals/fish/config.fish
 fish_indent -w terminals/fish/config.fish
 
 # Lint Bash scripts with shellcheck
-shellcheck bootstrap/mac.sh
+shellcheck bootstrap/bootstrap.sh bootstrap/setup.sh
 shellcheck scripts/*.sh
 
 # Format Bash with shfmt (used by conform.nvim)
-shfmt -w bootstrap/mac.sh
+shfmt -w bootstrap/bootstrap.sh
+```
+
+### Bootstrap
+```bash
+# Engine checks: every task previews on every platform, backups, failures
+bash bootstrap/tests/setup.sh
+
+# Setup screen checks (OpenTUI, runs on Bun)
+(cd bootstrap/tui && bun test)
+
+# Preview a task without changing anything
+bash bootstrap/bootstrap.sh --tasks fish --dry-run
 ```
 
 ### Nix / Home Manager
@@ -86,6 +98,26 @@ sketchybar --reload
 # Or use the restart script
 ~/.dotfiles/suckless/mac_os/sketchybar/restart.sh
 ```
+
+## Bootstrap Maintenance
+
+`bash bootstrap/bootstrap.sh` must be able to rebuild this machine from a fresh
+checkout. Keep it true in the same change that touches a config:
+
+- **Adding** a config directory, a tool, or a symlink target: add or extend its
+  task in `bootstrap/setup.sh` (`add_task` plus the `apply_task` branch).
+- **Removing or renaming** a config directory: remove or update its task, its
+  links, and its mentions in `bootstrap/README.md`. A task that links a missing
+  path fails the engine check.
+- **Changing** a package a config needs, or where a config is linked: update the
+  task's `packages`/`casks`/`link_file` lines.
+- Run `bash bootstrap/tests/setup.sh` after any bootstrap edit, and
+  `(cd bootstrap/tui && bun test)` after touching `bootstrap/tui` or an engine
+  output line the screen parses.
+
+The task list lives only in `setup.sh`; the setup screen reads it from
+`setup.sh --list`. Steps and file roles are in
+[bootstrap/README.md](bootstrap/README.md#maintain-the-bootstrap).
 
 ## Code Style Guidelines
 
@@ -133,7 +165,7 @@ sketchybar --reload
 - LSP config uses `vim.lsp.config()` + `vim.lsp.enable()` pattern (Neovim 0.11+)
 - Formatters configured via conform.nvim (see `config/lsp/register_formatters.lua`)
 - Linting via nvim-lint
-- Testing via vim-test with snacks/wezterm strategy auto-detection
+- Testing via vim-test with tmux (vimux)/:terminal strategy auto-detection
 - Treesitter for syntax; disable built-in plugins for performance
 
 ### Fish Shell
@@ -190,7 +222,7 @@ Configs are symlinked from this repo to their expected system locations:
 
 - Editor: Neovim (latest) with lazy.nvim plugin manager
 - Shell: Fish (primary), Nushell (secondary)
-- Terminal: Ghostty (primary), WezTerm, Kitty
+- Terminal: Ghostty (primary)
 - Window Manager: Spaceman (tiling)
 - Menu Bar: SketchyBar
 - Version Manager: mise (asdf-compatible)

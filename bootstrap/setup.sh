@@ -10,7 +10,6 @@ backup_dir=${XDG_STATE_HOME:-"$HOME/.local/state"}/dotfiles-bootstrap/backups/$(
 dry_run=false
 yes=false
 backup=false
-plain=false
 links_only=false
 requested=
 list=false
@@ -20,7 +19,9 @@ manager_ready=false
 tasks=()
 labels=()
 selected=()
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+# Setup installs what is missing; upgrading an app that is already running is the user's call (brew upgrade).
+export HOMEBREW_NO_INSTALL_UPGRADE=1
 
 info() { printf '  [INFO] %s\n' "$*"; }
 success() { printf '  [OK] %s\n' "$*"; }
@@ -29,7 +30,7 @@ fail() { printf '  [FAIL] %s\n' "$*" >&2; exit 1; }
 on_error() {
   local status=$?
   printf '\n  [FAIL] %s failed (exit %s). Completed tasks remain applied.\n' "$current_task" "$status" >&2
-  printf '  Fix the error above, then retry: bash %q --tasks %q' "$repo_root/bootstrap/$platform.sh" "$current_task" >&2
+  printf '  Fix the error above, then retry: bash %q --tasks %q' "$repo_root/bootstrap/bootstrap.sh" "$current_task" >&2
   $backup && printf ' --backup' >&2
   $links_only && printf ' --links-only' >&2
   printf '\n' >&2
@@ -40,9 +41,10 @@ trap 'printf "\n  [CANCELLED] Setup stopped; completed tasks remain applied.\n" 
 
 usage() {
   cat <<EOF
-Usage: bash bootstrap/$platform.sh [options]
+Usage: bash bootstrap/bootstrap.sh [options]
 
-Choose tasks, review the plan, then apply it. Gum is optional.
+Choose tasks, review the plan, then apply it. With no options, a terminal
+opens the setup screen; --tasks, --list, --dry-run, --yes, and --plain skip it.
 
   --tasks ID,ID   Select tasks without the menu (see --list)
   --list         Show tasks available for this platform
@@ -50,17 +52,18 @@ Choose tasks, review the plan, then apply it. Gum is optional.
   --links-only   Link selected configs without installing packages/plugins
   --backup       Preserve conflicting configs in a dated backup, then link
   --yes          Apply the reviewed plan without a confirmation prompt
-  --plain        Use numbered prompts instead of Gum; respect NO_COLOR
+  --plain        Use numbered prompts instead of the setup screen
+  --platform ID  Preview mac, arch, or debian instead of the detected system
   --help         Show this help
 
 Examples:
-  bash bootstrap/$platform.sh
-  bash bootstrap/$platform.sh --tasks core,git,fish,nvim,tmux --dry-run
-  bash bootstrap/$platform.sh --tasks git,ai --links-only --backup
+  bash bootstrap/bootstrap.sh
+  bash bootstrap/bootstrap.sh --tasks core,git,fish,nvim,tmux --dry-run
+  bash bootstrap/bootstrap.sh --tasks git,ai --links-only --backup
 EOF
 }
 
-case "$platform" in mac|arch|debian) ;; *) fail 'Use mac.sh, arch.sh, or debian.sh.' ;; esac
+case "$platform" in mac|arch|debian) ;; *) fail 'Run bootstrap/bootstrap.sh; it passes mac, arch, or debian.' ;; esac
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tasks)
@@ -71,7 +74,7 @@ while [[ $# -gt 0 ]]; do
     --links-only) links_only=true ;;
     --backup) backup=true ;;
     --yes) yes=true ;;
-    --plain) plain=true ;;
+    --plain) ;;  # bootstrap.sh reads it: skip the setup screen
     --help|-h) usage; exit 0 ;;
     --list) list=true ;;
     *) fail "Unknown option: $1 (see --help)." ;;
@@ -85,31 +88,27 @@ add_task git 'Git config + GitHub CLI + delta + gh-dash'
 add_task fish 'Fish + Starship + Fisher plugins (Atuin on macOS/Arch)'
 add_task nvim 'Neovim (config requires 0.12+) + build tools'
 add_task tmux 'Tmux + TPM + session config'
-add_task kitty 'Kitty terminal + config'
 add_task emacs 'Emacs + Doom config (Doom install is manual)'
-add_task nnn 'nnn file manager + plugins'
-add_task qutebrowser 'Qutebrowser + config'
-add_task runtimes 'mise version manager (choose language versions later)'
-add_task ai 'OMP + OpenCode + Claude config/skills links only'
+add_task runtimes 'mise version manager + global tool versions + irb config'
+add_task ai 'Claude Code + Codex + OpenCode + rtk, with OMP/Pi config and skills links'
 add_task nix 'Nix/Home Manager config links only'
 if [[ "$platform" != debian ]]; then
   add_task cli 'Extra CLI tools + Gum + Television + lint/format tools'
   add_task ghostty 'Ghostty terminal + config'
-  add_task wezterm 'WezTerm terminal + config'
+  add_task alacritty 'Alacritty terminal + config'
   add_task nushell 'Nushell + Carapace + config'
-  add_task fonts 'JetBrains Mono Nerd Font'
+  add_task fonts 'JetBrains Mono + JetBrains Mono Nerd Font'
   add_task yazi 'Yazi file manager + previews + config'
-  add_task devops 'Docker + Kubernetes + Terraform tools'
+  add_task devops 'Docker (OrbStack on macOS) + Kubernetes + Terraform + Azure CLI'
+  add_task zsh 'Alternative Zsh config + shell tools'
+  add_task editors 'Cursor + Zed + config + VSCodeVim'
 fi
 if [[ "$platform" == mac ]]; then
   add_task agent_hub 'Agent Hub web dashboard + background login service (requires Node 24 and Portless)'
-  add_task tern 'Tern settings snapshot + tool-keys plugin (install Tern separately)'
-  add_task zsh 'Alternative Zsh config + shell tools'
-  add_task rio 'Rio terminal + config'
-  add_task desktop 'Spaceman + SketchyBar/Lua + Borders + fonts'
+  add_task desktop 'Spaceman + SketchyBar + Raycast config + bar font'
   add_task karabiner 'Karabiner Elements + config'
-  add_task editors 'Cursor + Zed + config + VSCodeVim'
-  add_task extras 'Marta + Mailspring + GoTiengViet + Superfile + configs'
+  add_task extras 'GoTiengViet + Superfile + configs'
+  add_task apps 'Daily apps / browser + launcher helpers + password manager + work chat (opt-in)'
   add_task security 'Nmap + VPN tools (opt-in; ZAP install is manual)'
   add_task macos 'Preferences / keyboard + trackpad + Finder + screenshots'
 fi
@@ -119,42 +118,26 @@ for directory in "$HOME" "$config_dir" "$cache_dir" "$backup_dir"; do
   [[ "$directory" == /* ]] || fail "Home and XDG directories must be absolute: $directory"
 done
 
-use_gum() { ! $plain && [[ -t 0 && -t 1 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR+x}" ]] && command -v gum >/dev/null; }
-heading() {
-  if use_gum; then
-    gum style --border rounded --padding '1 2' --border-foreground 6 "$1"
-  else
-    printf '\n  %s\n\n' "$1"
-  fi
-}
+heading() { printf '\n  %s\n\n' "$1"; }
 confirm() {
   local answer
-  if use_gum; then gum confirm "$1"; else
-    read -r -p "  $1 [y/N] " answer || return 1
-    [[ "$answer" == y || "$answer" == Y || "$answer" == yes ]]
-  fi
+  read -r -p "  $1 [y/N] " answer || return 1
+  [[ "$answer" == y || "$answer" == Y || "$answer" == yes ]]
 }
 select_tasks() {
   local choice i number
   [[ -t 0 && -t 1 ]] || fail 'No terminal: pass --tasks ID,ID and --dry-run or --yes.'
   heading "DOTFILES / $platform"
   info '1. Select  /  2. Review  /  3. Apply'
-  if use_gum; then
-    choice=$(gum choose --no-limit --height 12 --header 'Space: toggle  Enter: review  Ctrl+C: cancel' \
-      --selected "${labels[0]},${labels[1]},${labels[2]},${labels[3]},${labels[4]}" "${labels[@]}") || exit 130
-    [[ -n "$choice" ]] || { info 'No tasks selected.'; exit 0; }
-    while IFS= read -r number; do selected+=("${number%% | *}"); done <<< "$choice"
-  else
-    for ((i=0; i<${#tasks[@]}; i++)); do printf '  %2d. %s\n' "$((i+1))" "${labels[i]}"; done
-    printf '\n  Enter numbers separated by spaces (recommended: 1 2 3 4 5).\n'
-    read -r -p '  Selection (empty cancels): ' choice || exit 130
-    [[ -n "$choice" ]] || exit 0
-    for number in $choice; do
-      [[ "$number" =~ ^[1-9][0-9]?$ ]] || fail "Invalid selection: $number"
-      ((number <= ${#tasks[@]})) || fail "Invalid selection: $number"
-      selected+=("${tasks[number-1]}")
-    done
-  fi
+  for ((i=0; i<${#tasks[@]}; i++)); do printf '  %2d. %s\n' "$((i+1))" "${labels[i]}"; done
+  printf '\n  Enter numbers separated by spaces (recommended: 1 2 3 4 5).\n'
+  read -r -p '  Selection (empty cancels): ' choice || exit 130
+  [[ -n "$choice" ]] || exit 0
+  for number in $choice; do
+    [[ "$number" =~ ^[1-9][0-9]?$ ]] || fail "Invalid selection: $number"
+    ((number <= ${#tasks[@]})) || fail "Invalid selection: $number"
+    selected+=("${tasks[number-1]}")
+  done
 }
 
 if [[ -n "$requested" ]]; then
@@ -206,15 +189,36 @@ packages() {
   ensure_manager
   case "$platform" in
     mac) run brew install "$@" ;;
-    arch) run sudo pacman -S --needed "$@" ;;
+    arch)
+      local name names=()
+      for name in "$@"; do
+        case "$name" in gh) name=github-cli ;; watch) name=procps-ng ;; esac
+        names+=("$name")
+      done
+      run sudo pacman -S --needed "${names[@]}" ;;
     debian) run sudo apt-get install "$@" ;;
   esac
 }
+# Arch only: packages that exist in the AUR but not in the official repositories.
+aur() {
+  $links_only && return 0
+  if ! command -v yay >/dev/null; then
+    run sudo pacman -S --needed base-devel git
+    clone_repo https://aur.archlinux.org/yay-bin.git "$cache_dir/yay-bin"
+    run /bin/bash -c 'cd "$1" && makepkg -si --noconfirm' _ "$cache_dir/yay-bin"
+  fi
+  # Build with system toolchains: mise shims refuse the untrusted mise.toml inside AUR sources.
+  run env PATH="${PATH//"$HOME/.local/share/mise/shims:"/}" yay -S --needed --answerdiff None --answerclean None "$@"
+}
 casks() { $links_only || { ensure_manager; run brew install --cask "$@"; }; }
+# Homebrew refuses a cask whose app was installed by hand, so skip it when the app is there.
+app_cask() { [[ -d "/Applications/$1.app" ]] || casks "$2"; }
 # Rust status-bar helpers (tmux, sketchybar) → ~/.local/bin/dotbin
 install_dotbin() {
   $links_only && return 0
-  command -v cargo >/dev/null || fail 'Install Rust (mise use -g rust) to build rust/dotbin.'
+  if ! command -v cargo >/dev/null; then
+    if [[ "$platform" == debian ]]; then packages cargo; else packages rust; fi
+  fi
   run cargo install --quiet --locked --path "$repo_root/rust/dotbin" --root "$HOME/.local"
 }
 install_mise() {
@@ -302,11 +306,13 @@ apply_task() {
             link_file /usr/bin/fdfind "$HOME/.local/bin/fd"
             link_file /usr/bin/batcat "$HOME/.local/bin/bat"
           fi ;;
-      esac ;;
+      esac
+      config scripts scripts ;;
     git)
       packages git gh git-delta
       config terminals/gh-dash gh-dash
       link_file "$repo_root/config/.gitconfig" "$HOME/.gitconfig"
+      link_file "$repo_root/config/.gitignore_global" "$HOME/.gitignore_global"
       if ! $links_only; then
         if $dry_run; then
           info 'gh-dash is installed only when GitHub CLI is already authenticated.'
@@ -318,11 +324,12 @@ apply_task() {
         else info 'Run gh auth login, then gh extension install dlvhdr/gh-dash.'; fi
       fi ;;
     fish)
-      if [[ "$platform" == debian ]]; then packages fish starship curl; else packages fish starship atuin curl; fi
+      if [[ "$platform" == debian ]]; then packages fish starship curl; else packages fish starship atuin curl eza; fi
       config terminals/fish fish
       config suckless/atuin atuin
       config terminals/starship/config.toml starship.toml
-      if ! $links_only; then
+      # Fisher refuses to install over plugin files it has no record of, so install only once.
+      if ! $links_only && [[ ! -d "$repo_root/terminals/fish/fisherman/functions" ]]; then
         run fish --no-config -c 'set -g fisher_path $argv[1]/fisherman; source $argv[1]/functions/fisher.fish; fisher update' "$repo_root/terminals/fish"
       fi ;;
     nvim)
@@ -341,35 +348,43 @@ apply_task() {
       config nvim nvim ;;
     tmux)
       packages tmux git
-      if [[ "$platform" == mac ]]; then packages sesh; fi
+      if [[ "$platform" == mac ]]; then
+        packages joshmedeski/sesh/sesh nklmilojevic/sofka/sofka urlview
+        # Herdr ships its own installer too; keep whichever copy is already on PATH.
+        command -v herdr >/dev/null || packages herdr
+        app_cask Herdr herdr-app
+        app_cask Rex rex-app
+      elif [[ "$platform" == arch ]]; then aur sesh-bin sofka urlview herdr-bin
+      fi
       link_file "$repo_root/terminals/tmux/.tmux.conf" "$HOME/.tmux.conf"
       # tmux falls back to terminals/tmux/scripts/*.sh when dotbin is missing.
-      command -v cargo >/dev/null && install_dotbin
+      install_dotbin
       config terminals/sesh sesh
       config terminals/herdr/config.toml herdr/config.toml
       config terminals/sofka/config.toml sofka/config.toml
       link_file "$repo_root/terminals/herdr-projects" "$HOME/.herdr-projects/settings"
       link_file "$repo_root/terminals/herdr-app/keys.json" "$HOME/.config/herdr-app/keys.json"
       config terminals/rex rex
-      for mod in prefix sessions issues retro-spaces retro-agents pixel-spaces pixel-picker pixel-chrome lx-agents; do
+      for mod in prefix sessions issues retro-spaces retro-agents retro-menu retro-new-menu pixel-spaces pixel-picker pixel-chrome lx-agents lx-chrome tmux-tabs; do
         link_file "$repo_root/terminals/herdr-app/mods/$mod" "$HOME/.config/herdr-app/mods/$mod"
       done
-      link_file "$repo_root/terminals/herdr-app/themes/phosphor.json" "$HOME/.config/herdr-app/themes/phosphor.json"
+      for theme in phosphor arcade arcade-day; do
+        link_file "$repo_root/terminals/herdr-app/themes/$theme.json" "$HOME/.config/herdr-app/themes/$theme.json"
+      done
       link_file "$repo_root/terminals/herdr-app/layouts/retro.json" "$HOME/.config/herdr-app/layouts/retro.json"
       link_file "$repo_root/terminals/herdr-app/layouts/main-pixel.json" "$HOME/.config/herdr-app/layouts/main-pixel.json"
       if ! $links_only; then clone_repo https://github.com/tmux-plugins/tpm "$HOME/.tmux/plugins/tpm"; fi ;;
-    kitty)
-      if [[ "$platform" == mac ]]; then casks kitty; else packages kitty; fi
-      config terminals/kitty kitty ;;
     emacs)
       packages emacs
       link_file "$repo_root/.doom.d" "$HOME/.doom.d"
       link_file "$repo_root/.ideavimrc" "$HOME/.ideavimrc" ;;
-    nnn) packages nnn; config suckless/nnn nnn ;;
-    qutebrowser)
-      if [[ "$platform" == mac ]]; then casks qutebrowser; else packages qutebrowser; fi
-      config suckless/qutebrowser qutebrowser ;;
-    runtimes) install_mise ;;
+    runtimes)
+      install_mise
+      config terminals/mise/config.toml mise/config.toml
+      # mise installs this list of global npm tools with every Node version.
+      link_file "$repo_root/terminals/mise/default-npm-packages" "$HOME/.default-npm-packages"
+      if ! $links_only; then run mise install; fi
+      link_file "$repo_root/.irbrc" "$HOME/.irbrc" ;;
     ai)
       link_file "$repo_root/ai/config/native-omp.yml" "$HOME/.omp/agent/config.yml"
       link_file "$repo_root/ai/config/native-omp-keybindings.yml" "$HOME/.omp/agent/keybindings.yml"
@@ -388,12 +403,18 @@ apply_task() {
       if [[ ! -L "$HOME/.claude/skills" || "$(readlink "$HOME/.claude/skills")" != "$HOME/.local/share/agent-hub/skills/claude" ]]; then
         link_file "$repo_root/ai/skills" "$HOME/.claude/skills"
       fi
-      link_file "$repo_root/ai/AGENTS.md" "$HOME/.claude/CLAUDE.md" ;;
-    tern)
-      local tern_dir=${TERN_CONFIG_DIR:-"$HOME/Library/Application Support/Tern"}
-      copy_file "$repo_root/terminals/tern/settings.json" "$tern_dir/settings.json"
-      link_file "$repo_root/terminals/tern" "$tern_dir/plugins/tool-keys"
-      config terminals/sesh sesh ;;
+      link_file "$repo_root/ai/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+      link_file "$repo_root/ai/RTK.md" "$HOME/.codex/RTK.md"   # ai/AGENTS.md imports it
+      if [[ "$platform" == mac ]]; then
+        casks claude-code@latest
+        packages opencode rtk-ai/tap/rtk
+        command -v codex >/dev/null || casks codex
+      elif [[ "$platform" == arch ]]; then
+        packages opencode
+        aur claude-code openai-codex-bin rtk-bin
+      fi
+      config ai/config/ccstatusline.json ccstatusline/settings.json
+      link_file "$repo_root/pi" "$HOME/.pi" ;;
     agent_hub)
       if ! $dry_run; then
         command -v node >/dev/null || fail 'Install Node 24+ before setting up Agent Hub.'
@@ -415,57 +436,96 @@ apply_task() {
     cli)
       packages gum television starship atuin eza bottom procs dust sd xh chafa tokei \
         shellcheck shfmt stylua watch hurl lazygit lazydocker
-      if [[ "$platform" == mac ]]; then packages sesh serpl agavra/tap/tuicr; fi ;;
-    ghostty|wezterm)
+      config terminals/neofetch neofetch
+      config terminals/tuicr tuicr
+      if [[ "$platform" == mac ]]; then packages joshmedeski/sesh/sesh serpl crit mole tuxedo uv imagemagick agavra/tap/tuicr atlassian/acli/acli
+      else
+        packages serpl tuicr uv imagemagick
+        aur sesh-bin crit tuxedo-bin acli-bin
+      fi ;;
+    ghostty|alacritty)
       if [[ "$platform" == mac ]]; then casks "$1"; else packages "$1"; fi
       config "terminals/$1" "$1" ;;
     nushell)
-      packages nushell carapace starship atuin zoxide go
+      packages nushell starship atuin zoxide
+      if [[ "$platform" == mac ]]; then packages carapace; else aur carapace-bin; fi
       generate_init "$cache_dir/atuin.nu" atuin init nu
       generate_init "$cache_dir/zoxide.nu" zoxide init nushell
       link_file "$cache_dir/atuin.nu" "$HOME/.local/share/atuin/init.nu"
       link_file "$cache_dir/zoxide.nu" "$HOME/.zoxide.nu"
-      if [[ "$platform" == mac ]]; then link_file "$repo_root/terminals/nushell" "$HOME/Library/Application Support/nushell"
+      # macOS keeps history and vendor files beside the config, so link the two files only.
+      if [[ "$platform" == mac ]]; then
+        link_file "$repo_root/terminals/nushell/config.nu" "$HOME/Library/Application Support/nushell/config.nu"
+        link_file "$repo_root/terminals/nushell/env.nu" "$HOME/Library/Application Support/nushell/env.nu"
       else config terminals/nushell nushell; fi ;;
     fonts)
-      if [[ "$platform" == mac ]]; then casks font-jetbrains-mono-nerd-font
-      else packages ttf-jetbrains-mono-nerd; fi ;;
+      if [[ "$platform" == mac ]]; then casks font-jetbrains-mono-nerd-font font-jetbrains-mono
+      else packages ttf-jetbrains-mono-nerd ttf-jetbrains-mono; fi ;;
     yazi)
       packages yazi ffmpeg poppler jq fd ripgrep fzf zoxide
       config suckless/yazi yazi ;;
     devops)
       if [[ "$platform" == mac ]]; then
-        casks docker
-        packages lazydocker helm kubectx k9s kubernetes-cli hashicorp/tap/terraform hashicorp/tap/terraform-ls hashicorp/tap/vault
+        app_cask OrbStack orbstack
+        packages lazydocker helm kubectx k9s kubernetes-cli azure-cli azure/kubelogin/kubelogin danielfoehrkn/switch/switcher tfenv hashicorp/tap/terraform-ls hashicorp/tap/vault
         link_file "$repo_root/suckless/k9s" "$HOME/Library/Application Support/k9s"
-      else packages docker docker-compose lazydocker helm kubectx k9s kubectl terraform; config suckless/k9s k9s; fi ;;
-    zsh) packages zsh mise television starship atuin zoxide pyenv; link_file "$repo_root/terminals/zsh/.zshrc" "$HOME/.zshrc" ;;
-    rio) casks rio; config terminals/rio rio ;;
+      else
+        packages docker docker-compose lazydocker helm kubectx k9s kubectl azure-cli vault
+        aur tfenv terraform-ls kubeswitch
+        config suckless/k9s k9s
+      fi ;;
+    zsh)
+      packages mise television starship atuin zoxide pyenv
+      [[ "$platform" == mac ]] || packages zsh
+      link_file "$repo_root/terminals/zsh/.zshrc" "$HOME/.zshrc" ;;
     desktop)
-      casks anomalyco/tap/spaceman font-satoshi sf-symbols font-sf-pro
-      packages lua git felixkratz/formulae/sketchybar felixkratz/formulae/borders switchaudio-osx nowplaying-cli
+      casks anomalyco/tap/spaceman sf-symbols font-jetbrains-mono font-jetbrains-mono-nerd-font
+      app_cask Raycast raycast
+      app_cask Tailscale tailscale-app   # the bar's network popup reads it
+      # scripts/update_sketchybar_icon.sh builds a newer font into the same path.
+      [[ -e "$HOME/Library/Fonts/sketchybar-app-font.ttf" ]] || casks font-sketchybar-app-font
+      packages felixkratz/formulae/sketchybar media-control coreutils
       if ! $links_only; then
-        clone_repo https://github.com/FelixKratz/SbarLua.git "$cache_dir/SbarLua"
-        run make -C "$cache_dir/SbarLua" install
-        run make -C "$repo_root/suckless/mac_os/sketchybar/helpers"
+        run "$repo_root/suckless/mac_os/sketchybar/helper/build.sh"   # Swift helpers; needs Xcode Command Line Tools
         install_dotbin   # sketchybar plugins need it for text widths and popup queries
       fi
       link_file "$repo_root/suckless/mac_os/spaceman/config.toml" "$HOME/Library/Application Support/Spaceman/config.toml"
       config suckless/mac_os/sketchybar sketchybar
-      link_file "$repo_root/sketchybar-app-font/dist/sketchybar-app-font.ttf" "$HOME/Library/Fonts/sketchybar-app-font.ttf" ;;
+      config raycast raycast ;;
     karabiner) casks karabiner-elements; config suckless/mac_os/karabiner karabiner ;;
     editors)
-      casks cursor zed
-      link_file "$repo_root/suckless/mac_os/cursor/settings.json" "$HOME/Library/Application Support/Cursor/User/settings.json"
-      link_file "$repo_root/suckless/mac_os/cursor/keybindings.json" "$HOME/Library/Application Support/Cursor/User/keybindings.json"
-      link_file "$repo_root/suckless/mac_os/cursor/tasks.json" "$HOME/Library/Application Support/Cursor/User/tasks.json"
+      local cursor_user="$HOME/Library/Application Support/Cursor/User" cursor_bin=/Applications/Cursor.app/Contents/Resources/app/bin/cursor file
+      if [[ "$platform" == mac ]]; then
+        app_cask Cursor cursor
+        app_cask Zed zed
+      else
+        packages zed
+        aur cursor-bin
+        cursor_user="$config_dir/Cursor/User" cursor_bin=cursor
+      fi
+      for file in settings.json keybindings.json tasks.json; do
+        link_file "$repo_root/suckless/mac_os/cursor/$file" "$cursor_user/$file"
+      done
       config suckless/mac_os/zed/mappings.json zed/keymap.json
       config suckless/mac_os/zed/settings.json zed/settings.json
-      if ! $links_only; then run /Applications/Cursor.app/Contents/Resources/app/bin/cursor --install-extension vscodevim.vim; fi ;;
+      if ! $links_only; then run "$cursor_bin" --install-extension vscodevim.vim; fi ;;
+    apps)
+      app_cask Aside aside
+      app_cask Homerow homerow
+      app_cask "CleanShot X" cleanshot
+      app_cask "Scroll Reverser" scroll-reverser
+      app_cask "One Switch" one-switch
+      app_cask 1Password 1password
+      casks 1password-cli
+      app_cask Claude claude
+      app_cask Slack slack
+      app_cask Linear linear-linear
+      app_cask Notion notion
+      app_cask Inkdrop inkdrop
+      app_cask Figma figma ;;
     extras)
-      casks marta mailspring gotiengviet
+      app_cask GoTiengViet gotiengviet
       packages superfile
-      link_file "$repo_root/suckless/mac_os/marta/config" "$HOME/Library/Application Support/org.yanex.marta/conf.marco"
       link_file "$repo_root/suckless/superfile/config.toml" "$HOME/Library/Application Support/superfile/config.toml" ;;
     security) packages nmap openconnect openvpn; info 'Install ZAP manually: https://www.zaproxy.org/download/ (Homebrew cask is disabled).' ;;
     macos)

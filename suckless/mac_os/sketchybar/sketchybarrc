@@ -8,6 +8,10 @@ source "$CONFIG_DIR/config.sh"
 BAR_Y=5; BAR_MARGIN=5; FLAT=0
 [ "$BAR_STYLE" = omarchy ] && { NOTCH_H=$(( NOTCH_H + 4 )); BAR_H=$NOTCH_H; BAR_Y=0; BAR_MARGIN=0; FLAT=1; }
 P="$CONFIG_DIR/plugins"
+# launchd never rotates the bar's stdout/stderr logs (they reached 8GB); empty each one at reload once it passes 50MB
+for l in /opt/homebrew/var/log/sketchybar/sketchybar.out.log /opt/homebrew/var/log/sketchybar/sketchybar.err.log; do
+  [ "$(stat -f %z "$l" 2>/dev/null || echo 0)" -gt 52428800 ] && : > "$l"
+done
 mkdir -p "$HOME/.cache/sketchybar"; rm -f "$HOME/.cache/sketchybar/popup."* "$HOME/.cache/sketchybar/popup_open" "$HOME/.cache/sketchybar/"{front_app.last,media_le,appmenu/ready}   # also the previous-app-name and fill-position caches (front_app.sh, media.sh) · popups are rebuilt · and the open-popup record (if left behind, the first click is eaten as a close)
 (defaults read -g AppleInterfaceStyle 2>/dev/null || echo Light) > "$HOME/.cache/sketchybar/theme"
 mkdir -p "$(dirname "$CWD_FILE")"

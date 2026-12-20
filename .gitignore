@@ -29,9 +29,7 @@ wireshark/recent_common
 thefuck
 asciinema
 
-spicetify/Backup
 ranger
-zathura
 
 scripts/crawl-data/node_modules
 
@@ -43,8 +41,6 @@ terminals/fish/fisherman
 terminals/fish/env/credential.fish
 
 
-suckless/spicetify/Extracted/
-suckless/spicetify/Themes/*
 suckless/mailspring
 
 suckless/k9s/clusters
@@ -87,3 +83,5 @@ pi/agent/*
 /pi/agent/skills/LX14-AI-Skills
 
 raycast/node-compile-cache
+
+bootstrap/tui/node_modules

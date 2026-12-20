@@ -1,6 +1,0 @@
-schema = 1
-id = "tool-keys"
-name = "Tool keys"
-version = "1.0.0"
-description = "Ctrl+A shortcuts to quick access tools"
-window = "window.luau"

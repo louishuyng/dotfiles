@@ -99,4 +99,4 @@ Write comments like a thoughtful engineer, not an AI narrating its own edits.
 - Never comment about things that aren't in the code — no notes about code you removed, no narrating your own decisions ("removed X per request", "changed this to Y"). Comments describe the code as it stands, not its edit history.
 - Match the surrounding code's comment style and density.
 
-@/Users/louishuyng/.codex/RTK.md
+@/Users/louishuyng/.dotfiles/ai/RTK.md

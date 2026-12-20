@@ -242,7 +242,7 @@ Instructions</h1>
 <h2 id="project-overview">Project Overview</h2>
 <p>This is a personal dotfiles repository managing development
 environment configuration for macOS. Primary components: Neovim (Lua),
-Fish shell, Tmux, Ghostty/WezTerm terminals, Spaceman window manager,
+Fish shell, Tmux, Ghostty terminal, Spaceman window manager,
 SketchyBar, Karabiner, and Nix/Home Manager. There is no traditional
 build system, test suite, or CI pipeline.</p>
 <h2 id="repository-structure">Repository Structure</h2>
@@ -255,7 +255,7 @@ build system, test suite, or CI pipeline.</p>
   lua/ui/          Statusline, winbar, buffer UI, dashboard
   lua/utils/       Small utility modules
   lua/functions/   Custom Lua functions
-terminals/         Shell and terminal emulator configs (fish/, tmux/, ghostty/, wezterm/, etc.)
+terminals/         Shell and terminal emulator configs (fish/, tmux/, ghostty/, etc.)
 suckless/          Window manager and desktop tool configs (spaceman, sketchybar, karabiner, yazi)
 bootstrap/         OS setup scripts (mac.sh, arch.sh, debian.sh)
 scripts/           Standalone utility scripts (shell)
@@ -385,7 +385,7 @@ discoverability</li>
 <li>Formatters configured via conform.nvim (see
 <code>config/lsp/register_formatters.lua</code>)</li>
 <li>Linting via nvim-lint</li>
-<li>Testing via vim-test with snacks/wezterm strategy
+<li>Testing via vim-test with tmux (vimux)/:terminal strategy
 auto-detection</li>
 <li>Treesitter for syntax; disable built-in plugins for performance</li>
 </ul>
@@ -460,7 +460,7 @@ locations:</p>
 <ul>
 <li>Editor: Neovim (latest) with lazy.nvim plugin manager</li>
 <li>Shell: Fish (primary), Nushell (secondary)</li>
-<li>Terminal: Ghostty (primary), WezTerm, Kitty</li>
+<li>Terminal: Ghostty (primary)</li>
 <li>Window Manager: Spaceman (tiling)</li>
 <li>Menu Bar: SketchyBar</li>
 <li>Version Manager: mise (asdf-compatible)</li>

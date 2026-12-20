@@ -49,5 +49,8 @@
   },
   "code-review@openai-bundled": {
     "enabled": true
+  },
+  "plan@openai-bundled": {
+    "enabled": true
   }
 }

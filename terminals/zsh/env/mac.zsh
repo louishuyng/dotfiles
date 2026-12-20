@@ -16,9 +16,6 @@ export PATH="/opt/homebrew/bin:$PATH"
 export PATH="/usr/local/sbin:$PATH"
 export PATH="/opt/homebrew/sbin:$PATH"
 
-# Qutebrowser
-export PATH="/Applications/qutebrowser.app/Contents/MacOS:$PATH"
-
 # Flutter
 export PATH="$HOME/development/flutter/bin:$PATH"
 
@@ -63,10 +60,6 @@ export STARSHIP_CONFIG=~/.dotfiles/terminals/starship/config.toml
 
 # Editor
 export EDITOR=nvim
-if [[ "$TERM_PROGRAM" == tern ]]; then
-  export EDITOR='zed --wait'
-  export VISUAL="$EDITOR"
-fi
 export GIT_EDITOR="$EDITOR"
 export REACT_EDITOR="$EDITOR"
 
@@ -79,9 +72,6 @@ export FZF_DEFAULT_OPTS='--layout reverse --preview="bat --color=always {}" --pr
 export TLDR_OS=osx
 
 export DISABLE_SPRING=true
-
-# Yabai
-export YABAI_CERT=yabai-cert
 
 # Bat
 export BAT_THEME=TwoDark
@@ -115,8 +105,6 @@ export PATH="/Applications/WebStorm.app/Contents/MacOS:$PATH"
 # Postgres Lib
 export PATH="/opt/homebrew/opt/libpq/bin:$PATH"
 
-# Wezterm
-export PATH="/Applications/WezTerm.app/Contents/MacOS:$PATH"
 
 # Vault
 export VAULT_ADDR=http://127.0.0.1:8200
@@ -138,8 +126,6 @@ export GITHUB_TOKEN=$(cat ~/.github_token 2>/dev/null)
 # Doom Emacs configuration
 export DOOMDIR="$HOME/.doom.d"
 
-# Spicetify
-export PATH="$HOME/.spicetify:$PATH"
 
 # LM Studio CLI
 export PATH="$PATH:$HOME/.lmstudio/bin"

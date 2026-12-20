@@ -6,12 +6,13 @@ hud_position = "top"
 float_new_windows = true
 workspace_order = ["D", "T", "W", "C", "R", "P", "A", "I", "V"]
 menu_bar_icon = "off"
+hud = false
 
-# SketchyBar sits at the bottom (sketchybar/config.sh BAR_POSITION).
+# SketchyBar sits at the top, inside the menu bar area macOS already reserves, so no top gap is needed.
 [settings.gaps]
 inner = 16
 top = 0
-bottom = 37
+bottom = 0
 left = 0
 right = 0
 
@@ -207,12 +208,6 @@ workspace = "T"
 windows = "all"
 
 [[rules]]
-bundle_id = "so.stencil.tern"
-action = "route"
-workspace = "T"
-windows = "all"
-
-[[rules]]
 bundle_id = "dev.herdr.app"
 action = "route"
 workspace = "T"
@@ -226,12 +221,6 @@ windows = "all"
 
 [[rules]]
 bundle_id = "com.conductor.app"
-action = "route"
-workspace = "T"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.github.wez.wezterm"
 action = "route"
 workspace = "T"
 windows = "all"

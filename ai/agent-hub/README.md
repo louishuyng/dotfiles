@@ -23,7 +23,7 @@ Two user LaunchAgents start the isolated Portless proxy and compiled application
 
 To use **http://agent-hub.localhost** without a port, run `npm run service -- clean-url` in Terminal and enter your macOS administrator password when Portless requests it. This installs Portless's system startup service on loopback HTTP port 80, replaces the user proxy, and keeps the application running under your user at login. It requires an available port 80 and refuses to replace a system Portless service using another state directory. Subsequent installs preserve the clean URL. Uninstalling this system proxy also requires administrator authorization. No TLS certificate is installed.
 
-Setup reads the repository manifest and applies its global enabled set before installing the service. The dotfiles bootstrap runs the same dependency/build/setup/service sequence with `bash bootstrap/mac.sh --tasks agent_hub` (use the wrapper's `--help` for platform/preview flags).
+Setup reads the repository manifest and applies its global enabled set before installing the service. The dotfiles bootstrap runs the same dependency/build/setup/service sequence with `bash bootstrap/bootstrap.sh --tasks agent_hub` (use the wrapper's `--help` for platform/preview flags).
 
 For development, run `npm start` and `npm run dev` in separate terminals. The Vite development UI proxies `/api` to the local service on port 4310.
 
@@ -265,7 +265,7 @@ modules absent at startup cannot be loaded into an existing session.
 OMP's project-focused `Ctrl+G` and Vim draft editor on `Ctrl+E` also require
 `ai/config/native-omp-keybindings.yml` at `~/.omp/agent/keybindings.yml`. It
 rebinds the built-in draft editor to `Ctrl+E`, leaving `Ctrl+G` for the shared
-extension's Zed project action. See [the Tern shortcut setup](../../terminals/herdr/README.md#tern).
+extension's Zed project action. See [the OMP keybindings](../../terminals/herdr/README.md#omp-keybindings).
 
 Legacy Superset, Herdr, RTK,
 Caveman, and duplicate Crit registrations were removed from the managed native

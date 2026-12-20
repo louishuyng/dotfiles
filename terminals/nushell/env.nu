@@ -26,9 +26,6 @@ $env.PATH = ($env.PATH | split row (char esep) | append "/opt/homebrew/sbin" | u
 # Scripts Path
 $env.PATH = ($env.PATH | split row (char esep) | append $"($env.HOME)/.dotfiles/scripts" | uniq)
 
-# Qutebrowser
-$env.PATH = ($env.PATH | split row (char esep) | append "/Applications/qutebrowser.app/Contents/MacOS" | uniq)
-
 # Flutter
 $env.PATH = ($env.PATH | split row (char esep) | append $"($env.HOME)/development/flutter/bin" | uniq)
 
@@ -72,10 +69,6 @@ $env.STARSHIP_CONFIG = $"($env.HOME)/.dotfiles/terminals/starship/config.toml"
 
 # Editor
 $env.EDITOR = "nvim"
-if ($env.TERM_PROGRAM? | default "") == "tern" {
-    $env.EDITOR = "zed --wait"
-    $env.VISUAL = $env.EDITOR
-}
 # Note: fzf_directory_opts would need to be handled differently in Nu
 $env.GIT_EDITOR = $env.EDITOR
 $env.REACT_EDITOR = $env.EDITOR
@@ -89,9 +82,6 @@ $env.FZF_DEFAULT_OPTS = "--layout reverse --preview=\"bat --color=always {}\" --
 $env.TLDR_OS = "osx"
 
 $env.DISABLE_SPRING = true
-
-# Yabai
-$env.YABAI_CERT = "yabai-cert"
 
 # Bat
 $env.BAT_THEME = "TwoDark"
@@ -117,8 +107,6 @@ $env.PATH = ($env.PATH | split row (char esep) | append "/Applications/WebStorm.
 # Postgres Lib
 $env.PATH = ($env.PATH | split row (char esep) | append "/opt/homebrew/opt/libpq/bin/pg_restore" | uniq)
 
-# Wezterm
-$env.PATH = ($env.PATH | split row (char esep) | append "/Applications/WezTerm.app/Contents/MacOS" | uniq)
 
 # Vault
 $env.VAULT_ADDR = "http://127.0.0.1:8200"
