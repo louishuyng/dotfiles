@@ -51,12 +51,6 @@ workspace = "D"
 windows = "all"
 
 [[rules]]
-bundle_id = "sh.paseo.desktop"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
 bundle_id = "com.openai.codex"
 action = "route"
 workspace = "D"
@@ -81,55 +75,7 @@ workspace = "D"
 windows = "all"
 
 [[rules]]
-bundle_id = "com.electron.kontena-lens"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.jetbrains.rustrover"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "li.zihua.medis2"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.wails.loca-dashboard"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
 bundle_id = "com.postmanlabs.mac"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.googlecode.iterm2"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.neovide.neovide"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "app.yaak.desktop"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.jgraph.drawio.desktop"
 action = "route"
 workspace = "D"
 windows = "all"
@@ -159,25 +105,7 @@ workspace = "D"
 windows = "all"
 
 [[rules]]
-bundle_id = "com.axosoft.gitkraken"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
 bundle_id = "com.todesktop.230313mzl4w4u92"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "io.httpie.desktop"
-action = "route"
-workspace = "D"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.exafunction.windsurf"
 action = "route"
 workspace = "D"
 windows = "all"
@@ -196,6 +124,12 @@ windows = "all"
 
 [[rules]]
 bundle_id = "com.zed-industries.delta"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.anthropic.claudefordesktop"
 action = "route"
 workspace = "D"
 windows = "all"
@@ -220,42 +154,12 @@ workspace = "T"
 windows = "all"
 
 [[rules]]
-bundle_id = "com.conductor.app"
-action = "route"
-workspace = "T"
-windows = "all"
-
-[[rules]]
 bundle_id = "org.alacritty"
 action = "route"
 workspace = "T"
 windows = "all"
 
-[[rules]]
-bundle_id = "app.liten.Gram"
-action = "route"
-workspace = "T"
-windows = "all"
-
-[[rules]]
-bundle_id = "ai.opencode.desktop"
-action = "route"
-workspace = "T"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.anthropic.claudefordesktop"
-action = "route"
-workspace = "T"
-windows = "all"
-
 # Web
-[[rules]]
-bundle_id = "app.zen-browser.zen"
-action = "route"
-workspace = "W"
-windows = "all"
-
 [[rules]]
 bundle_id = "com.brave.Browser"
 action = "route"
@@ -264,18 +168,6 @@ windows = "all"
 
 [[rules]]
 bundle_id = "com.apple.Safari"
-action = "route"
-workspace = "W"
-windows = "all"
-
-[[rules]]
-bundle_id = "net.imput.helium"
-action = "route"
-workspace = "W"
-windows = "all"
-
-[[rules]]
-bundle_id = "company.thebrowser.dia"
 action = "route"
 workspace = "W"
 windows = "all"
@@ -330,6 +222,12 @@ action = "route"
 workspace = "P"
 windows = "all"
 
+[[rules]]
+bundle_id = "notion.id"
+action = "route"
+workspace = "P"
+windows = "all"
+
 # Chat
 [[rules]]
 bundle_id = "com.hnc.Discord"
@@ -344,19 +242,7 @@ workspace = "C"
 windows = "all"
 
 [[rules]]
-bundle_id = "sh.dev-null.mac"
-action = "route"
-workspace = "C"
-windows = "all"
-
-[[rules]]
 bundle_id = "com.tdesktop.Telegram"
-action = "route"
-workspace = "C"
-windows = "all"
-
-[[rules]]
-bundle_id = "app.legcord.Legcord"
 action = "route"
 workspace = "C"
 windows = "all"
@@ -381,31 +267,7 @@ windows = "all"
 
 # Any
 [[rules]]
-bundle_id = "com.facebook.archon"
-action = "route"
-workspace = "A"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.spotify.client"
-action = "route"
-workspace = "A"
-windows = "all"
-
-[[rules]]
 bundle_id = "com.apple.TV"
-action = "route"
-workspace = "A"
-windows = "all"
-
-[[rules]]
-bundle_id = "org.mozilla.firefox"
-action = "route"
-workspace = "A"
-windows = "all"
-
-[[rules]]
-bundle_id = "com.deezer.deezer-desktop"
 action = "route"
 workspace = "A"
 windows = "all"
@@ -430,12 +292,6 @@ workspace = "I"
 windows = "all"
 
 # Virtual
-[[rules]]
-bundle_id = "org.virtualbox.app.VirtualBox"
-action = "route"
-workspace = "V"
-windows = "all"
-
 [[rules]]
 bundle_id = "com.utmapp.UTM"
 action = "route"
