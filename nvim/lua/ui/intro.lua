@@ -38,15 +38,11 @@ end
 -- Runs in libuv callbacks, so it uses no vim.fn or vim.api.
 local function render(jobs, art_file)
   local job = table.remove(jobs)
-  local L = io.open('/private/tmp/claude-501/s/513664700104/scratchpad/trace.txt', 'a')
-  L:write(os.clock(), ' ', vim.uv.hrtime() / 1e9, ' start ', job and job.cache or 'none', '\n')
   if not job then
     return
   end
   local cmd = vim.list_extend({ 'python3', generator, '--scale=' .. job.scale, art_file }, job.lines)
   local ok = pcall(vim.system, cmd, { timeout = 10000 }, function(out)
-    local L = io.open('/private/tmp/claude-501/s/513664700104/scratchpad/trace.txt', 'a')
-    L:write(vim.uv.hrtime() / 1e9, ' done code=', out.code, ' sig=', out.signal, ' err=', out.stderr:sub(1, 200), '\n')
     if out.code ~= 0 then
       return -- no frames: the dashboard keeps its plain header
     end
