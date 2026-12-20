@@ -120,20 +120,23 @@ local function apply_telescope_hl(c)
     vim.api.nvim_set_hl(0, group, opts)
   end
 
-  -- No bg: the picker inherits Normal, so it matches the editor (transparent
-  -- included) and only the border lines separate it.
-  set('TelescopePromptNormal', { fg = c.text })
-  set('TelescopePromptBorder', { fg = c.surface })
+  -- No bg unless the adapter sets picker_bg: the picker inherits Normal, so it
+  -- matches the editor (transparent included) and only the border lines separate it.
+  local bg = c.picker_bg
+  -- on a picker_bg the fill separates the picker, so the border lines hide in it
+  local border = bg or c.surface
+  set('TelescopePromptNormal', { fg = c.text, bg = bg })
+  set('TelescopePromptBorder', { fg = border, bg = bg })
   set('TelescopePromptTitle', { fg = c.primary, bold = true })
   set('TelescopePromptPrefix', { fg = c.primary })
   set('TelescopePromptCounter', { fg = c.muted })
 
-  set('TelescopeResultsNormal', { fg = c.text })
-  set('TelescopeResultsBorder', { fg = c.surface })
+  set('TelescopeResultsNormal', { fg = c.text, bg = bg })
+  set('TelescopeResultsBorder', { fg = border, bg = bg })
   set('TelescopeResultsTitle', { fg = c.tertiary, bold = true })
 
-  set('TelescopePreviewNormal', { fg = c.text })
-  set('TelescopePreviewBorder', { fg = c.surface })
+  set('TelescopePreviewNormal', { fg = c.text, bg = bg })
+  set('TelescopePreviewBorder', { fg = border, bg = bg })
   set('TelescopePreviewTitle', { fg = c.secondary, bold = true })
 
   -- Selected entry: surface is one shade further than bg_alt.

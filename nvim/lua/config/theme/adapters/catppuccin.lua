@@ -1,7 +1,7 @@
 -- Adapter: catppuccin/nvim → semantic palette.
 --
 -- Preserves the "Cyberpunk Terminal" palette overrides:
---   - mocha (dark)  : Doom One with doom-vibrant accents on the terminal's background, used by the doom adapter
+--   - mocha (dark)  : Doom One with doom-vibrant accents, used by the doom adapter
 --   - frappe (dark) : Netrunner, the fish intro's phosphor greens, used by the netrunner adapter
 --   - latte (light) : solarized-leaning colors
 
@@ -40,8 +40,7 @@ local opts = {
       surface2 = '#37423b',
       surface1 = '#26302a',
       surface0 = '#1a221d',
-      -- the terminal's background (terminals/rex/themes/netrunner), so nvim has no seam against it
-      base = '#0b0f0c',
+      base = '#141414',
       mantle = '#090c0a',
       crust = '#070a08',
     },
@@ -75,7 +74,7 @@ local opts = {
       crust = '#050706',
     },
     macchiato = {
-      base = '#0F0F0F',
+      base = '#141414',
       mantle = '#1E1F29',
       crust = '#000000',
     },

@@ -17,6 +17,8 @@ function M.resolve(variant)
   if p and variant ~= 'light' then
     -- catppuccin's blue slot holds Doom's magenta; info reads as blue.
     p.info = '#51afef'
+    -- picker sits on the chrome layer, like the tree and statusline
+    p.picker_bg = p.bg_alt
   end
   return p
 end
