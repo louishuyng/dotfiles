@@ -56,7 +56,7 @@ that points at it.
 
    | Vendor | Check |
    | --- | --- |
-   | `diagram-design` | `python3 ai/skills/architect-report/scripts/check_report.py ai/skills/architect-report/assets/report.html`. Confirm `references/primitives-core.md` and `references/layout-budget.md` still exist; `under-the-hood` reads them. |
+   | `diagram-design` | `python3 ai/skills/architect-report/scripts/check_report.py ai/skills/architect-report/assets/report.html`. Confirm `references/primitives-core.md` and `references/layout-budget.md` still exist; `diagram-design` reads them. |
    | `pretty-mermaid` | In the vendored folder: `npm ci --ignore-scripts`, because the update removed `node_modules`. Then render `assets/example_diagrams/flowchart.mmd` to SVG and to `--format ascii` in a temporary folder; both must succeed. |
 
 6. **Fix the wrappers** if step 4 or 5 found a broken reference, and update

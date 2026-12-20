@@ -15,7 +15,7 @@ Use this skill as the common entry point for process diagrams. Choose Mermaid fo
 4. Run `node render.mjs /absolute/input.json /fresh/output.html` from this skill. Requires Node 22+ and the existing Pretty Mermaid dependencies. The result is offline HTML with its source inside. A missing dependency is a setup issue, not a reason to draw substitute HTML boxes.
 5. Verify each branch, step controls, language switching, node selection and camera. Blue marks the current step, green the visited path and dashed orange an alternative. Check labels at narrow widths, check reduced motion, and run the vendored geometry verifier. Use `node --test render.test.mjs` when changing the renderer.
 
-When a book or report needs playback, reuse its verified trace in a companion. Never replace native chapter steps or the report's case comparisons. Respect single-file requirements.
+For a lesson, embed the generated player in the single HTML artifact. For reports, preserve case comparisons and reuse the verified trace.
 
 ## Static diagrams
 
@@ -49,4 +49,4 @@ the rules.
 | In a Markdown document, an ADR, a README or a PR body | Mermaid, by `write-doc` §3. It diffs in review and GitHub renders it. |
 | Out of Mermaid source, as an image or terminal text | `pretty-mermaid` |
 | In a report with several diagrams and cases to switch between | `architect-report` |
-| In a book that teaches how a tool works inside | `under-the-hood` |
+| In an interactive lesson | [learn](../learn/SKILL.md) |
