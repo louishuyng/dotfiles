@@ -126,6 +126,11 @@ holds it, such as `[▶ AC 4](#ac-4-sync-now-refreshes-the-list)`.
   use the screenshot an agent tool returns to the model, such as a browser
   pane's or the Chrome extension's: it is scaled down (a 1440x900 viewport
   comes back as 800x500) and JPEG-compressed, so its text is blurry on the PR.
+- To look at a capture yourself, read a small copy, not the capture. A
+  2900 px image costs about 5,000 tokens each time it is read; a 1400 px copy
+  costs about 1,800 and still shows the text: `sips -Z 1400 shot.png --out
+  shot-view.png` on macOS, or `magick shot.png -resize '1400x1400>'
+  shot-view.png`. Attach the full-size capture to the PR.
 - Before you upload, run `file <image>` and check the pixel size matches the
   viewport times its scale. Open one image and check that its text is sharp.
 - Use mock or test data only: no real user data, tokens or internal URLs in
