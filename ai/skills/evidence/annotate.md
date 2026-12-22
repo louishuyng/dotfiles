@@ -1,26 +1,13 @@
----
-name: annotate-evidence
-description: "Mark up a screenshot or a video frame with numbered red boxes and a panel beside it that explains each box in plain words, so a reader who was not in the investigation understands it in one look. Use when a screenshot or video goes to someone else: a customer's error for a manager, a PR's evidence, a ticket comment, a message to a customer's IT team, or when the user asks to highlight, annotate, box or explain an image. implement's evidence.md and diagnosing-bugs can call it."
----
+# Annotate
 
-# Annotate evidence
+A raw capture makes the reader hunt. An annotated one points at the few
+things that matter and says what each means: the original with numbered red
+boxes, and a white panel on its right with a title, one line per number, and
+a one-line verdict. [annotate.sh](annotate.sh) in this skill folder draws it
+with ImageMagick 7 (`brew install imagemagick`), on a web or mobile screenshot
+or on one video frame.
 
-A raw screenshot makes the reader hunt. An annotated one points at the few
-things that matter and says what each means. The output is one image: the
-original with numbered boxes, and a white panel on its right with a title,
-one line per number, and a one-line verdict.
-
-[annotate.sh](annotate.sh) in this skill folder draws it with ImageMagick 7
-(`brew install imagemagick`). The same script works for a web or mobile
-screenshot and for one video frame. Media-specific steps are in their own
-files:
-
-| Media | File |
-|---|---|
-| Screenshot, from a customer or from your own capture | [screenshot.md](screenshot.md) |
-| Video, a recorded flow with a marked-up key moment | [video.md](video.md) |
-
-## Rules for every annotation
+## Rules
 
 1. **Decide the message first.** Write the footer before the boxes: the one
    sentence the reader must take away, such as "Blocked at the identity
@@ -68,13 +55,3 @@ footer Blocked at Microsoft, before our app. Fix: the customer's IT, in Microsof
 - Environment overrides: `ANNOTATE_COLOR`, `ANNOTATE_FONT`,
   `ANNOTATE_FONT_BOLD` (font file paths; the defaults are macOS Arial) and
   `ANNOTATE_PANEL_WIDTH` (default 520).
-
-## Delivering it
-
-- To a manager or a customer: put the image in a page or a message with the
-  verdict first, the evidence you checked, and the action. Attach the image;
-  the boxes carry the explanation, the message carries the proof.
-- In a PR: upload it as the `implement` skill's
-  [evidence.md](../implement/evidence.md) describes, inside the scenario block
-  it proves.
-- In a ticket comment: attach it and put the verdict in the comment text.

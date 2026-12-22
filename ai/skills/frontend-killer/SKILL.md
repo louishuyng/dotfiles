@@ -39,7 +39,7 @@ Order of precedence:
 
 ## Evidence
 
-Every change to what a user sees ships with PR evidence, with or without a design link. Follow the `implement` skill's [evidence.md](../implement/evidence.md): capture a screenshot or video for each acceptance criterion while you verify it, and write one block per scenario in the PR body with numbered steps, an `Expected:` line, and the media URL on its own line. If you cannot capture it, say why in the PR body.
+Every change to what a user sees ships with PR evidence, with or without a design link. Follow the [evidence](../evidence/SKILL.md) skill for what to capture and how, and the `implement` skill's [evidence.md](../implement/evidence.md) for the PR layout: capture a screenshot or video for each acceptance criterion while you verify it, and write one block per scenario in the PR body with numbered steps, an `Expected:` line, and the media URL on its own line. If you cannot capture it, say why in the PR body.
 
 In the fidelity workflow, `references/report.md` "PR evidence" adds the Figma-vs-implementation rows. They sit beside the per-criterion blocks; they do not replace them.
 

@@ -1,13 +1,13 @@
 {
   "name": "LX14-AI-Skills",
   "enabled": [
-    "annotate-evidence",
     "architect-report",
     "aside-browser",
     "caveman",
     "code-review",
     "diagnosing-bugs",
     "diagram-design",
+    "evidence",
     "explain-it",
     "flow",
     "frontend-killer",

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Draw numbered boxes on an image and add a legend panel that explains each box.
 # Usage: annotate.sh <in.png> <spec.txt> <out.png>
-# The spec format is in SKILL.md. Works on one screenshot or one video frame.
+# The spec format is in annotate.md. Works on one screenshot or one video frame.
 set -euo pipefail
 
 if [ $# -ne 3 ]; then

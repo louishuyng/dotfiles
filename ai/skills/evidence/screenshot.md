@@ -1,11 +1,11 @@
 # Annotate a screenshot
 
-Shared rules and the spec format are in [SKILL.md](SKILL.md).
+Rules and the spec format are in [annotate.md](annotate.md).
 
 ## 1. Get the image at full size
 
 - **Your own capture:** take it as
-  [evidence.md](../implement/evidence.md#capture) says, at the screen's own
+  *Capture* in [SKILL.md](SKILL.md#capture) says, at the screen's own
   resolution, as PNG. Never annotate the scaled screenshot an agent tool
   returns to the model; the boxes would be drawn on blurry text.
 - **A customer's image:** use the file as sent. Run

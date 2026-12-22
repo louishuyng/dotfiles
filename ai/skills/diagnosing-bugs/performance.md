@@ -79,7 +79,7 @@ In the PR body, one block per target:
   measured.
 - Add one screenshot of the dashboard panel with both windows when the change
   is over time (a release line on the graph). Follow *Capture* in the
-  `implement` skill's [evidence.md](../implement/evidence.md).
+  [evidence](../evidence/SKILL.md) skill.
 - A change you could only measure locally says so, with the local numbers and
   why a deployed environment could not show it.
 
