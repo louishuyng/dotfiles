@@ -203,6 +203,13 @@ The task list lives only in `setup.sh`; the setup screen reads it from
 - Git aliases defined in `tools/git/.gitconfig` (co, br, ci, st, sync, lol, graph)
 - Uses git-delta as pager, p4merge for diff/merge tool
 
+## MCP Servers
+
+Every agent (Claude, Codex, Pi, and the rest) runs the same MCP servers. The source of
+truth is `ai/config/shared-setup.json`; Agent Hub syncs it into each agent's native config.
+Add, change, or remove a server there, not with `claude mcp add`, `pi mcp add`, or a hand
+edit of a native file. After a sync, confirm each agent reports the server connected.
+
 ## Symlink Architecture
 
 Configs are symlinked from this repo to their expected system locations:

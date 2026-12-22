@@ -20,6 +20,11 @@
       "url": "https://mcp.tldraw.com/mcp",
       "enabled": true
     },
+    "frontendchecklist": {
+      "type": "http",
+      "url": "https://mcp.frontendchecklist.io",
+      "enabled": true
+    },
     "cua-driver": {
       "type": "stdio",
       "command": "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",

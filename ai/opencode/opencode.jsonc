@@ -54,6 +54,11 @@
           "set -a && . \"$HOME/.local/share/agent-hub/inkdrop.env\" && exec npx -y @inkdropapp/mcp-server@latest"
         ],
         "environment": {}
+      },
+      "frontendchecklist": {
+        "type": "remote",
+        "url": "https://mcp.frontendchecklist.io",
+        "headers": {}
       }
     }
   },
