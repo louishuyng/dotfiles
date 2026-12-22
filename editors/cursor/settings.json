@@ -458,7 +458,6 @@
     }
   ],
   "workbench.iconTheme": "material-icon-theme",
-  "workbench.preferredDarkColorTheme": "dark-jetbrains-color-theme",
   "editor.fontFamily": "Jetbrains Mono Nerd Font",
   "editor.formatOnSave": true,
   "workbench.colorTheme": "Cursor Dark",

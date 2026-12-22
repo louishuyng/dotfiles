@@ -298,6 +298,16 @@ action = "route"
 workspace = "V"
 windows = "all"
 
+[[rules]]
+bundle_id = "com.ibm.software.bob"
+action = "route"
+workspace = "D"
+
+[[rules]]
+bundle_id = "com.earendil.pi-roam"
+action = "route"
+workspace = "D"
+
 [labs]
 command_tab = true
 window_overlay = true
