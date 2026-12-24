@@ -25,10 +25,17 @@ fn script_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys
         "app" => open_app()
         "better_branch" => list_branches()
         "toggle-dock" => toggle_dock()
+        "gbre" => new_ticket_branch(rest)
+        "gcre" => ticket_commit()
+        "gccp" => release_ticket()
+        "gcnext" => next_commit()
+        "gcprev" => previous_commit()
+        "kill-port" => kill_port(rest)
+        "p-clean" => stop_heavy_programs()
         "approve-prs.sh" => approve(rest, "gh", ["pr", "review", "--approve", "--"])
         "approve-backstage.sh" => approve(rest, "backstage-regask", ["approve"])
         "sketchybarrc" => bar_main(["start"])
-        _ => usage_error("usage: dotbin script app | better_branch | toggle-dock | approve-prs.sh URL... | approve-backstage.sh ID...")
+        _ => usage_error("usage: dotbin script app | better_branch | toggle-dock | gbre [TICKET] | gcre | gccp | gcnext | gcprev | kill-port PORT | p-clean | approve-prs.sh URL... | approve-backstage.sh ID...")
     }
 }
 

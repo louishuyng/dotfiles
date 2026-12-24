@@ -8,13 +8,19 @@ name. See the [architecture guide](../docs/architecture.md#folder-map).
 | --- | --- |
 | `app` | Pick an app in `/Applications` with fzf and open it |
 | `better_branch` | List Git branches with ahead/behind counts |
+| `gbre [TICKET]`, `gcre` | Start a REG ticket branch; commit with the ticket from the branch name |
+| `gccp` | Cherry-pick a ticket's tags onto a release branch and open the pull request |
+| `gcprev`, `gcnext` | Step HEAD back and forth along a branch |
+| `kill-port PORT` | Stop what listens on a TCP port |
 | `nanoleaf-sync` | Mirror the screen's dominant color to a Nanoleaf controller |
+| `p-clean` | Kill editors, agents and language servers, and stop PostgreSQL |
 | `random-choice` | Pick one item at random (compiled binary) |
 | `toggle-dock` | Show or hide the macOS Dock |
 
-`app`, `better_branch` and `toggle-dock` are one line that starts
-[`dotbin script`](../blood/README.md), as are the files in `raycast/`. Their code is
-`blood/dotbin/scripts.blood`, which picks the command by file name. To add one, add a file
+All but `nanoleaf-sync` and `random-choice` are one line that starts
+[`dotbin script`](../blood/README.md), as are the files in `raycast/`.
+`blood/dotbin/scripts.blood` picks the command by file name; the Git commands are in
+`git.blood`. To add one, add a file
 with the same line and a row in `script_main`.
 
 Two jobs need no script:

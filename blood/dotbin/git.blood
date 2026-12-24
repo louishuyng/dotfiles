@@ -1,0 +1,196 @@
+/// Git helpers for REG tickets, and steps along a branch's commits.
+namespace dotbin
+
+const CANCELLED: u8 = 130
+const COMMIT_TYPES: Vec<str> = ["fix", "feat", "docs", "style", "refactor", "test", "chore", "revert"]
+
+/// What the user typed or chose in gum; None when they cancelled.
+fn gum(args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("gum")
+    cmd.args = args.clone()
+    // gum draws on stderr and reads keys, so only its answer is captured.
+    let options = std.sys.SpawnOptions {
+        stdin: .Inherit
+        stdout: .Capture
+        stderr: .Inherit
+        own_group: false
+        reset_sigpipe: true
+    }
+    let result = try {
+        let child = std.sys.spawn_io(cmd, options)?
+        std.sys.IoChild.close(move child)?
+    }
+    match result {
+        .Ok(out) if out.status is .Code(0) => .Some(out.stdout.trim().clone())
+        _ => .None
+    }
+}
+
+fn git_here(args: Vec<str>) -> u8 needs { std.sys.Process } {
+    run_here("git", args)
+}
+
+/// The first line git prints; "" when it fails.
+fn git_line(args: Vec<str>) -> str needs { std.sys.Process } {
+    first_line(run("git", args))
+}
+
+/// ASCII lower case, with a dash for each space.
+fn branch_slug(text: str) -> str {
+    let slug = ""
+    for c in std.text.join(words(text), "-").chars() {
+        slug.push_scalar(if c >= 0x41 && c <= 0x5A { c + 0x20 } else { c })
+    }
+    slug
+}
+
+/// The first "ABC-123" in a branch name; "" when it has none.
+fn ticket_of(branch: str) -> str {
+    let letters = ""
+    let ticket = ""
+    for c in branch.chars() {
+        let upper = c >= 0x41 && c <= 0x5A
+        if !ticket.is_empty() {
+            if !upper && !(c >= 0x30 && c <= 0x39) {
+                if !ticket.ends_with("-") {
+                    return ticket
+                }
+                ticket = ""
+                letters = ""
+                continue
+            }
+            ticket.push_scalar(c)
+        } else if upper {
+            letters.push_scalar(c)
+        } else if c == 0x2D && !letters.is_empty() {
+            ticket = "$letters-"
+        } else {
+            letters = ""
+        }
+    }
+    if ticket.ends_with("-") { "" } else { ticket }
+}
+
+/// Starts the branch REG-TICKET-DESCRIPTION.
+fn new_ticket_branch(args: Vec<str>) -> u8 needs { std.sys.Process } {
+    let ticket = args.get_cloned(0) ?? ""
+    if ticket.is_empty() {
+        ticket = gum(["input", "--placeholder", "Jira Ticket number (If no ticket it will generate XXXX instead)"]) ?? return CANCELLED
+    }
+    let description = gum(["input", "--placeholder", "Short description of the ticket"]) ?? return CANCELLED
+    git_here(["checkout", "-b", "REG-${if ticket.is_empty() { "XXXX" } else { ticket }}-${branch_slug(description)}"])
+}
+
+/// Commits what is staged, with the ticket of the current branch in the summary.
+fn ticket_commit() -> u8 needs { std.sys.Process } {
+    let choices: Vec<str> = ["choose"]
+    append(mut choices, COMMIT_TYPES)
+    let kind = gum(choices) ?? return CANCELLED
+    let ticket = ticket_of(git_line(["rev-parse", "--abbrev-ref", "HEAD"]))
+    let start = if ticket.is_empty() { "$kind: " } else { "$kind: [$ticket] " }
+    let summary = gum(["input", "--value", start, "--placeholder", "Summary of this change"]) ?? return CANCELLED
+    let details = gum(["write", "--placeholder", "Details of this change (CTRL+D to finish)"]) ?? return CANCELLED
+    git_here(["commit", "-m", summary, "-m", details])
+}
+
+/// Cherry-picks a ticket's REG-N.* tags onto a release branch and opens the pull request.
+fn release_ticket() -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let typed = gum(["input", "--header", "REG ticket number (e.g. 1234 or REG-1234)", "--placeholder", "1234"]) ?? return CANCELLED
+    let number = if typed.starts_with("REG-") { typed[4..].clone() } else { typed }
+    if number.is_empty() {
+        return usage_error("gccp: ticket is required")
+    }
+    let ticket = "REG-$number"
+    let target = gum(["choose", "--header", "Target environment", "preprod", "prod"]) ?? return CANCELLED
+    let base = "release/$target"
+    let branch = "cherry-pick-$ticket-to-$target"
+
+    print("Fetching latest tags and $base from origin…\n")
+    if git_here(["fetch", "--tags", "--prune", "--force", "origin", base.clone()]) != 0 {
+        return 1
+    }
+    let tags = words(run("git", ["tag", "--list", "$ticket.*", "--sort=version:refname"]))
+    if tags.is_empty() {
+        return usage_error("gccp: no tags found matching $ticket.*")
+    }
+    print("Tags to cherry-pick (in order):\n  - ${std.text.join(tags, "\n  - ")}\n")
+    let tip = git_line(["rev-parse", "--short", "origin/$base"])
+    if run_here("gum", ["confirm", "Cherry-pick these onto new branch '$branch' (base: $base @ $tip)?"]) != 0 {
+        return usage_error("gccp: aborted")
+    }
+    if git_here(["checkout", "-B", branch.clone(), "origin/$base"]) != 0 {
+        return 1
+    }
+    for tag in tags {
+        print("Cherry-picking $tag…\n")
+        if git_here(["cherry-pick", tag.clone()]) != 0 {
+            return usage_error("gccp: cherry-pick failed on $tag. Resolve the conflicts, run 'git cherry-pick --continue', then finish the remaining tags by hand")
+        }
+    }
+    if git_here(["push", "--set-upstream", "origin", branch.clone()]) != 0 {
+        return 1
+    }
+    let body = "Cherry-picks the following tags onto `$base`:\n\n- `${std.text.join(tags, "`\n- `")}`"
+    run_here("gh", ["pr", "create", "--base", base, "--head", branch, "--title", "chore: [$ticket] cherry pick to $target", "--body", body])
+}
+
+/// Where the branch being walked is remembered while HEAD is detached.
+fn walk_file() -> str needs { std.sys.Process } {
+    git_line(["rev-parse", "--git-path", "gcnav-target"])
+}
+
+fn attached_branch() -> str needs { std.sys.Process } {
+    git_line(["symbolic-ref", "--short", "-q", "HEAD"])
+}
+
+/// The branch to walk: the current one, else the remembered one, else one that holds HEAD.
+fn walk_target() -> str needs { std.sys.Fs, std.sys.Process } {
+    let branch = attached_branch()
+    if !branch.is_empty() {
+        return branch
+    }
+    let saved = first_line(read_file(walk_file()) ?? "")
+    if !saved.is_empty() && status_of("git", ["rev-parse", "--verify", "refs/heads/$saved"]) == 0 {
+        return saved
+    }
+    git_line(["for-each-ref", "--contains", "HEAD", "--format=%(refname:short)", "refs/heads/"])
+}
+
+/// Checks out a commit, by a local branch that points at it when there is one.
+fn walk_to(commit: str) -> u8 needs { std.sys.Process } {
+    let branch = git_line(["for-each-ref", "--format=%(refname:short)", "--points-at=$commit", "refs/heads/"])
+    if branch.is_empty() {
+        git_here(["-c", "advice.detachedHead=false", "checkout", "--detach", commit.clone()])
+    } else {
+        git_here(["checkout", branch])
+    }
+}
+
+fn previous_commit() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let parent = git_line(["rev-parse", "--verify", "HEAD^"])
+    if parent.is_empty() {
+        return usage_error("gcprev: no parent commit")
+    }
+    let branch = attached_branch()
+    if !branch.is_empty() {
+        let _ = try std.sys.Fs.write_atomic(walk_file(), "$branch\n")
+    }
+    walk_to(parent)
+}
+
+fn next_commit() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let target = walk_target()
+    if target.is_empty() {
+        return usage_error("gcnext: no target branch, check one out first")
+    }
+    let head = git_line(["rev-parse", "HEAD"])
+    if head == git_line(["rev-parse", "--verify", "refs/heads/$target"]) {
+        print("gcnext: already at tip of $target\n")
+        return 0
+    }
+    let next = git_line(["rev-list", "--topo-order", "--reverse", "--first-parent", "$head..refs/heads/$target"])
+    if next.is_empty() {
+        return usage_error("gcnext: HEAD is not an ancestor of $target")
+    }
+    walk_to(next)
+}

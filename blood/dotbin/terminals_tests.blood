@@ -49,3 +49,19 @@ test "table cells are padded and never cut" {
     assert cell("ab", 4) == "ab  "
     assert cell("abcdef", 4) == "abcdef"
 }
+
+test "a branch name gives its ticket" {
+    assert ticket_of("REG-1234-fix-login") == "REG-1234"
+    assert ticket_of("REG-XXXX-tidy") == "REG-XXXX"
+    assert ticket_of("feat/ABC-9") == "ABC-9"
+    assert ticket_of("Fix-login") == ""
+    assert ticket_of("main") == ""
+    assert branch_slug("  Fix The  Login ") == "fix-the-login"
+}
+
+test "a port is 1 to 65535" {
+    assert port_number("8000") == .Some(8000)
+    assert port_number("65535") == .Some(65535)
+    assert port_number("65536").is_none() && port_number("0").is_none()
+    assert port_number("80a").is_none() && port_number("").is_none()
+}

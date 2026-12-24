@@ -76,3 +76,6 @@ ai/pi/agent/*
 raycast/node-compile-cache
 
 __pycache__/
+
+# grok rewrites it on every update
+shell/fish/completions/grok.fish

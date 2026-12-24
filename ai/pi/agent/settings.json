@@ -69,8 +69,6 @@
     "+skills/LX14-AI-Skills/write-doc"
   ],
   "extensions": [
-    "!extensions/companion.ts",
-    "!extensions/muxy-notify.ts",
     "/Users/louishuyng/.dotfiles/ai/hooks/pi-extension.ts"
   ],
   "deviceId": "261cb968-c855-404e-a730-559c707eeb2c",

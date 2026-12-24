@@ -19,7 +19,7 @@ import (
 var (
 	dotbin = cmp.Or(os.Getenv("DOTBIN"), os.Getenv("HOME")+"/.local/bin/dotbin")
 	fakes  = []string{
-		"backstage-regask", "defaults", "fzf", "gh", "killall", "lsappinfo", "open", "sesh",
+		"backstage-regask", "defaults", "fzf", "gh", "gum", "killall", "lsappinfo", "open", "sesh",
 		"sketchybar", "timeout", "tmux", "zoxide",
 	}
 )
@@ -136,7 +136,7 @@ func (m *machine) runWith(input, program string, args ...string) (string, int) {
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.Env = append([]string{
-		"HOME=" + m.home, "TMPDIR=" + m.home, "PATH=" + filepath.Dir(m.home) + "/bin:/usr/bin:/bin",
+		"HOME=" + m.home, "TMPDIR=" + m.home, "PATH=" + filepath.Dir(m.home) + "/bin:/usr/bin:/bin:/usr/sbin",
 		"FAKES=" + m.fakes, "FAILING=" + m.failing, "GIT_CONFIG_GLOBAL=/dev/null",
 	}, m.env...)
 	err := cmd.Run()

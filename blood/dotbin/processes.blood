@@ -1,0 +1,50 @@
+/// Commands that stop other programs.
+namespace dotbin
+
+const HEAVY_PROGRAMS: Vec<str> = ["node", "ruby", "k9s", "nvim", "gopls", "claude", "prettierd", "opencode"]
+
+fn port_number(text: str) -> Option<u64> {
+    if text.is_empty() || text.len() > 5 {
+        return .None
+    }
+    let port: u64 = 0
+    for c in text.chars() {
+        if c < 0x30 || c > 0x39 {
+            return .None
+        }
+        port = port * 10 + (c - 0x30).to_u64()
+    }
+    if port >= 1 && port <= 65535 { .Some(port) } else { .None }
+}
+
+/// Asks what listens on a TCP port to stop.
+fn kill_port(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let port = port_number(if args.len() == 1 { args[0].clone() } else { "" }) ?? return usage_error("Usage: kill-port <port-number> (1-65535)")
+    let (status, listed) = capture("lsof", ["-nP", "-t", "-iTCP:$port", "-sTCP:LISTEN"])
+    if status == NOT_STARTED {
+        return usage_error("kill-port: lsof is required")
+    }
+    let pids = words(listed)
+    if pids.is_empty() {
+        print("No TCP listener found on port $port\n")
+        return 0
+    }
+    let signal: Vec<str> = ["-TERM"]
+    append(mut signal, pids)
+    let killed = run_here("kill", signal)
+    if killed == 0 {
+        print("Sent SIGTERM to TCP port $port listener(s): ${std.text.join(pids, " ")}\n")
+    }
+    killed
+}
+
+fn stop_heavy_programs() -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    for name in HEAVY_PROGRAMS {
+        if status_of("pkill", ["-9", "-f", name.clone()]) == 0 {
+            print("Killed $name\n")
+        } else {
+            print("No running $name processes\n")
+        }
+    }
+    run_here("brew", ["services", "stop", "postgresql@15"])
+}

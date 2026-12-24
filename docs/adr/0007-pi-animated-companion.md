@@ -1,6 +1,6 @@
 # Add Pip as a native Pi widget
 
-Status: superseded as the primary frontend by [ADR 0008](0008-pitago-frontend.md); retained for native Pi.
+Status: superseded by [ADR 0008](0008-pitago-frontend.md). The extension was deleted on 2026-12-24.
 
 ## Context
 
@@ -10,7 +10,7 @@ Navi bundles feed polling, music integration, persistence, and several animation
 
 ## Decision
 
-Implement the companion in [`pi/agent/extensions/companion.ts`](../../ai/pi/agent/extensions/companion.ts), using Pi's native keyed widget, semantic theme colors, and terminal-width helpers. The original bird was restyled at the user's request into a Navi-inspired moon/particle panel below the editor with the local `wired-theater` theme. Keep the existing editor and Powerline footer. This native visual work is a fallback, not Pitago's sidebar renderer.
+Implement the companion in `pi/agent/extensions/companion.ts`, using Pi's native keyed widget, semantic theme colors, and terminal-width helpers. The original bird was restyled at the user's request into a Navi-inspired moon/particle panel below the editor with the local `wired-theater` theme. Keep the existing editor and Powerline footer. This native visual work is a fallback, not Pitago's sidebar renderer.
 
 Observe agent, tool, and blocking-UI events without modifying them. Only `agent_settled` signals final completion; intermediate agent runs can still retry or continue. Track overlapping tool calls and prompt depth. Use a single scheduled animation callback, with session/disposal cleanup and no resources in non-terminal modes.
 
