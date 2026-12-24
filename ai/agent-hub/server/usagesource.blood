@@ -17,8 +17,6 @@ struct DatedEvent {
 
 /// No period includes this day.
 const NO_DAY: i64 = -9_000_000_000
-/// Sessions decoded together. More would hold more of the cache in memory at once.
-const DECODE_AT_ONCE: u64 = 96
 
 fn ZoneDays.day_of(mut z: ZoneDays, text: str) -> i64 needs { std.sys.Clock } {
     if time_of(text) is .Some(time) { z.local_day(time) } else { NO_DAY }
@@ -63,7 +61,7 @@ fn UsageIndex.sources(mut u: UsageIndex, query: UsageQuery) -> (Vec<Source>, Vec
     let db = u.open()?
     defer db.close()
     u.refresh(mut db)?
-    let sources = cached_sources(mut db, query)?
+    let sources = cached_sources(u.summaries, query)?
     let warnings = u.warnings.clone()
     let OpenCodeHistory { sessions, problem } = open_code_history(u.home)
     if !problem.is_empty() {
@@ -75,25 +73,18 @@ fn UsageIndex.sources(mut u: UsageIndex, query: UsageQuery) -> (Vec<Source>, Vec
     (move sources, move warnings)
 }
 
-fn cached_sources(mut db: bsqlite.Database, query: UsageQuery) -> Vec<Source> needs { Host, std.tasks.Tasks } fails { Failure } {
+fn cached_sources(summaries: Vec<CachedSummary>, query: UsageQuery) -> Vec<Source> needs { std.sys.Clock, std.tasks.Tasks } fails { Failure } {
     let sources: Vec<Source> = []
-    let last = bsqlite.OwnedVal.Int(0)
-    loop {
-        let stored = db.query_params("SELECT rowid, data FROM files WHERE rowid > ? ORDER BY rowid LIMIT $DECODE_AT_ONCE", [last]) catch { problem => fail cache_failure(problem) }
-        if stored.is_empty() {
-            return sources
-        }
-        last = stored.rows[stored.len() - 1].vals.get_cloned(0) ?? .Null
-        let decoded = std.tasks.par_map_dynamic(stored.rows, 2, { row => decode_source(row, query) })
-        for source in move decoded {
-            let .Some(found) = move source else { fail refusal("The usage cache holds a session that cannot be read.") }
-            sources.push(move found)
-        }
+    let decoded = std.tasks.par_map_dynamic(summaries, 2, { summary => decode_source(summary.data, query) })
+    for source in move decoded {
+        let .Some(found) = move source else { fail refusal("The usage cache holds a session that cannot be read.") }
+        sources.push(move found)
     }
+    sources
 }
 
-fn decode_source(row: bsqlite.OutRow, query: UsageQuery) -> Option<Source> needs { std.sys.Clock } {
-    let decoded = std.json.decode<Session>(text_in(row, 1)) catch { std.json.Bad { .. } => return .None }
+fn decode_source(data: str, query: UsageQuery) -> Option<Source> needs { std.sys.Clock } {
+    let decoded = std.json.decode<Session>(data) catch { std.json.Bad { .. } => return .None }
     .Some(Source.of(move decoded, query))
 }
 

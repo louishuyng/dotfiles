@@ -14,6 +14,14 @@ struct UsageIndex {
     /// The last refresh, on the clock that never jumps and on the one people read.
     refreshed: Option<u64> = .None
     refreshed_at: std.time.Timestamp = std.time.Timestamp { ns: 0 }
+    /// The `files` rows in rowid order, so neither a refresh nor a report re-reads the cache from disk.
+    summaries: Vec<CachedSummary> = []
+}
+
+struct CachedSummary {
+    path: str
+    log: CachedLog
+    data: str
 }
 
 struct CachedLog {
@@ -43,7 +51,9 @@ fn database_problem(problem: bsqlite.Error) -> str {
 fn UsageIndex.open(u: UsageIndex) -> bsqlite.Database needs { Host } fails { Failure } {
     make_folders(u.cache, PRIVATE_FOLDER)?
     let file = path_join(u.cache, "usage.sqlite")
-    let db = bsqlite.Database.open_rw(file) catch { problem => fail cache_failure(problem) }
+    // A full admission re-reads every page on each open, which took a minute on a 47 MB cache. Only
+    // Agent Hub writes this private file, and deleting it only costs a new index.
+    let db = bsqlite.Database.open_rw_trusted(file) catch { problem => fail cache_failure(problem) }
     prepare_cache(mut db) catch {
         problem => {
             db.close()
@@ -71,8 +81,14 @@ fn UsageIndex.refresh(mut u: UsageIndex, mut db: bsqlite.Database) needs { Host,
     if u.refreshed is .Some(before) && now.saturating_sub(before) < REFRESH_AFTER_NS {
         return
     }
+    let first = u.refreshed is .None
+    // A failed refresh may leave the copy in memory ahead of a rolled-back cache.
+    u.refreshed = .None
     u.warnings = []
-    let known = cached_logs(mut db, "SELECT path, size, mtime, '' FROM files")?
+    if first {
+        u.summaries = stored_summaries(mut db)?
+    }
+    let known = u.known_logs()
     let failed = cached_logs(mut db, "SELECT path, size, mtime, message FROM failures")?
     let changed: Vec<LogFile> = []
     let active: std.Set<str> = std.Set.new()
@@ -91,6 +107,11 @@ fn UsageIndex.refresh(mut u: UsageIndex, mut db: bsqlite.Database) needs { Host,
     }
     u.store(mut db, changed)?
     forget_logs(mut db, "DELETE FROM files WHERE path = ?", known, active)?
+    for path in known.keys() {
+        if !active.contains_str(path) {
+            u.forget_summary(path)
+        }
+    }
     forget_logs(mut db, "DELETE FROM failures WHERE path = ?", failed, active)?
     u.refreshed = .Some(std.sys.Clock.now())
     u.refreshed_at = std.sys.Clock.wall()
@@ -111,6 +132,35 @@ fn cached_logs(mut db: bsqlite.Database, query: str) -> std.Map<str, CachedLog> 
         logs.insert(path.as_str() ?? "", CachedLog { size: length_in(size), modified: modified.as_f64() ?? 0.0, message: message.as_str() ?? "" })
     }
     logs
+}
+
+fn stored_summaries(mut db: bsqlite.Database) -> Vec<CachedSummary> needs { Host } fails { Failure } {
+    let found = db.query("SELECT path, size, mtime, data FROM files ORDER BY rowid") catch { problem => fail cache_failure(problem) }
+    let summaries: Vec<CachedSummary> = []
+    for row in found.rows {
+        let size = row.vals.get_cloned(1) ?? .Null
+        let modified = row.vals.get_cloned(2) ?? .Null
+        let log = CachedLog { size: length_in(size), modified: modified.as_f64() ?? 0.0, message: "" }
+        summaries.push(CachedSummary { path: text_in(row, 0), log, data: text_in(row, 3) })
+    }
+    summaries
+}
+
+fn UsageIndex.known_logs(u: UsageIndex) -> std.Map<str, CachedLog> {
+    let logs: std.Map<str, CachedLog> = std.Map.with_capacity(u.summaries.len())
+    for summary in u.summaries {
+        logs.insert(summary.path.clone(), summary.log.clone())
+    }
+    logs
+}
+
+fn UsageIndex.forget_summary(mut u: UsageIndex, path: str) {
+    for at in 0..u.summaries.len() {
+        if u.summaries[at].path == path {
+            let _ = try u.summaries.remove(at)
+            return
+        }
+    }
 }
 
 fn length_in(value: bsqlite.OwnedVal) -> u64 {
@@ -200,6 +250,10 @@ fn UsageIndex.store_one(mut u: UsageIndex, mut db: bsqlite.Database, file: LogFi
     }
     let _ = db.exec_params("INSERT OR REPLACE INTO files VALUES (?, ?, ?, ?, ?)", [.text(file.path), size, modified, .Int(result.offset.to_i64()), .text(result.summary)])?
     let _ = db.exec_params("DELETE FROM failures WHERE path = ?", [.text(file.path)])?
+    // REPLACE gives the row a new rowid at the end.
+    u.forget_summary(file.path)
+    let log = CachedLog { size: file.size, modified: file.modified, message: "" }
+    u.summaries.push(CachedSummary { path: file.path.clone(), log, data: result.summary.clone() })
 }
 
 fn forget_logs(mut db: bsqlite.Database, statement: str, logs: std.Map<str, CachedLog>, active: std.Set<str>) needs { Host } fails { Failure } {
