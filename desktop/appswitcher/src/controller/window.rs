@@ -125,7 +125,11 @@ impl Switcher {
         if self.actions_open() {
             self.render_actions();
         }
+        // Reloading drops the selection, which the arrow keys and ↵ start from.
+        let selected = ui.table.selectedRowIndexes();
         ui.table.reloadData();
+        ui.table
+            .selectRowIndexes_byExtendingSelection(&selected, false);
     }
 
     /// Follows a macOS light/dark switch while the panel is open.
