@@ -50,6 +50,27 @@ test('refuses to overwrite existing output', t => {
   assert.equal(readFileSync(output, 'utf8'), 'keep me')
 })
 
+const watch = [{ en: 'Registers', vi: 'Thanh ghi', cells: [{ id: 'ra', label: 'ra' }, { id: 'sp', label: 'sp' }] }]
+const writing = set => ({ watch, nodes: { ...diagram.nodes, B: { ...diagram.nodes.B, set } } })
+
+test('keeps the watched values in the page', t => {
+  const { status, stderr, output } = render(t, { ...diagram, ...writing({ ra: { value: '0x58', from: 'sp' } }) })
+  assert.equal(status, 0, stderr)
+  assert.match(readFileSync(output, 'utf8'), /0x58/)
+})
+
+test('gives an edge that passes a row its own place there', t => {
+  const { status, stderr, output } = render(t, {
+    ...diagram,
+    mermaid: 'flowchart TD\n  A[Cart] --> B[Pay]\n  B --> C[Done]\n  A --> C',
+    nodes: { ...diagram.nodes, C: { en: 'Finish', vi: 'Xong', icon: 'confirm' } },
+    routes: [{ en: 'Purchase', vi: 'Mua hàng', steps: ['A', 'B', 'C'] }],
+  })
+  assert.equal(status, 0, stderr)
+  const { graph } = JSON.parse(readFileSync(output, 'utf8').match(/id="data">(.*?)<\/script>/s)[1])
+  assert.deepEqual(graph.rows.map(row => row.length), [1, 2, 1])
+})
+
 const [route] = diagram.routes
 for (const [name, changes] of [
   ['missing directed edge', { routes: [{ ...route, steps: ['B', 'A'] }] }],
@@ -57,6 +78,10 @@ for (const [name, changes] of [
   ['missing node metadata', { nodes: { A: diagram.nodes.A } }],
   ['duplicate route labels', { routes: [route, route] }],
   ['empty routes', { routes: [] }],
+  ['a write to an unknown cell', writing({ pc: '0' })],
+  ['a read from an unknown cell', writing({ ra: { value: '0', from: 'pc' } })],
+  ['a value that is not text', writing({ ra: 0 })],
+  ['two cells with one id', { watch: [{ ...watch[0], cells: [watch[0].cells[0], watch[0].cells[0]] }] }],
 ]) {
   test('rejects ' + name, t => {
     const { status, output } = render(t, { ...diagram, ...changes })

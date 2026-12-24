@@ -20,7 +20,7 @@ Deliver one self-contained HTML artifact in Vietnamese. Keep code and identifier
 
 ## Shared visualization
 
-Load [diagram-design](../diagram-design/SKILL.md#interactive-flows) for every lesson. Trace the example from input to result with the shared Mermaid player. Use routes for alternatives, not separate diagrams. Follow the shared schema and validation. Render with its render.mjs into fresh scratch space, then embed the generated player unchanged in the lesson using escaped iframe srcdoc with a descriptive title. Keep the explanation and accessible text trace outside the player. For spatial layouts use the shared static SVG workflow instead. Never fork the renderer or substitute custom boxes.
+Load [diagram-design](../diagram-design/SKILL.md#interactive-flows) for every lesson. Trace the example from input to result with the shared Mermaid player. Use routes for alternatives, not separate diagrams. When the steps change values, such as registers, memory, counters or locks, put them in the flow's `watch` cells so each step shows what it changed; do not leave them to the caption or a table. Follow the shared schema and validation. Render with its render.mjs into fresh scratch space, then embed the generated player unchanged in the lesson using escaped iframe srcdoc with a descriptive title. Keep the explanation and accessible text trace outside the player. For spatial layouts use the shared static SVG workflow instead. Never fork the renderer or substitute custom boxes.
 
 When the mechanism is something that happens over time, open the lesson with one [scene](../scene-art/SKILL.md) drawn for it, captions in Vietnamese. Build it with the `page` command and embed it the same way.
 

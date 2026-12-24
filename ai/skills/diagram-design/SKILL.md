@@ -12,8 +12,22 @@ Use this skill as the common entry point for process diagrams. Choose Mermaid fo
 1. Pin the evidence. Identify the observable input, decision and outcome. Distinguish an observed path from a proposed change.
 2. Start from [build](examples/build.json), [checkout](examples/checkout.json) or [cache](examples/cache.json). Use one plain flowchart TD, TB or LR, short unquoted labels and directed --> edges. No scripts, markup or Mermaid directives. Limit to nine nodes and twelve arrows. Apply the [layout budget](../../vendor/diagram-design/skills/diagram-design/references/layout-budget.md) and [connector rules](../../vendor/diagram-design/skills/diagram-design/references/primitives-core.md).
 3. Provide title and route names in vi and en. Each node ID needs a concise description in both languages and an [icon](icons.json). Keep code identifiers unchanged. List the ordered node IDs for each path, no repeats. Cover every node. Set defaultLanguage to en for English readers, otherwise vi.
-4. Run `node render.mjs /absolute/input.json /fresh/output.html` from this skill. Requires Node 22+ and the existing Pretty Mermaid dependencies. The result is offline HTML with its source inside. A missing dependency is a setup issue, not a reason to draw substitute HTML boxes.
-5. Verify each branch, step controls, language switching, node selection and camera. The player uses the Hemo theme: black ground, Anton titles, IBM Plex Mono labels (both OFL, embedded from `fonts/`), red for the current step, white for the visited path and dashed rose for an alternative. Packet and camera move on a critically damped spring. Check labels at narrow widths, check reduced motion, and run the vendored geometry verifier. Use `node --test render.test.mjs` when changing the renderer.
+4. **Show the state, not only the steps.** When the steps change something the reader must track, such as a register, a stack slot, a counter, a lock or a queue, add `watch`: up to two groups of up to five cells, shown beside the flow. Without it the reader sees boxes light up and learns nothing. See the example below.
+5. Run `node render.mjs /absolute/input.json /fresh/output.html` from this skill. Requires Node 22+ and the existing Pretty Mermaid dependencies. The result is offline HTML with its source inside. A missing dependency is a setup issue, not a reason to draw substitute HTML boxes.
+6. Open it and play every route. Check the step controls, language switching, node selection, a narrow window and reduced motion. Use `node --test render.test.mjs` when changing the renderer.
+
+```json
+"watch": [
+  { "vi": "Thanh ghi", "en": "Registers", "cells": [
+    { "id": "ra", "label": "ra", "note": { "vi": "đường về", "en": "way back" }, "start": "0014" }] },
+  { "vi": "Stack", "en": "Stack", "cells": [{ "id": "m8", "label": "0ff8" }] }],
+"nodes": { "B": { "vi": "…", "en": "…", "icon": "store", "set": { "m8": { "value": "0014", "from": "ra" } } },
+           "C": { "vi": "…", "en": "…", "icon": "request", "set": { "ra": "0058" } } }
+```
+
+`set` is what the step writes, as text of at most 12 characters. `from` names the cell a value is copied from, so the blood runs from that cell. Values carry on along the route, so two routes over the same nodes can end differently. Take them from a run or a debugger, or label them as examples.
+
+The player lays out Mermaid's rows with its own boxes. Blood fills the current box, runs down the vein into the next one and sprays into the cells the step writes; visited veins stay red, other branches are dashed rose. Labels are IBM Plex Mono and titles Anton (both OFL, in `fonts/`). `veins.js` is ported from [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) (MIT, notice inside).
 
 For a lesson, embed the generated player in the single HTML artifact. For reports, preserve case comparisons and reuse the verified trace.
 

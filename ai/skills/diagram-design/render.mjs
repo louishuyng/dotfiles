@@ -46,27 +46,113 @@ function checkGraph(data, svg) {
   }
 }
 
+function attributes(tag) {
+  return Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]))
+}
+
+function readNodes(svg) {
+  return [...svg.matchAll(/(<g class="node"[^>]*>)([\s\S]*?)<\/g>/g)].map(([, tag, body]) => {
+    const node = attributes(tag)
+    const text = attributes(body.match(/<text[^>]*>/)[0])
+    return { id: node['data-id'], label: node['data-label'], x: Number(text.x), y: Number(text.y) }
+  })
+}
+
+function readEdges(svg) {
+  return [...svg.matchAll(/<polyline class="edge"[^>]*>/g)].map(([tag]) => {
+    const edge = attributes(tag)
+    const points = edge.points.split(' ').map(point => point.split(',').map(Number))
+    return { from: edge['data-from'], to: edge['data-to'], label: edge['data-label'] ?? '', points }
+  })
+}
+
+// The longest way from a start gives the row. An edge that closes a loop does not count.
+function rankNodes(nodes, edges) {
+  const ranks = new Map()
+  const open = new Set()
+  function rank(id) {
+    if (ranks.has(id)) return ranks.get(id)
+    open.add(id)
+    const before = edges.filter(edge => edge.to === id && !open.has(edge.from)).map(edge => rank(edge.from) + 1)
+    open.delete(id)
+    ranks.set(id, Math.max(0, ...before))
+    return ranks.get(id)
+  }
+  nodes.forEach(node => rank(node.id))
+  return ranks
+}
+
+function crossAt(points, main, along, cross) {
+  const i = points.findIndex((point, n) => n && (points[n - 1][along] - main) * (point[along] - main) <= 0)
+  if (i < 1) return points[0][cross]
+  const [from, to] = [points[i - 1], points[i]]
+  const share = to[along] === from[along] ? 0 : (main - from[along]) / (to[along] - from[along])
+  return from[cross] + (to[cross] - from[cross]) * share
+}
+
+// Rows of nodes in Mermaid's order. An edge that passes a row gets a place of its own there.
+function layout(svg, direction) {
+  const nodes = readNodes(svg)
+  const edges = readEdges(svg)
+  const [along, cross] = direction === 'LR' ? [0, 1] : [1, 0]
+  const ranks = rankNodes(nodes, edges)
+  const rows = Array.from({ length: Math.max(...ranks.values()) + 1 }, () => [])
+  for (const { id, x, y } of nodes) rows[ranks.get(id)].push({ id, main: [x, y][along], at: [x, y][cross] })
+  const middles = rows.map(row => row.reduce((sum, node) => sum + node.main, 0) / row.length)
+  edges.forEach((edge, index) => {
+    const [first, last] = [ranks.get(edge.from), ranks.get(edge.to)].sort((a, b) => a - b)
+    for (let row = first + 1; row < last; row++) rows[row].push({ edge: index, at: crossAt(edge.points, middles[row], along, cross) })
+  })
+  return {
+    direction,
+    nodes: nodes.map(({ id, label }) => ({ id, label })),
+    edges: edges.map(({ from, to, label }) => ({ from, to, label })),
+    rows: rows.map(row => row.sort((a, b) => a.at - b.at).map(({ id, edge }) => id === undefined ? { edge } : { id })),
+  }
+}
+
+function checkWatch(data) {
+  const groups = data.watch ?? []
+  const ids = new Set()
+  if (groups.length > 2) throw Error('Use up to 2 watch groups')
+  for (const group of groups) {
+    localized(group, 'watch group')
+    if (!group.cells?.length || group.cells.length > 5) throw Error('Use 1–5 cells in a watch group')
+    for (const cell of group.cells) {
+      if (!cell.id || !cell.label || ids.has(cell.id)) throw Error('Each watch cell needs its own id and a label')
+      if (cell.note) localized(cell.note, 'note of ' + cell.id)
+      ids.add(cell.id)
+    }
+  }
+  for (const [id, node] of Object.entries(data.nodes)) {
+    for (const [cell, change] of Object.entries(node.set ?? {})) {
+      if (!ids.has(cell)) throw Error('Node ' + id + ' sets an unknown cell: ' + cell)
+      if (change?.from !== undefined && !ids.has(change.from)) throw Error('Node ' + id + ' reads an unknown cell: ' + change.from)
+      if (typeof (change?.value ?? change) !== 'string') throw Error('Write the value of ' + cell + ' at ' + id + ' as text')
+    }
+  }
+}
+
 function render(data) {
   const source = data.mermaid.trim()
-  if (!/^flowchart (TD|TB|LR)\s/.test(source) || /[<>&"`%]/.test(source.replaceAll('-->', ''))) {
+  const direction = source.match(/^flowchart (TD|TB|LR)\s/)?.[1]
+  if (!direction || /[<>&"`%]/.test(source.replaceAll('-->', ''))) {
     throw Error('Expected a plain Mermaid flowchart with short text labels and --> arrows')
   }
-  const svg = renderMermaidSVG(source, {
-    transparent: true, padding: 16, nodeSpacing: 32, layerSpacing: 36,
-  })
+  const svg = renderMermaidSVG(source, { transparent: true })
   checkGraph(data, svg)
-  return svg
-    .replace(/<svg [^>]*viewBox="([^"]+)"[^>]*>/, '<svg viewBox="$1" role="group" id="graph">')
-    .replace(/<style>[\s\S]*?<\/style>/g, '')
-    .replace(/class="node" data-id="([^"]+)"/g, 'class="node" data-n="$1"')
-    .replace(/rx="0" ry="0"/g, 'rx="6" ry="6"')
+  checkWatch(data)
+  const graph = layout(svg, direction)
+  const boxes = graph.nodes.map(({ id, label }) => `<button class="node" data-n="${id}"><span class="name">`
+    + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[data.nodes[id].icon]}"/></svg>${label}</span></button>`)
+  return { graph, boxes: boxes.join('\n') }
 }
 
 const [, , input, output] = process.argv
 if (!input || !output) throw Error('Usage: node render.mjs input.json output.html')
 const data = JSON.parse(readFileSync(input, 'utf8'))
-const graph = render(data)
-const payload = JSON.stringify({ ...data, icons }).replaceAll('<', '\\u003c')
-const parts = { graph, payload, player: read('./player.js'), fonts }
-const html = read('./viewer.html').replace(/<!-- (graph|payload|player|fonts) -->/g, (_, key) => parts[key])
+const { graph, boxes } = render(data)
+const payload = JSON.stringify({ ...data, graph }).replaceAll('<', '\\u003c')
+const parts = { boxes, payload, veins: read('./veins.js'), player: read('./player.js'), fonts }
+const html = read('./viewer.html').replace(/<!-- (boxes|payload|veins|player|fonts) -->/g, (_, key) => parts[key])
 writeFileSync(output, html, { flag: 'wx' })
