@@ -44,23 +44,30 @@ fn write_fraction(key: str, v: f32) needs { std.sys.Process } {
 
 /// The saved centre (`centerX`, `centerY` as fractions of the screen) on the screen under the
 /// mouse, kept inside its visible frame.
-fn saved_origin() -> ui.app.Point needs { Mac, std.sys.Process } {
+/// The panel's centre as fractions of the screen, as the last drag left it.
+fn read_center() -> ui.app.Point needs { std.sys.Process } {
+    ui.app.Point { x: read_fraction("centerX", 0.5), y: read_fraction("centerY", 0.58) }
+}
+
+fn origin_at(center: ui.app.Point) -> ui.app.Point needs { Mac } {
     let m = mouse()
     let (full, vis) = screen_at(m.x, m.y)
-    let x = full.x + full.w * read_fraction("centerX", 0.5) - W / 2.0
-    let y = full.y + full.h * read_fraction("centerY", 0.58) - H / 2.0
+    let x = full.x + full.w * center.x - W / 2.0
+    let y = full.y + full.h * center.y - H / 2.0
     ui.app.Point {
         x: std.num.min<f32>(std.num.max<f32>(x, vis.x), vis.x + vis.w - W)
         y: std.num.min<f32>(std.num.max<f32>(y, vis.y), vis.y + vis.h - H)
     }
 }
 
-fn save_center(origin: ui.app.Point) needs { Mac, std.sys.Process } {
+fn save_center(origin: ui.app.Point) -> ui.app.Point needs { Mac, std.sys.Process } {
     let cx = origin.x + W / 2.0
     let cy = origin.y + H / 2.0
     let (full, _) = screen_at(cx, cy)
-    write_fraction("centerX", (cx - full.x) / full.w)
-    write_fraction("centerY", (cy - full.y) / full.h)
+    let center = ui.app.Point { x: (cx - full.x) / full.w, y: (cy - full.y) / full.h }
+    write_fraction("centerX", center.x)
+    write_fraction("centerY", center.y)
+    center
 }
 
 /// The panel's `NSWindow`, found by its size among the app's windows.

@@ -43,6 +43,8 @@ Package {
             "sharedApplication",
             "windows",
             "setAlphaValue:",
+            "objc_autoreleasePoolPush",
+            "objc_autoreleasePoolPop",
             "TISCopyCurrentKeyboardInputSource",
             "TISCopyCurrentASCIICapableKeyboardLayoutInputSource",
             "TISSelectInputSource",

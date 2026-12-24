@@ -7,7 +7,7 @@ pub struct App {
     folder: str
     running: bool = false
     pinned: bool = false
-    /// Moved to the Trash in this run; never listed again.
+    /// No longer on disk.
     gone: bool = false
     icon: ui.ImageId = ui.ImageId.none()
     dither: ui.ImageId = ui.ImageId.none()
@@ -51,6 +51,28 @@ fn scan_apps(home: str) -> Vec<App> needs { std.sys.Fs } {
     if home.len() > 0 { scan_dir(mut apps, "$home/Applications", home) }
     add_app(mut apps, "/System/Library/CoreServices", "Finder.app", home)
     apps
+}
+
+/// Updates `apps` in place from a new scan, because rows and icons refer to apps by index. The
+/// indexes of new apps are added to `added`. True when an app came or went.
+fn merge_apps(mut apps: Vec<App>, move fresh: Vec<App>, mut added: Vec<u64>) -> bool {
+    let before = apps.len()
+    let was_gone: Vec<bool> = []
+    for i in 0..before {
+        was_gone.push(apps[i].gone)
+        apps[i].gone = true
+    }
+    for f in move fresh {
+        let known = false
+        for i in 0..apps.len() { if apps[i].path == f.path { apps[i].gone = false; known = true; break } }
+        if !known {
+            added.push(apps.len())
+            apps.push(move f)
+        }
+    }
+    if apps.len() != before { return true }
+    for i in 0..before { if apps[i].gone != was_gone[i] { return true } }
+    false
 }
 
 fn lower(b: u8) -> u8 { if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b } }

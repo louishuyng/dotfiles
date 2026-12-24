@@ -53,6 +53,8 @@ extern service Mac {
     @objc_class("NSApplication") fn app_class() -> Obj
     @objc("sharedApplication") fn shared_app(class: Obj) -> Obj
     @objc("windows") fn windows(app: Obj) -> Obj
+    fn push_pool() -> Obj = "objc_autoreleasePoolPush"
+    fn pop_pool(pool: Obj) = "objc_autoreleasePoolPop"
     fn current_input() -> Option<Obj> = "TISCopyCurrentKeyboardInputSource"
     fn latin_input() -> Option<Obj> = "TISCopyCurrentASCIICapableKeyboardLayoutInputSource"
     fn select_input(source: Obj) -> i32 = "TISSelectInputSource"
@@ -108,8 +110,17 @@ fn stay_out_of_dock() needs { Mac } {
 /// "saf" into "sà" and hold it back from the list until ↵.
 fn use_latin_input() -> Option<Obj> needs { Mac } {
     let before = Mac.current_input()
-    if Mac.latin_input() is .Some(latin) { let _ = Mac.select_input(latin) }
+    if Mac.latin_input() is .Some(latin) {
+        let _ = Mac.select_input(latin)
+        Mac.release(latin)
+    }
     before
+}
+
+fn restore_input(before: Option<Obj>) needs { Mac } {
+    let .Some(source) = before else { return }
+    let _ = Mac.select_input(source)
+    Mac.release(source)
 }
 
 /// Asks every running copy of the bundle at `path` to quit.

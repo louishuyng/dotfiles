@@ -127,10 +127,14 @@ The app switcher is now Blood on [pkg/ui](https://blood-lang.org/), so the repo 
 pkg/ui draws the panel itself, so no AppKit view is subclassed. A few `objc` calls cover what
 pkg/ui lacks: app icons, the mouse position, screen frames and the window's alpha.
 
-- pkg/ui gives the app no Dock reopen event, so the switcher no longer stays running. Each open
-  is a new process, and the Karabiner shortcut runs `pkill -x AppSwitcher || open -a …` to toggle it.
-- The binary is 2.1 MB, up from 0.45 MB. A warm open took about 0.5 s and the first one 1.2 s (four
-  runs), because each open starts a process.
+- The switcher stays running with its panel hidden, because starting the process is most of the cost
+  of opening. The Karabiner shortcut runs `pkill -USR1 -x AppSwitcher || open -a …`: the signal shows
+  or hides the panel, and the first use after login starts the process.
+- Median time until the panel is fully opaque, 120 ms fade included: 587 ms from a new process (10
+  runs), 229 ms from the signal (19 runs).
+- pkg/ui gives the app no reopen event, so `open -a` does nothing while the switcher is running.
+- The app folders are read after the fade, so a newly installed app appears just after the panel does.
+- The binary is 2.1 MB, up from 0.45 MB.
 - pkg/ui forces a Dock icon, so the switcher subclasses `NSApplication` to ignore that call.
 - While open it selects a Latin keyboard layout, then restores the previous one: Telex held letters
   back from the search.
