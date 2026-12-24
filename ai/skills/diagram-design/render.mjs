@@ -3,6 +3,9 @@ import { renderMermaidSVG } from '../../vendor/pretty-mermaid/node_modules/beaut
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const icons = JSON.parse(read('./icons.json'))
+const fontData = file => readFileSync(new URL('./fonts/' + file, import.meta.url)).toString('base64')
+const fonts = read('./fonts/fonts.css')
+  .replace(/url\(([\w-]+\.woff2)\)/g, (_, file) => 'url(data:font/woff2;base64,' + fontData(file) + ')')
 
 function localized(value, name) {
   for (const lang of ['en', 'vi']) {
@@ -64,6 +67,6 @@ if (!input || !output) throw Error('Usage: node render.mjs input.json output.htm
 const data = JSON.parse(readFileSync(input, 'utf8'))
 const graph = render(data)
 const payload = JSON.stringify({ ...data, icons }).replaceAll('<', '\\u003c')
-const parts = { graph, payload, player: read('./player.js') }
-const html = read('./viewer.html').replace(/<!-- (graph|payload|player) -->/g, (_, key) => parts[key])
+const parts = { graph, payload, player: read('./player.js'), fonts }
+const html = read('./viewer.html').replace(/<!-- (graph|payload|player|fonts) -->/g, (_, key) => parts[key])
 writeFileSync(output, html, { flag: 'wx' })

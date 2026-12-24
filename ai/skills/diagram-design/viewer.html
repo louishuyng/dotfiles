@@ -4,50 +4,73 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Interactive Flow</title>
 <style>
+<!-- fonts -->
 :root {
-  color-scheme: light dark;
-  --ink:var(--rc-fg,CanvasText);
-  --paper:var(--rc-surface,Canvas);
-  --muted:var(--rc-text-secondary,GrayText);
-  --active:var(--rc-blue,light-dark(#155cbb,#86baff));
-  --past:var(--rc-green,light-dark(#087555,#66dbb0));
-  --other:var(--rc-orange,light-dark(#b44b00,#ffab69));
+  color-scheme: dark;
+  --ground:#0a0a0a;
+  --ink:#f2f2f2;
+  --muted:#a6a6a6;
+  --dim:#4d4d4d;
+  --rule:#2a2a2a;
+  --active:#dc1f3a;
+  --note:#ff8fb1;
+  --past:var(--ink);
+  --other:#b0637b;
+  --display:"Anton",Impact,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace;
+  --pop:cubic-bezier(.34,1.56,.64,1);
 }
 * {box-sizing:border-box}
-main {max-width:840px;margin:auto;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+html {background:var(--ground)}
+body {margin:0}
+main {max-width:840px;margin:auto;padding:24px 16px 40px;color:var(--ink);font:14px/1.5 var(--mono)}
 header,nav,.controls,.legend {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-header {justify-content:space-between}
-h1 {font-size:20px;letter-spacing:-.03em;line-height:1.2;flex:1;margin:12px 0}
-button,select {font:inherit;color:inherit;background:var(--paper);border:1px solid color-mix(in srgb,var(--muted) 45%,transparent);border-radius:8px;min-width:44px;min-height:44px;padding:6px 10px;cursor:pointer}
-button:disabled {opacity:.4}
-button[aria-pressed=true],#play {background:var(--active);color:light-dark(white,#091b36);border-color:transparent}
+header {justify-content:space-between;align-items:end;gap:16px}
+h1 {font:400 clamp(34px,7vw,60px)/1.05 var(--display);text-transform:lowercase;letter-spacing:-.01em;flex:1;margin:0;overflow-wrap:anywhere}
+nav {margin:18px 0 6px}
+button,select {font:500 13px var(--mono);color:var(--ink);background:transparent;border:1px solid #333;border-radius:2px;min-width:44px;min-height:44px;padding:6px 12px;cursor:pointer;transition:background-color 150ms ease-out,border-color 150ms ease-out}
+button:hover,select:hover {border-color:var(--muted)}
+button:disabled {opacity:.35;cursor:default}
+button[aria-pressed=true],#play {background:var(--active);border-color:var(--active)}
+:is(button,select,input,.node):focus-visible {outline:2px solid var(--note);outline-offset:2px}
 nav:has(:only-child) {display:none}
-.legend {font-size:12px;gap:14px;margin:10px 0}
-.legend span::before {content:"";display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%;background:var(--active)}
-.legend span:nth-child(2)::before {background:var(--past);border-radius:2px}
-.legend span:last-child::before {background:none;width:15px;height:3px;border-top:3px dashed var(--other);border-radius:0}
-#graph {width:100%;height:clamp(300px,49dvh,530px);display:block;overflow:hidden;--_text:var(--ink);--_text-sec:var(--ink);--_inner-stroke:none;--bg:var(--paper)}
-.node {cursor:pointer;--tone:var(--muted);--_node-stroke:var(--tone);--_node-fill:color-mix(in srgb,var(--tone) 9%,var(--paper))}
-[data-state=other] {--tone:var(--other);stroke-dasharray:5 4}
-[data-state=past] {--tone:var(--past)}
-.node[data-state=active],.edge[data-state=active] {--tone:var(--active);--_node-fill:color-mix(in srgb,var(--active) 18%,var(--paper))}
-.node :is(rect,polygon,ellipse,line) {stroke-width:1.5}
-.node[data-state=active] :is(rect,polygon,ellipse,line) {stroke-width:2.8}
-.node[data-state=active] text {font-weight:750}
-.icon {stroke:var(--tone);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none}
-.edge {stroke:var(--tone,var(--muted));stroke-width:1.7}
-#pulse {fill:var(--active);stroke:var(--paper);stroke-width:1.5;pointer-events:none}
-.node:focus-visible {outline:2px solid var(--active)}
-#caption {min-height:3em;overflow-wrap:anywhere;margin:8px 0}
-#step {font:600 13px ui-monospace,monospace;color:var(--active);margin-right:8px}
+.legend {font-size:12px;color:var(--muted);gap:6px 18px;margin:10px 0}
+.legend span::before {content:"";display:inline-block;vertical-align:middle;width:20px;margin-right:8px;border-top:3px solid var(--active)}
+#past::before {border-top:1.5px solid var(--past)}
+#other::before {border-top:1.5px dashed var(--other)}
+#graph {width:100%;height:clamp(300px,49dvh,530px);display:block;overflow:hidden;background:radial-gradient(circle,rgb(242 242 242/.09) 1px,transparent 1.3px) 0 0/7px 7px;--_text:var(--ink);--_text-sec:var(--note);--_inner-stroke:none;--bg:var(--ground)}
+#graph text {font-family:var(--mono)}
+.node {cursor:pointer;--tone:var(--dim);--label:var(--muted);--_node-stroke:var(--tone);--_node-fill:var(--ground);transform-box:fill-box;transform-origin:center;transition:transform 320ms var(--pop)}
+.node text {font-size:12px;font-weight:400;fill:var(--label)}
+[data-state=past] {--tone:var(--past);--label:var(--ink)}
+[data-state=other] {--tone:var(--other);stroke-dasharray:4 4}
+.node[data-state=other] {opacity:.75}
+.node[data-state=active],.edge[data-state=active] {--tone:var(--active);--label:var(--ink)}
+.node[data-state=active] {--_node-fill:color-mix(in srgb,var(--active) 20%,var(--ground));transform:scale(1.05)}
+.node[data-state=active] text {font-weight:600}
+.node :is(rect,polygon,ellipse,line) {stroke-width:1.5;transition:stroke 200ms ease-out,fill 200ms ease-out}
+.node[data-state=active] :is(rect,polygon,ellipse,line) {stroke-width:2.5}
+.icon {stroke:var(--label);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none}
+.node[data-state=active] .icon {stroke:var(--active)}
+.edge {stroke:var(--tone,var(--dim));stroke-width:1.5;transition:stroke 200ms ease-out}
+.edge[data-state=active] {stroke-width:2.5}
+#tail {fill:none;stroke:var(--active);stroke-width:4;stroke-linecap:round;pointer-events:none}
+#pulse {fill:var(--active);stroke:var(--ink);stroke-width:1.5;pointer-events:none}
+#caption {min-height:3em;overflow-wrap:anywhere;margin:12px 0 8px}
+#step {font-weight:600;color:var(--active);margin-right:10px;font-variant-numeric:tabular-nums}
 input[type=range] {width:100%;accent-color:var(--active);margin:0;min-height:30px}
+input[type=checkbox] {accent-color:var(--active)}
 .controls {gap:6px}
-.controls>* {padding:6px}
-#play {min-width:82px}
-.options {display:flex;gap:16px;flex-wrap:wrap;margin:8px 0;font-size:14px}
-.options label {display:flex;align-items:center;gap:4px;min-height:36px}
-summary {cursor:pointer;padding:8px 0}
-pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#play {min-width:96px}
+.options {display:flex;gap:16px;flex-wrap:wrap;margin:8px 0;font-size:13px;color:var(--muted)}
+.options label {display:flex;align-items:center;gap:6px;min-height:36px}
+details {margin-top:12px;border-top:1px solid var(--rule);color:var(--muted)}
+summary {cursor:pointer;padding:10px 0;font-size:12px}
+pre {white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
+@media (prefers-reduced-motion:reduce) {
+  .node {transition:none}
+  .node[data-state=active] {transform:none}
+}
 </style>
 <main>
 <header><h1 id="title">Interactive Flow</h1><button id="language">EN</button></header>

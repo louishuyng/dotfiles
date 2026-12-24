@@ -11,7 +11,10 @@
   pulse.id = 'pulse'
   pulse.setAttribute('r', 5)
   pulse.setAttribute('visibility', 'hidden')
-  svg.append(pulse)
+  const tail = document.createElementNS(ns, 'polyline')
+  tail.id = 'tail'
+  tail.setAttribute('visibility', 'hidden')
+  svg.append(tail, pulse)
 
   let lang = data.defaultLanguage === 'en' ? 'en' : 'vi'
   let route = data.routes[0]
@@ -24,7 +27,9 @@
   let startBox = full
   let endBox = full
   const tr = (vi, en) => lang === 'vi' ? vi : en
-  const clamp = x => Math.min(1, Math.max(0, x))
+  const stepSeconds = 2.3
+  const tailLength = 28
+  const spring = (seconds, omega) => seconds <= 0 ? 0 : 1 - (1 + omega * seconds) * Math.exp(-omega * seconds)
 
   function setupNode(g, id) {
     const text = g.querySelector('text')
@@ -87,6 +92,7 @@
       edge.dataset.state = !onRoute ? 'other' : i < step ? 'past' : i === step ? 'active' : 'future'
       if (onRoute && i === step) currentEdge = edge
     }
+    if (currentEdge) tail.setAttribute('points', currentEdge.getAttribute('points'))
     $('step').textContent = (index + 1) + '/' + ids.length
     $('description').textContent = data.nodes[ids[index]][lang]
     $('prev').disabled = step === 0
@@ -97,22 +103,28 @@
     const index = Math.min(route.steps.length - 1, Math.floor(position))
     if (index !== step) highlight(index)
     const part = position - index
-    const t = playing ? clamp(part / .36) : 1
-    const ease = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2
+    const seconds = part * stepSeconds / Number($('speed').value)
+    const ease = playing ? spring(seconds, 7) : 1
     svg.setAttribute('viewBox', endBox.map((v, i) => startBox[i] + (v - startBox[i]) * ease).join(' '))
     const moving = currentEdge && (!reduced.matches || $('camera').checked)
     pulse.setAttribute('visibility', moving ? 'visible' : 'hidden')
+    tail.setAttribute('visibility', moving ? 'visible' : 'hidden')
     if (moving) {
-      const p = currentEdge.getPointAtLength(currentEdge.getTotalLength() * clamp((part - .12) / .78))
+      const length = currentEdge.getTotalLength()
+      const travelled = length * spring(seconds - .2, 4.5)
+      const p = currentEdge.getPointAtLength(travelled)
       pulse.setAttribute('cx', p.x)
       pulse.setAttribute('cy', p.y)
+      const trail = Math.min(travelled, tailLength)
+      tail.setAttribute('stroke-dasharray', trail + ' ' + length)
+      tail.setAttribute('stroke-dashoffset', trail - travelled)
     }
     $('timeline').value = Math.round(position / route.steps.length * 1000)
   }
 
   function tick(now) {
     if (!playing) return
-    position += Math.max(0, now - lastTime) * Number($('speed').value) / 2300
+    position += Math.max(0, now - lastTime) * Number($('speed').value) / (stepSeconds * 1000)
     lastTime = now
     if (position >= route.steps.length) {
       if (!$('repeat').checked) return seek(route.steps.length)
