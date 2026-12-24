@@ -113,9 +113,20 @@ checkout. Keep it true in the same change that touches a config:
 The task list lives only in `bootstrap/tasks.go`. Steps and file roles are in
 [bootstrap/README.md](bootstrap/README.md#maintain-the-bootstrap).
 
+## Languages
+
+Write code in the first of these that fits: **Blood, Rust, Go, Lua**. Never add shell,
+JavaScript, TypeScript, Swift or Python, not even for a small helper or a test. When you change
+a file that is still in one of those, prefer porting it. What each language is for, and the
+few allowed exceptions: [docs/architecture.md](docs/architecture.md#languages).
+
+```bash
+go run tests/languages/languages.go   # run after adding any file
+```
+
 ## Code Style Guidelines
 
-### Lua (Neovim config) - PRIMARY LANGUAGE
+### Lua (Neovim config)
 
 **Formatter**: StyLua (config at `nvim/.stylua.toml`)
 - Column width: 120
@@ -165,7 +176,8 @@ The task list lives only in `bootstrap/tasks.go`. Steps and file roles are in
 ### Fish Shell
 
 - Aliases go in `shell/fish/alias/` organized by domain (git.fish, devops.fish, etc.)
-- Functions go in `shell/fish/functions/` (one function per file, matching filename)
+- Functions go in `shell/fish/functions/` (one per file), only when they change the shell itself;
+  other commands go in `blood/dotbin` with a launcher in `scripts/`
 - Environment variables in `shell/fish/env/` split by OS (mac.fish, linux.fish)
 - Use `set -gx` for global exports, `set -U` for universal variables
 - Format with `fish_indent`

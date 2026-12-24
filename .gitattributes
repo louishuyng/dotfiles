@@ -1,2 +1,5 @@
 ai/skills/hallmark/** linguist-vendored
+shell/fish/functions/fisher.fish linguist-vendored
+shell/fish/conf.d/fish_frozen_theme.fish linguist-generated
+desktop/sketchybar/helpers/app_icons.lua linguist-generated
 *.html                     linguist-generated

@@ -71,6 +71,30 @@ truth; this table is a summary.
 Do not add a new top-level folder for one tool. Add one only when a whole new
 domain appears, and record it in an ADR.
 
+## Languages
+
+Code of our own uses the first of these that fits:
+
+| Order | Language | Use it for |
+| --- | --- | --- |
+| 1 | Blood | Commands, status segments, pickers: anything that runs programs and shapes text. Goes in `blood/dotbin` |
+| 2 | Rust | What Blood cannot do yet: macOS frameworks, windows, native libraries |
+| 3 | Go | Servers, HTTP and JSON work, bootstrap, and tests |
+| 4 | Lua | Configs whose host runs Lua: Neovim, Rex |
+
+Write no new shell, JavaScript, TypeScript, Swift or Python. Another language stays only
+where its host loads nothing else, such as Fish config or a Pi extension, or where a port is
+still due. Both kinds are listed with their reason in
+[languages.go](../tests/languages/languages.go), and
+`go run tests/languages/languages.go` fails on any other file. Extending that list needs the
+owner's agreement.
+
+- A Fish function is only for what must change the shell itself: `cd`, variables, key bindings.
+  Anything else is a [`dotbin script`](../scripts/README.md).
+- Do not commit what a tool can print, such as completions. Use `__init_cached`.
+- GitHub's language bar leaves Blood out, because GitHub does not know the language. The
+  check prints the real shares.
+
 ## Files that stay at the root
 
 Each of these is read from the repo root by a tool, so it cannot move.
@@ -112,5 +136,6 @@ location:
 | Agent Hub UI | `(cd ai/agent-hub && npm run build)` | Types and the production build |
 | Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The shared-hook adapters |
 | `dotbin` commands | `(cd tests/dotbin && go test .)` | The installed binary: tmux agents and projects, playzones, popups, `scripts/`, `raycast/` |
+| Languages | `go run tests/languages/languages.go` | Every file is in a language the [rule](#languages) allows; prints the shares |
 | Docs | `go run tests/docs/links.go` | Every relative Markdown link resolves |
 | Neovim | `nvim --headless +qa` and `stylua --check nvim/` | Startup and formatting |

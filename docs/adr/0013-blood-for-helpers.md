@@ -83,3 +83,15 @@ Neither was in daily use, so their configs, their bootstrap tasks and the `dotbi
 - The installers under `devops/` were one to five commands each. They are now documented in
   [devops/README.md](../../devops/README.md) instead of wrapped in scripts.
 - Fish config, `bootstrap.sh` and vendored scripts stay shell.
+
+## Update, 2026-12-24: a language order for the whole repo
+
+The owner set the order Blood, Rust, Go, Lua. The rule is in the
+[architecture guide](../architecture.md#languages), and
+[languages.go](../../tests/languages/languages.go) enforces it.
+
+- Generated completions were three quarters of the shell code. Fish now asks the tools for them.
+- Fish functions that ran other programs are `dotbin` commands. The 20 that shell history
+  showed unused for a year or more are gone, as are Pi extensions of apps no longer installed.
+- Still to port: the Agent Hub UI, the app switcher, SketchyBar's Swift helpers,
+  `nanoleaf-sync`, the Factory hook and the Fish greeting.
