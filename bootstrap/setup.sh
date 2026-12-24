@@ -103,7 +103,7 @@ if [[ "$platform" != debian ]]; then
   add_task editors 'Cursor + Zed + config + VSCodeVim'
 fi
 if [[ "$platform" == mac ]]; then
-  add_task agent_hub 'Agent Hub web dashboard + background login service (requires Node 24 and Portless)'
+  add_task agent_hub 'Agent Hub web dashboard + background login service (requires Node 24, Go and Portless)'
   add_task desktop 'Spaceman + SketchyBar + Raycast config + bar font'
   add_task karabiner 'Karabiner Elements + config'
   add_task extras 'GoTiengViet + Superfile + configs'
@@ -438,14 +438,16 @@ apply_task() {
     agent_hub)
       if ! $dry_run; then
         command -v node >/dev/null || fail 'Install Node 24+ before setting up Agent Hub.'
+        command -v go >/dev/null || fail 'Install Go before setting up Agent Hub.'
         command -v portless >/dev/null || fail 'Install Portless before setting up Agent Hub.'
         node -e 'if (Number(process.versions.node.split(".")[0]) < 24) process.exit(1)' || fail 'Agent Hub requires Node 24+.'
       fi
       if ! $links_only; then
         run npm --prefix "$repo_root/ai/agent-hub" ci --no-audit --no-fund
         run npm --prefix "$repo_root/ai/agent-hub" run build
-        run node "$repo_root/ai/agent-hub/scripts/setup.mjs"
-        run node "$repo_root/ai/agent-hub/scripts/service.mjs" install
+        run go -C "$repo_root/ai/agent-hub" build -trimpath -ldflags '-s -w' -o "$HOME/.local/bin/agent-hub" .
+        run "$HOME/.local/bin/agent-hub" -root "$repo_root" setup
+        run "$HOME/.local/bin/agent-hub" -root "$repo_root" service install
         # Agent Hub owns the MCP entries (ai/config/shared-setup.json), so skip the installer's own agent wiring.
         if [[ "$platform" == mac && ! -x /Applications/CuaDriver.app/Contents/MacOS/cua-driver ]]; then
           run /bin/bash -c 'installer=$(mktemp); trap '\''rm -f "$installer"'\'' EXIT; curl -fsSL https://cua.ai/driver/install.sh -o "$installer" && CUA_TELEMETRY_ENABLED=0 /bin/bash "$installer" --no-connect --no-modify-path --no-test'

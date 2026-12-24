@@ -5,6 +5,9 @@ Accepted on 2026-10-13. The owner approved building Agent Hub and subsequently c
 The Crit-specific review policy and skill set below are superseded by
 [Plannotator replaces Difit globally](0006-shared-agent-setup.md#accepted-update-plannotator-replaces-difit-globally).
 
+The Node server, its commands and its SQLite module are superseded by
+[the Go server](0014-agent-hub-server-in-go.md). The React UI stays.
+
 This proposal is for the dotfiles owner. It defines the first complete version of
 a web application for managing Codex Desktop, Claude Code, and OpenCode on this Mac.
 It records the stack, shared-skill behavior, dashboard, and login service for future maintenance and recovery. Here, “Claude” means the installed Claude Code tool.
@@ -134,10 +137,10 @@ are outside this version.
 
 ## Implementation evidence
 
-- [Repository manifest](../../ai/skills/manifest.json) and [shared configuration/sync](../../ai/agent-hub/server/config.mjs)
-- [Native Codex operations](../../ai/agent-hub/server/codex.mjs)
-- [Usage indexing](../../ai/agent-hub/server/usage.mjs)
-- [Setup and pruning](../../ai/agent-hub/scripts/setup.mjs), [service installation/rollback](../../ai/agent-hub/scripts/service.mjs), and [bootstrap task](../../bootstrap/setup.sh)
+- [Repository manifest](../../ai/skills/manifest.json) and [shared configuration/sync](../../ai/agent-hub/internal/hub/sync.go)
+- [Native Codex operations](../../ai/agent-hub/internal/hub/codex.go)
+- [Usage indexing](../../ai/agent-hub/internal/hub/usageindex.go)
+- [Setup and pruning](../../ai/agent-hub/internal/hub/setup.go), [service installation/rollback](../../ai/agent-hub/internal/hub/service.go), and [bootstrap task](../../bootstrap/setup.sh)
 - [Runbook and recovery commands](../../ai/agent-hub/README.md)
 
 ## Accepted update: repository-owned hooks and pre-PR review

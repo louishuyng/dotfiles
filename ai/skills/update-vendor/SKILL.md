@@ -29,10 +29,10 @@ that points at it.
    you update, so the diff in step 4 is only upstream's change. If it is not,
    stop and say what is there.
 
-3. **Update one vendor at a time.** From `ai/agent-hub`:
+3. **Update one vendor at a time.** Run:
 
    ```sh
-   node scripts/vendor.mjs update <name> [ref]
+   agent-hub vendor update <name> [ref]
    ```
 
    It clones upstream, lists added, changed and removed files, swaps the

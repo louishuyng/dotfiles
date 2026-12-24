@@ -49,6 +49,15 @@ The status helper and several command-line tools run on
 
 [How it was measured, and why ripgrep and awk stay →](docs/performance/blood-2026-12-24.md)
 
+## Agent Hub, Node to Go
+
+[Agent Hub](ai/agent-hub/README.md), the local dashboard for coding agents, runs on a
+Go server.
+
+[![Agent Hub as a login service, Node against Go: a 7-day usage report drops from 1,722 to 313 ms, the first index of 2 GB of history from 33 to 4 seconds, and memory from 884 to 220 MiB](docs/images/agent-hub-benchmark.svg)](docs/performance/agent-hub-2026-12-24.md)
+
+[How it was measured →](docs/performance/agent-hub-2026-12-24.md)
+
 ## Set up
 
 Configs retain personal paths and Git identity. Review them before applying.

@@ -4,28 +4,29 @@ Open **http://agent-hub.localhost:1355** to manage this Mac's agent setup. This 
 
 **LX14-AI-Skills** is the repository library at [`ai/skills`](../skills). Its [`manifest.json`](../skills/manifest.json) defines the enabled set. Codex Desktop consumes this library; its discovered catalogue does not define the shared source.
 
-The local React/TypeScript app has seven pages: **Dashboard** (recorded activity), **Agents** (detected tools and their capabilities), **Skills**, **Hooks**, **MCP servers**, **Plugins**, and **Instructions**. Daily and Monday-based weekly metrics come from Codex, Claude Code, OpenCode v2, and Pi history. The Agents page lists installed tools first; the rest of the 21-tool catalogue is collapsed below it.
+A Go server, one binary at `~/.local/bin/agent-hub`, reads and writes the agent files. Its React/TypeScript UI has seven pages: **Dashboard** (recorded activity), **Agents** (detected tools and their capabilities), **Skills**, **Hooks**, **MCP servers**, **Plugins**, and **Instructions**. Daily and Monday-based weekly metrics come from Codex, Claude Code, OpenCode v2, and Pi history. The Agents page lists installed tools first; the rest of the 21-tool catalogue is collapsed below it.
 
 ## Run and update
 
-Requires macOS, Node 24+, Portless, and Codex CLI with app-server support.
+Requires macOS, Go 1.27+, Node 24+ (UI build and Portless), Portless, and Codex CLI with app-server support.
 
 ```sh
 cd ~/.dotfiles/ai/agent-hub
 npm ci
 npm run build
-node scripts/setup.mjs
-npm run service -- install
-npm run service -- status
+go build -trimpath -ldflags '-s -w' -o ~/.local/bin/agent-hub .
+agent-hub setup
+agent-hub service install
+agent-hub service status
 ```
 
-Two user LaunchAgents start the isolated Portless proxy and compiled application at login. Both restart after failures. The proxy binds loopback on port 1355 and uses its own state directory; other Portless apps retain their settings. Rebuild after source changes, then run `npm run service -- restart`.
+Two user LaunchAgents start the isolated Portless proxy and compiled application at login. Both restart after failures. The proxy binds loopback on port 1355 and uses its own state directory; other Portless apps retain their settings. Rebuild after source changes, then run `agent-hub service restart`. Every command takes the repository from `-root`, which defaults to `~/.dotfiles`; `agent-hub -h` lists them.
 
-To use **http://agent-hub.localhost** without a port, run `npm run service -- clean-url` in Terminal and enter your macOS administrator password when Portless requests it. This installs Portless's system startup service on loopback HTTP port 80, replaces the user proxy, and keeps the application running under your user at login. It requires an available port 80 and refuses to replace a system Portless service using another state directory. Subsequent installs preserve the clean URL. Uninstalling this system proxy also requires administrator authorization. No TLS certificate is installed.
+To use **http://agent-hub.localhost** without a port, run `agent-hub service clean-url` in Terminal and enter your macOS administrator password when Portless requests it. This installs Portless's system startup service on loopback HTTP port 80, replaces the user proxy, and keeps the application running under your user at login. It requires an available port 80 and refuses to replace a system Portless service using another state directory. Subsequent installs preserve the clean URL. Uninstalling this system proxy also requires administrator authorization. No TLS certificate is installed.
 
 Setup reads the repository manifest and applies its global enabled set before installing the service. The dotfiles bootstrap runs the same dependency/build/setup/service sequence with `bash bootstrap/bootstrap.sh --tasks agent_hub` (use the wrapper's `--help` for platform/preview flags).
 
-For development, run `npm start` and `npm run dev` in separate terminals. The Vite development UI proxies `/api` to the local service on port 4310.
+For development, run `npm start` (the server from source) and `npm run dev` in separate terminals. The Vite development UI proxies `/api` to the local service on port 4310.
 
 ## Shared skills and configuration
 
@@ -49,7 +50,7 @@ incomplete parity. Shared command hooks map supported tool-use and completion
 events; prompt-submit exists for Claude, Codex, and Grok Build. Approval-request events exist for Claude and Codex only. Grok ignores hook stdout, so context policies are also written to `~/.grok/rules/agent-hub.md`. ADHD, Ponytail, and the conditional `ui-frontend` workflow default
 on. The Hooks workspace stores global defaults and per-agent opt-outs while
 keeping one shared body for each hook.
-Context hooks run in Codex, Claude, Gemini, Cursor, OpenCode, Pi, omp, and Grok Build. Commands receive native JSON; they
+Context hooks run in Codex, Claude, Gemini, Cursor, OpenCode, Pi, omp, and Grok Build, and each one calls the `agent-hub` binary: without it, agents start without the shared context. Commands receive native JSON; they
 must handle each runtime's payload and output contract. Unsupported agents and
 events remain visible. Restart agents after configuration changes and use their
 native tools to check connections, OAuth, and project overrides.
@@ -73,7 +74,7 @@ A check is **synced** when every enabled skill resolves to the shared library fo
 
 Setup suppresses competing global skill sources where supported. OpenCode's explicit vendor roots can override shared files; their configuration is backed up before removal. Pi package registrations use `skills: []`, and old global skill roots are excluded while extensions remain enabled. Claude plugins can bundle skills and hooks: disabling those plugins to remove extra skills also removes their hooks. Obtain owner agreement for that trade-off; keep exact Claude parity unverified while approval or audit remains incomplete.
 
-After the owner accepts the coupled Claude hook removal, `node scripts/setup.mjs --strict-plugins` records that consent and disables skill-providing Claude plugins. Without that flag or recorded consent, setup preserves those plugins and reports any resulting mismatch.
+After the owner accepts the coupled Claude hook removal, `agent-hub setup --strict-plugins` records that consent and disables skill-providing Claude plugins. Without that flag or recorded consent, setup preserves those plugins and reports any resulting mismatch.
 
 Native plugins and hook formats remain separate from the library. Sharing instructions does not provide an unavailable connector or lifecycle runtime. SuperGrok web has no local skill or subscription-usage bridge. Catalogue-only tools use their native application until an adapter exists.
 
@@ -118,9 +119,9 @@ The API binds loopback, checks Host and Origin, and requires an in-memory token 
 ## Inspect, restore, and remove
 
 ```sh
-npm test
-npm run service -- status
-npm run service -- restart
+go test ./...
+agent-hub service status
+agent-hub service restart
 ```
 
 Inspect `~/.local/share/agent-hub/logs/dev.agent-hub.error.log` and `dev.agent-hub.proxy.error.log` if the URL fails. Use the editor's backup selector to restore a document after confirming its target and backup timestamp.
@@ -128,15 +129,15 @@ Inspect `~/.local/share/agent-hub/logs/dev.agent-hub.error.log` and `dev.agent-h
 To undo skill-root sharing, stop the background jobs first, then restore preserved roots:
 
 ```sh
-npm run service -- uninstall
-npm run service -- restore-skills
+agent-hub service uninstall
+agent-hub service restore-skills
 ```
 
 Uninstall removes only the two login services. Configuration, skill sources, backups, and usage data remain. `restore-skills` recovers an interrupted sync journal and refuses to overwrite a root changed outside Agent Hub. It restores shared roots; separately restore native-source suppression settings from their configuration backups and removed repository folders from the private recovery backup. Review those changes before restarting agents.
 
-Login configuration and immediate restart are tested without ending the desktop session. A real logout/login remains an owner check. Node's SQLite API is currently experimental; the cache is rebuildable.
+Login configuration and immediate restart are tested without ending the desktop session. A real logout/login remains an owner check. The usage cache is rebuildable.
 
-See [the accepted architecture decision](../../docs/adr/0003-local-agent-hub.md) and [icon attribution](public/icons/ATTRIBUTION.md).
+See [the accepted architecture decision](../../docs/adr/0003-local-agent-hub.md), [why the server is Go](../../docs/adr/0014-agent-hub-server-in-go.md), [its measurements](../../docs/performance/agent-hub-2026-12-24.md), and [icon attribution](public/icons/ATTRIBUTION.md).
 
 ## Repository-owned global configuration
 
@@ -168,7 +169,7 @@ ref. **Sync native** installs or updates the Claude and Grok plugins from
 upstream's latest version, not the reviewed vendored commit, so it asks first. Preview
 rejects upstream symlinks, because agents follow vendored paths. Agent Hub
 never commits: review `git diff ai/vendor` first, because vendored prompts run
-in every agent. `node scripts/vendor.mjs update <name> [ref]` runs the preview and
+in every agent. `agent-hub vendor update <name> [ref]` runs the preview and
 apply steps from Terminal; it leaves native plugins alone. The `update-vendor`
 library skill wraps that command with a review of the diff and each vendor's
 checks.
@@ -186,7 +187,7 @@ templates, and the licences are vendored; the example gallery is left out.
 `scripts/report_issue.py` is excluded in `vendor.json`: it files issues upstream
 from the owner's GitHub account.
 Update it from **Plugins → Vendored plugins** or with
-`node scripts/vendor.mjs update diagram-design [ref]`, then run
+`agent-hub vendor update diagram-design [ref]`, then run
 `python3 ai/skills/architect-report/scripts/check_report.py ai/skills/architect-report/assets/report.html`
 to confirm the shipped template still passes the updated gates.
 

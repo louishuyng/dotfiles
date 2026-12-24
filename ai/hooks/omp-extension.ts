@@ -1,11 +1,11 @@
 import type { ExtensionAPI } from '@oh-my-pi/pi-coding-agent';
 import { matchesKey } from '@oh-my-pi/pi-tui';
-import { aiRoot, hookContexts } from './context.mjs';
+import { hookContexts } from './context.mjs';
 
 export default function (omp: ExtensionAPI) {
   omp.on('before_agent_start', async event => {
     // omp has no Agent Hub id of its own; it follows Pi's per-agent hook toggles.
-    const contexts = await hookContexts(aiRoot, 'pi');
+    const contexts = await hookContexts('pi');
     if (contexts.length) return { systemPrompt: event.systemPrompt + '\n\n' + contexts.join('\n\n') };
   });
 
