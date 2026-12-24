@@ -33,6 +33,9 @@ right = 0
 "alt+f" = "fullscreen"
 "alt+shift+f" = "float"
 "alt+0" = "balance"
+# Built-in Option+digit switches workspaces; free these for CleanShot X capture.
+"alt+4" = "none"
+"alt+shift+4" = "none"
 # Directional focus skips floating windows; next/prev cycles tiles then floats.
 "alt+h" = "focus prev"
 "alt+l" = "focus next"
