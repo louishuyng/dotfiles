@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene Preview</title>
+<style>
+/*FONTS*/
+/*CSS*/
+body { margin: 0; background: #0a0a0a; color: #edece7; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+nav button { min-height: 44px; padding: 0 16px; border: 1px solid #6b6b6b; background: none; color: #edece7; font: 400 15px "OpenMono Kinky", ui-monospace, monospace; cursor: pointer; }
+nav button[aria-pressed="true"] { background: #edece7; color: #0a0a0a; }
+nav button:focus-visible { outline: 2px solid #ff8fb1; outline-offset: 3px; }
+</style>
+<main>
+  <nav aria-label="Cases"></nav>
+  <div data-scene></div>
+</main>
+<script>/*ENGINE*/</script>
+<script>/*SCENE*/</script>
+<script>
+  const stage = sceneArt.mount(document.querySelector('[data-scene]'));
+  const tabs = document.querySelector('nav');
+  for (const [id, label] of Object.entries(sceneArt.scene.cases)) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.textContent = label;
+    tab.setAttribute('aria-pressed', !tabs.childElementCount);
+    tab.addEventListener('click', () => {
+      for (const other of tabs.children) other.setAttribute('aria-pressed', other === tab);
+      stage.play(id);
+    });
+    tabs.append(tab);
+  }
+</script>
+</html>

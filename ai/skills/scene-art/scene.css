@@ -1,0 +1,10 @@
+[data-scene] { color: #edece7; font: 400 15px/1.6 "OpenMono Kinky", "IBM Plex Mono", ui-monospace, monospace; }
+[data-scene] canvas { display: block; width: 100%; aspect-ratio: 640 / 400; background: #0a0a0a; }
+.scene-beat { min-height: 3.2em; margin: 12px 0; max-width: 64ch; }
+.scene-time { display: flex; align-items: center; gap: 16px; }
+.scene-time button { min-height: 44px; padding: 0 16px; border: 1px solid #6b6b6b; background: none; color: inherit; font: inherit; cursor: pointer; }
+.scene-time button[hidden] { display: none; }
+.scene-time button:hover { border-color: #edece7; }
+.scene-time input { flex: 1; min-width: 0; height: 44px; accent-color: #edece7; cursor: pointer; }
+.scene-time :focus-visible { outline: 2px solid #ff8fb1; outline-offset: 3px; }
+@media print { .scene-time { display: none; } }

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Scene Frames</title>
+<style>
+/*FONTS*/
+body { display: grid; grid-template-columns: repeat(4, 480px); gap: 8px; margin: 8px; background: #333; color: #edece7; font: 400 12px/1.4 "OpenMono Kinky", ui-monospace, monospace; }
+figure { margin: 0; background: #0a0a0a; }
+canvas { display: block; width: 480px; height: 300px; }
+figcaption { height: 34px; padding: 4px 8px; overflow: hidden; }
+</style>
+<script>addEventListener('error', event => console.log(`SCENE FAIL ${event.message} (line ${event.lineno})`));</script>
+<script>/*ENGINE*/</script>
+<script>/*SCENE*/</script>
+<script>
+  const SAMPLES = 24;
+  const PHONE = 340;
+  const TIMES = [/*TIMES*/];
+  const { WIDTH, HEIGHT, ink, scene, createPlate } = sceneArt;
+  const report = (level, text) => console.log(`SCENE ${level} ${text}`);
+  const drawLabel = ink.label;
+  let labels = [];
+
+  ink.label = (c, text, x, y, options = {}) => {
+    drawLabel(c, text, x, y, options);
+    if (c.globalAlpha < 0.3 || !String(text).trim()) return;
+    const { align = 'left' } = options;
+    const size = parseFloat(c.font.match(/([\d.]+)px/)[1]);
+    const width = c.measureText(text).width;
+    const left = x - (align === 'center' ? width / 2 : align === 'right' ? width : 0);
+    const matrix = c.getTransform();
+    const scale = c.canvas.width / WIDTH;
+    const start = matrix.transformPoint({ x: left, y: y - size * 0.75 });
+    const stop = matrix.transformPoint({ x: left + width, y: y + size * 0.2 });
+    labels.push({ text, x0: start.x / scale, y0: start.y / scale, x1: stop.x / scale, y1: stop.y / scale });
+  };
+
+  function checkLabels(where, found) {
+    const note = text => found.has(text) || found.set(text, where);
+    labels.forEach((a, i) => {
+      if (a.x0 < 0 || a.y0 < 0 || a.x1 > WIDTH || a.y1 > HEIGHT) note(`"${a.text}" leaves the picture`);
+      for (const b of labels.slice(i + 1)) {
+        const across = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+        const down = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+        if (across > 1 && down > 1) note(`"${a.text}" covers "${b.text}"`);
+      }
+    });
+  }
+
+  function changed(a, b) {
+    let count = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) > 40 || Math.abs(a[i + 3] - b[i + 3]) > 40) count++;
+    }
+    return count;
+  }
+
+  function checkCase(name) {
+    const canvas = document.createElement('canvas');
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    const c = canvas.getContext('2d', { willReadFrequently: true });
+    const frame = createPlate(canvas, scene.step ?? 2.5);
+    const end = scene.end(name);
+    const beats = scene.beats(name);
+    const found = new Map();
+    const costs = [];
+    const frames = [];
+    if (!(end >= 2 && end <= 20)) report('FAIL', `${name}: end is ${end}s, keep it between 2 and 20`);
+    if (beats[0][0] !== 0) report('FAIL', `${name}: the first beat must start at 0`);
+    if (beats.some(([from], i) => from > end || (i && from <= beats[i - 1][0]))) report('FAIL', `${name}: beats must rise and start before ${end}s`);
+    for (let i = 0; i <= SAMPLES; i++) {
+      const time = end * i / SAMPLES;
+      labels = [];
+      const start = performance.now();
+      frame(scene, time, name);
+      costs.push(performance.now() - start);
+      checkLabels(`${name} at ${time.toFixed(1)}s`, found);
+      frames.push(c.getImageData(0, 0, WIDTH, HEIGHT).data);
+      labels = [];
+      frame(scene, time, name, PHONE);
+      checkLabels(`${name} at ${time.toFixed(1)}s on a phone`, found);
+    }
+    const middle = SAMPLES / 2;
+    frame(scene, end * middle / SAMPLES, name);
+    if (changed(frames[middle], c.getImageData(0, 0, WIDTH, HEIGHT).data)) report('FAIL', `${name}: the same time gives two pictures, so draw() keeps state or uses Math.random()`);
+    const still = frames.slice(1).filter((data, i) => changed(data, frames[i]) < 60).length;
+    if (still > SAMPLES / 2) report('FAIL', `${name}: ${still} of ${SAMPLES} steps do not move`);
+    if (changed(frames[0], frames.at(-1)) < 600) report('FAIL', `${name}: the last frame looks like the first`);
+    for (const [text, where] of found) report('FAIL', `${where}: label ${text}`);
+    costs.sort((a, b) => a - b);
+    report('INFO', `${name}: ${end}s, ${still} still steps, slowest frame ${costs.at(-1).toFixed(1)}ms`);
+    return frames.at(-1);
+  }
+
+  function sheet(name) {
+    const end = scene.end(name);
+    const times = TIMES.length ? TIMES.map(time => Math.min(time, end)) : [0.12, 0.4, 0.68, 1].map(part => part * end);
+    for (const time of times) {
+      const figure = document.createElement('figure');
+      const canvas = document.createElement('canvas');
+      const caption = document.createElement('figcaption');
+      canvas.width = 960;
+      canvas.height = 600;
+      createPlate(canvas, scene.step ?? 2.5)(scene, time, name);
+      caption.textContent = `${name} ${time.toFixed(1)}s: ${scene.beats(name).findLast(([from]) => time >= from)[1]}`;
+      figure.append(canvas, caption);
+      document.body.append(figure);
+    }
+  }
+
+  document.fonts.load('500 14px "OpenMono Kinky"').then(() => {
+    const names = Object.keys(scene.cases);
+    const ends = names.map(checkCase);
+    ends.forEach((data, i) => ends.slice(i + 1).forEach((other, j) => {
+      if (changed(data, other) < 600) report('FAIL', `${names[i]} and ${names[i + j + 1]} end on the same picture`);
+    }));
+    names.forEach(sheet);
+    report('DONE', names.length);
+  }).catch(error => report('FAIL', error.stack.replaceAll('\n', ' ')));
+</script>
+</html>

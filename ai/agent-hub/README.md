@@ -219,6 +219,14 @@ gallery. It needs its npm dependencies: after a fresh clone or an update, run
 to confirm it renders. `node_modules` is ignored by Git. It supports six
 diagram types; a `gantt` stays a Mermaid block.
 
+## Scenes drawn for one page
+
+The [scene-art](../skills/scene-art/SKILL.md) library skill draws one animated
+halftone scene for a page's own claim. `architect-report` opens with one, and
+`explain-it` and `learn` embed one when the mechanism happens over time. Its
+`scene.go` needs Go and Google Chrome to check the frames:
+`go run ai/skills/scene-art/scene.go frames ai/skills/scene-art/examples/tank.js /tmp/tank.png`.
+
 ## Interactive lessons
 
 [Learn](../skills/learn/SKILL.md) combines the original Learn and Teach references with [Diagram Design](../skills/diagram-design/SKILL.md). Each lesson is one standalone HTML file.
