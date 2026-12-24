@@ -1,5 +1,5 @@
 /// The ⌘K menu: pin an app to the shelf or move it to the Trash.
-namespace appswitcher
+namespace muoi
 
 const MENU_W: f32 = 268.0
 const MENU_ROW: f32 = 30.0

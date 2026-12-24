@@ -1496,7 +1496,7 @@
                         ]
                     },
                     {
-                        "description": "left_command + right_command opens AppSwitcher",
+                        "description": "left_command + right_command opens Muỗi",
                         "manipulators": [
                             {
                                 "from": {
@@ -1504,7 +1504,7 @@
                                     "modifiers": { "mandatory": ["left_command"] }
                                 },
                                 "to": [
-                                    { "shell_command": "pkill -USR1 -x AppSwitcher || open -a ~/Applications/AppSwitcher.app" }
+                                    { "shell_command": "pkill -USR1 -x Muoi || open -a ~/Applications/Muoi.app" }
                                 ],
                                 "type": "basic"
                             },
@@ -1514,7 +1514,7 @@
                                     "modifiers": { "mandatory": ["right_command"] }
                                 },
                                 "to": [
-                                    { "shell_command": "pkill -USR1 -x AppSwitcher || open -a ~/Applications/AppSwitcher.app" }
+                                    { "shell_command": "pkill -USR1 -x Muoi || open -a ~/Applications/Muoi.app" }
                                 ],
                                 "type": "basic"
                             }

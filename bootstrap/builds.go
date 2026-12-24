@@ -11,7 +11,7 @@ const iconFont = "Library/Fonts/sketchybar-app-font.ttf"
 
 // rebuild runs one part of the setup again, without a plan.
 func rebuild(repo, part string) error {
-	builds := map[string]func(*setup){"helpers": buildHelpers, "icons": buildIcons, "appswitcher": buildAppSwitcher}
+	builds := map[string]func(*setup){"helpers": buildHelpers, "icons": buildIcons, "muoi": buildMuoi}
 	build, ok := builds[part]
 	if !ok {
 		return fmt.Errorf("Unknown option: %s (see --help).", part)
@@ -40,18 +40,18 @@ func buildHelpers(s *setup) {
 	s.sign(app, folder+"/wifiscan.plist")
 }
 
-func buildAppSwitcher(s *setup) {
-	folder := s.inRepo("desktop/appswitcher")
-	app := s.inHome("Applications/AppSwitcher.app")
-	program := app + "/Contents/MacOS/AppSwitcher"
+func buildMuoi(s *setup) {
+	folder := s.inRepo("desktop/muoi")
+	app := s.inHome("Applications/Muoi.app")
+	program := app + "/Contents/MacOS/Muoi"
 	compiler := s.bloodCompiler(folder)
 	s.runIn(folder, compiler, "pkg", "fetch")
 	s.run("mkdir", "-p", filepath.Dir(program), app+"/Contents/Resources")
-	s.bloodBuild(compiler, folder, "appswitcher.main", program)
+	s.bloodBuild(compiler, folder, "muoi.main", program)
 	s.run("cp", folder+"/AppIcon.icns", app+"/Contents/Resources/AppIcon.icns")
 	s.sign(app, folder+"/Info.plist")
 	if s.err == nil {
-		_ = exec.Command("pkill", "-x", "AppSwitcher").Run()
+		_ = exec.Command("pkill", "-x", "Muoi").Run()
 		s.success("Built %s. Press both ⌘ keys to open it.", app)
 	}
 }

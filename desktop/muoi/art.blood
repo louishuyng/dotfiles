@@ -1,5 +1,5 @@
 /// Pixel art made as RGBA: the dithered icon style, the moon, the header drop, and the stars.
-namespace appswitcher
+namespace muoi
 
 pub const INK: u32 = 0xf2f2f2
 pub const MUTED: u32 = 0x8a8a8a
@@ -35,8 +35,22 @@ fn styled_icon(rgba: Vec<u8>, px: u64) -> Vec<u8> {
     out
 }
 
-/// The header mark, 8 x 10 cells: `#` full accent, `+` accent at 45%, `.` clear.
-pub const DROP: [str; 10] = ["...##...", "...##...", "..####..", "..####..", ".##+###.", "##+#####", "########", "########", ".######.", "..####.."]
+/// The header mark, a mosquito in 15 x 12 cells: `#` blood, `+` dark blood, `o` body, `l` legs,
+/// `w` and `v` wings, `.` clear.
+pub const MOSQUITO: [str; 12] = [
+    "...ww..ww......",
+    "...wvw.wvw.....",
+    "....wvwwvw...l.",
+    ".....wvwvw..l..",
+    "......wooo.l...",
+    "..l####oooo##..",
+    ".l#+##+ooooo#..",
+    ".##+##+l.l.oo..",
+    ".#+##..l.l...o.",
+    ".###..l..l...o.",
+    "......l...l...#",
+    ".....l....l...#"
+]
 
 /// A tiny linear congruential generator: the art is the same on every launch.
 struct Lcg { state: u64 }

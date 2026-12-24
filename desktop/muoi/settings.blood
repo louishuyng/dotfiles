@@ -1,5 +1,5 @@
 /// The ⌘, view: lists the shortcuts and records new ones.
-namespace appswitcher
+namespace muoi
 
 pub struct Settings { open: bool = false, sel: u64 = 0, recording: bool = false }
 

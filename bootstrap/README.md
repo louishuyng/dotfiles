@@ -242,7 +242,7 @@ in the same commit as the config it installs.
 | `main.go`, `prompt.go`, `plan.go` | Options, numbered prompts, and the review and apply steps |
 | `tasks.go`, `tasks_*.go` | The task list, and one function per task |
 | `install.go`, `engine.go`, `host.go` | Package managers and upstream installers; running commands, links, backups |
-| `builds.go` | `helpers`, `icons` and `appswitcher`: `barkit`, the bar's app font and the app switcher |
+| `builds.go` | `helpers`, `icons` and `muoi`: `barkit`, the bar's app font and Muỗi, the app switcher |
 | `screen.go`, `view.go`, `job.go` | Setup screen: keys and state, drawing, and the program run again as a job |
 | `*_test.go` | Checks; `fakes_test.go` holds the stand-in commands |
 

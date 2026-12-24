@@ -35,7 +35,7 @@ Examples:
 Rebuild one part:
   bash bootstrap/bootstrap.sh helpers      SketchyBar's barkit and Wi-Fi app
   bash bootstrap/bootstrap.sh icons        SketchyBar's app font and icon map
-  bash bootstrap/bootstrap.sh appswitcher  The app switcher
+  bash bootstrap/bootstrap.sh muoi         Muỗi, the app switcher
 `
 
 var taskList = regexp.MustCompile(`^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$`)

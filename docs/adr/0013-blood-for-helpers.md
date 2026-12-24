@@ -123,17 +123,19 @@ and `WifiScan.app`. The app switcher is Rust. Medians of 40 runs in milliseconds
 
 ## Update, 2026-12-24: the app switcher is Blood
 
-The app switcher is now Blood on [pkg/ui](https://blood-lang.org/), so the repo has no Rust left.
+The app switcher, now named Muỗi (`desktop/muoi/`), is Blood on [pkg/ui](https://blood-lang.org/),
+so the repo has no Rust left.
 pkg/ui draws the panel itself, so no AppKit view is subclassed. A few `objc` calls cover what
-pkg/ui lacks: app icons, the mouse position, screen frames and the window's alpha.
+pkg/ui lacks: app icons, the mouse position and screen frames.
 
 - The switcher stays running with its panel hidden, because starting the process is most of the cost
-  of opening. The Karabiner shortcut runs `pkill -USR1 -x AppSwitcher || open -a …`: the signal shows
+  of opening. The Karabiner shortcut runs `pkill -USR1 -x Muoi || open -a …`: the signal shows
   or hides the panel, and the first use after login starts the process.
-- Median time until the panel is fully opaque, 120 ms fade included: 587 ms from a new process (10
-  runs), 229 ms from the signal (19 runs).
+- The panel appears without a fade. macOS often held the window's alpha changes back for half a
+  second, mostly with Raycast open: 24 opens with the fade took 206 to 1166 ms to become opaque, and
+  24 without it took 106 to 186 ms.
 - pkg/ui gives the app no reopen event, so `open -a` does nothing while the switcher is running.
-- The app folders are read after the fade, so a newly installed app appears just after the panel does.
+- The app folders are read after the panel is shown, so a newly installed app appears just after the panel does.
 - The binary is 2.1 MB, up from 0.45 MB.
 - ⌘, opens settings that change the shortcuts, saved in the app's defaults under `keys`. A custom
   shortcut that opens the switcher is registered by the app itself, so it works only while the

@@ -22,7 +22,7 @@ nvim/              Neovim config (Lua) - the largest and most actively edited co
 shell/             Shells and what they load (fish/, nushell/, starship/, atuin/, mise/)
 terminals/         Terminal emulators, multiplexers, session tools (ghostty/, tmux/, rex/, sesh/)
 editors/           Editors other than Neovim (doom/, zed/, cursor/, ideavim/)
-desktop/           macOS desktop (spaceman/, sketchybar/, karabiner/, appswitcher/, wallpapers/)
+desktop/           macOS desktop (spaceman/, sketchybar/, karabiner/, muoi/, wallpapers/)
 tools/             Other command-line tools (git/, gh-dash/, yazi/, k9s/, superfile/, irb/, vimium/)
 ai/                Agent instructions, skills, hooks, and per-agent config (opencode/, pi/, agent-hub/)
 bootstrap/         Machine setup: bootstrap.sh (entry), Go program (tasks, engine, setup screen)

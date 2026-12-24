@@ -1,5 +1,5 @@
 /// The app list: bundles on disk, the pinned shelf, and the fuzzy ranking.
-namespace appswitcher
+namespace muoi
 
 pub struct App {
     name: str

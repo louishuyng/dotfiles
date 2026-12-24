@@ -1,6 +1,6 @@
-/// Keyboard app switcher on pkg/ui: one non-activating floating panel. The process stays running
+/// Muỗi, a keyboard app switcher on pkg/ui: one non-activating floating panel. The process stays running
 /// with the panel hidden; SIGUSR1 shows or hides it and SIGTERM quits.
-namespace appswitcher
+namespace muoi
 
 const W: f32 = 560.0
 const H: f32 = 520.0
@@ -162,7 +162,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         motion: if s.reduced { ui.MotionPref.Reduced } else { ui.MotionPref.Full }
         capacity: 2048
     }
-    sh.window_with(Win.Panel, "AppSwitcher", spec)
+    sh.window_with(Win.Panel, "Muỗi", spec)
     sh.on_change(|info| Msg.Focus(info.focused))
     if s.signal_fd >= 0 { sh.fd(s.signal_fd, .Signal) }
     if s.dragging && s.screen.w > 0.0 {
@@ -200,26 +200,35 @@ fn look(mut v: ui.View<Msg>) -> Look {
     }
 }
 
-/// The header mark: `DROP` drawn as runs of 1.5 pt cells, whole device pixels on a 2x screen.
+fn mark_ink(cell: u8) -> ui.Color {
+    match cell {
+        35u8 => c(ACCENT)
+        43u8 => tint(ACCENT, 0.45)
+        111u8 => c(INK)
+        108u8 => c(MUTED)
+        119u8 => c(0x626264)
+        _ => c(0x3e3e40)
+    }
+}
+
+/// The header mark: `MOSQUITO` drawn as runs of 1 pt cells.
 fn mark(mut v: ui.View<Msg>) {
-    let cell: f32 = 1.5
-    let full = v.style(ui.Style { bg: .Some(c(ACCENT)) })
-    let half = v.style(ui.Style { bg: .Some(tint(ACCENT, 0.45)) })
-    v.col("mark", ui.Box { w: .Fixed(8.0 * cell), h: .Fixed(10.0 * cell) }) { mut v =>
+    let cols: u64 = 15
+    v.col("mark", ui.Box { w: .Fixed(cols.to_f32()), h: .Fixed(12.0) }) { mut v =>
         v.decorative()
-        for r in 0..10u64 {
-            let line = DROP[r]
-            v.row_ix(r, ui.Box { w: .Fill, h: .Fixed(cell) }) { mut v =>
+        for r in 0..12u64 {
+            let line = MOSQUITO[r]
+            v.row_ix(r, ui.Box { w: .Fill, h: .Fixed(1.0) }) { mut v =>
                 let i: u64 = 0
-                while i < 8 {
+                while i < cols {
                     let b = std.text.byte(line, i)
                     let j = i
-                    while j < 8 && std.text.byte(line, j) == b { j += 1 }
-                    let w = ui.Sizing.Fixed { pt: (j - i).to_f32() * cell }
+                    while j < cols && std.text.byte(line, j) == b { j += 1 }
+                    let w = ui.Sizing.Fixed { pt: (j - i).to_f32() }
                     if b == 46u8 {
                         v.spacer("s$i", w, .Fill)
                     } else {
-                        v.rect("p$i", ui.Box { style: if b == 35u8 { full } else { half }, w, h: .Fill })
+                        v.rect("p$i", ui.Box { style: v.style(ui.Style { bg: .Some(mark_ink(b)) }), w, h: .Fill })
                     }
                     i = j
                 }
@@ -547,15 +556,12 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
     let ready = false
     let coloured: Vec<u64> = []
     let next_icon: u64 = 0
-    let fade_from: u64 = 0
-    let fading = false
     let hotkey: Option<Chord> = .None
     let scan_due = false
     let center = read_center()
-    let rest = origin_at(center)
-    s.origin = rest
+    s.origin = origin_at(center)
     let start_mouse = ui.app.Point { x: 0.0, y: 0.0 }
-    let start_origin = rest
+    let start_origin = s.origin
     while r.next(mut s, shell, draw, on) {
         let pool = Mac.push_pool()
         defer Mac.pop_pool(pool)
@@ -564,7 +570,6 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
             s.drag_begin = false
             start_mouse = mouse()
             start_origin = s.origin
-            if fading { fading = false; if panel_window() is .Some(pw) { Mac.set_alpha(pw, 1.0) } }
         }
         if s.dragging { drag_to(mut s, start_mouse, start_origin) }
         if s.drag_end {
@@ -572,43 +577,27 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
             center = save_center(s.origin)
         }
         if s.done && s.shown {
-            // Alpha takes effect at once; the window itself is ordered out on the next turn.
-            if panel_window() is .Some(pw) { Mac.set_alpha(pw, 0.0) }
             s.shown = false
             s.had_focus = false
             s.dragging = false
-            fading = false
             restore_input(input)
             input = .None
             if s.launch.len() > 0 { open_app(s.launch) }
             s.launch = ""
+            // Clears the last search now, so the next open does not start with a frame of it.
+            refresh(mut s)
             r.invalidate(Win.Panel)
         }
         s.done = false
         if s.wanted && r.is_open(Win.Panel) {
             s.wanted = false
             if ready { refresh(mut s) }
-            // Reading the app folders takes longer than the rest of opening, so it waits for the fade.
             scan_due = ready
             input = use_latin_input()
-            rest = origin_at(center)
-            s.origin = rest
-            // Fade in over 120 ms while dropping the 8 pt lift. Reduced motion shows it in place.
-            if panel_window() is .Some(pw) { Mac.set_alpha(pw, if s.reduced { 1.0 } else { 0.0 }) }
-            if !s.reduced {
-                s.origin = ui.app.Point { x: rest.x, y: rest.y + 8.0 }
-                fading = true
-                fade_from = std.sys.Clock.now()
-            }
+            s.origin = origin_at(center)
+            // No fade: macOS can hold a window's alpha changes back for half a second.
             s.shown = true
             if ready { let _ = r.send(mut s, Win.Panel, .Boot, on) }
-            r.invalidate(Win.Panel)
-        } else if fading {
-            let t = std.num.min<f32>(1.0, (std.sys.Clock.now() - fade_from).to_f32() / 120_000_000.0)
-            let e = 1.0 - (1.0 - t) * (1.0 - t)
-            if panel_window() is .Some(pw) { Mac.set_alpha(pw, e.to_f64()) }
-            s.origin = ui.app.Point { x: rest.x, y: rest.y + 8.0 * (1.0 - e) }
-            if t >= 1.0 { fading = false }
             r.invalidate(Win.Panel)
         } else if scan_due {
             scan_due = false
@@ -645,7 +634,7 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
             }
             r.invalidate(Win.Panel)
         }
-        let busy = fading || scan_due || !ready || next_icon < icons.len()
+        let busy = scan_due || !ready || next_icon < icons.len()
         r.set_idle_wait_ms(if busy { 4 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
     }
     restore_input(input)

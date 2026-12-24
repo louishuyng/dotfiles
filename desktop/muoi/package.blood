@@ -1,7 +1,7 @@
 Package {
-    name: "appswitcher"
+    name: "muoi"
     version: "0.1.0"
-    entry: "appswitcher.main"
+    entry: "muoi.main"
     toolchain: "0.0.22"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
@@ -41,8 +41,6 @@ Package {
             "frame",
             "visibleFrame",
             "sharedApplication",
-            "windows",
-            "setAlphaValue:",
             "objc_autoreleasePoolPush",
             "objc_autoreleasePoolPop",
             "TISCopyCurrentKeyboardInputSource",
@@ -52,7 +50,7 @@ Package {
             "objc_registerClassPair",
             "sel_registerName",
             "class_addMethod",
-            "appswitcher_keep_policy",
+            "muoi_keep_policy",
             "terminate",
             "NSUserDefaults",
             "standardUserDefaults",

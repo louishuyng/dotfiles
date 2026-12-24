@@ -1,8 +1,8 @@
 /// Where the panel sits: the saved centre on the screen under the mouse, dragging with centre
 /// snapping, and the guides drawn while dragging. All rects are AppKit's: points, origin bottom-left.
-namespace appswitcher
+namespace muoi
 
-const DOMAIN: str = "dev.louishuyng.appswitcher"
+const DOMAIN: str = "dev.louishuyng.muoi"
 const SNAP: f32 = 14.0
 
 fn rect_of(r: NsRect) -> ui.Rect { ui.Rect { x: r.x.to_f32(), y: r.y.to_f32(), w: r.w.to_f32(), h: r.h.to_f32() } }
@@ -68,17 +68,6 @@ fn save_center(origin: ui.app.Point) -> ui.app.Point needs { Mac, std.sys.Proces
     write_fraction("centerX", center.x)
     write_fraction("centerY", center.y)
     center
-}
-
-/// The panel's `NSWindow`, found by its size among the app's windows.
-fn panel_window() -> Option<Obj> needs { Mac } {
-    let list = Mac.windows(Mac.shared_app(Mac.app_class()))
-    for i in 0..Mac.count(list) {
-        let w = Mac.at(list, i)
-        let f = Mac.frame(w)
-        if (f.w - W.to_f64()).abs() < 0.5 && (f.h - H.to_f64()).abs() < 0.5 { return .Some(w) }
-    }
-    .None
 }
 
 /// Moves the panel by the mouse's travel since the drag began, snapping its centre to the screen's

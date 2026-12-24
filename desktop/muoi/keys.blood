@@ -1,5 +1,5 @@
 /// The switcher's shortcuts: their defaults, how they are shown, and how they are saved.
-namespace appswitcher
+namespace muoi
 
 @derive(Copy, Eq)
 pub struct Chord { key: ui.KeyIn, mods: ui.Mods }

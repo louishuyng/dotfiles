@@ -1,5 +1,5 @@
 /// AppKit calls: running apps, the reduce-motion setting, and app icons as RGBA.
-namespace appswitcher
+namespace muoi
 
 @derive(Copy)
 @repr(transparent)
@@ -52,7 +52,6 @@ extern service Mac {
     @objc("visibleFrame") fn visible_frame(screen: Obj) -> NsRect
     @objc_class("NSApplication") fn app_class() -> Obj
     @objc("sharedApplication") fn shared_app(class: Obj) -> Obj
-    @objc("windows") fn windows(app: Obj) -> Obj
     fn push_pool() -> Obj = "objc_autoreleasePoolPush"
     fn pop_pool(pool: Obj) = "objc_autoreleasePoolPop"
     fn current_input() -> Option<Obj> = "TISCopyCurrentKeyboardInputSource"
@@ -62,7 +61,7 @@ extern service Mac {
     fn register(class: Obj) = "objc_registerClassPair"
     fn selector(name: std.ffi.CStr) -> Obj = "sel_registerName"
     fn add_method(class: Obj, name: Obj, code: std.ffi.CFn<fn(Obj, Obj, i64) -> bool>, types: std.ffi.CStr) -> bool = "class_addMethod"
-    @c_symbol("appswitcher_keep_policy") fn keep_policy_fn() -> std.ffi.CFn<fn(Obj, Obj, i64) -> bool>
+    @c_symbol("muoi_keep_policy") fn keep_policy_fn() -> std.ffi.CFn<fn(Obj, Obj, i64) -> bool>
     @objc("terminate") fn quit_app(app: Obj) -> bool
     @objc_class("NSUserDefaults") fn defaults_class() -> Obj
     @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj
@@ -71,8 +70,6 @@ extern service Mac {
     @objc_class("NSMutableArray") fn array_class() -> Obj
     @objc("array") fn new_array(class: Obj) -> Obj
     @objc("addObject:") fn add_object(array: Obj, object: Obj)
-    // pkg/ui has no window alpha; the show fade needs this one call.
-    @objc("setAlphaValue:") fn set_alpha(window: Obj, alpha: f64)
 }
 
 fn ns(text: str) -> Option<Obj> needs { Mac } {
@@ -94,7 +91,7 @@ fn running_paths() -> Vec<str> needs { Mac } {
     out
 }
 
-@c_fn("appswitcher_keep_policy")
+@c_fn("muoi_keep_policy")
 pub fn keep_policy(_app: Obj, _name: Obj, _policy: i64) -> bool { true }
 
 /// pkg/ui makes every app a regular one, which shows a Dock icon. The first `sharedApplication` call
