@@ -79,7 +79,7 @@ impl Switcher {
         } else {
             self.matching_apps(&query)
         };
-        // An empty query skips the frontmost app, so ⌘⌘ ↵ flips back like alt-tab.
+        // An empty query skips the frontmost app, so opening the panel and ↵ flips back like alt-tab.
         let front = if empty { scan::front_path() } else { None };
         let mut items = rows.iter().enumerate().filter(|(_, row)| !row.is_header());
         let first = items.clone().next();

@@ -54,7 +54,7 @@ func buildAppSwitcher(s *setup) {
 	s.sign(app, folder+"/Info.plist")
 	if s.err == nil {
 		_ = exec.Command("pkill", "-x", "AppSwitcher").Run()
-		s.success("Built %s. Double-tap ⌘ to open it.", app)
+		s.success("Built %s. Press both ⌘ keys to open it.", app)
 	}
 }
 
