@@ -1,0 +1,163 @@
+/// Reads the sessions of OpenCode from its own database, which is never written.
+namespace hub
+
+const OPEN_CODE_WAIT_MS: i64 = 1500
+
+struct OpenCodeMessage {
+    model: str = ""
+    tokens: Option<TokenUsage> = .None
+    cost: Option<f64> = .None
+    content: MessageContent = MessageContent {}
+}
+
+/// The sessions, and why some of their messages are missing.
+struct OpenCodeHistory {
+    sessions: Vec<Session> = []
+    problem: str = ""
+}
+
+fn open_code_history(home: str) -> OpenCodeHistory needs { Host } {
+    let file = path_join(home, ".local/share/opencode/opencode.db")
+    if !exists(file) {
+        return OpenCodeHistory {}
+    }
+    let db = bsqlite.Database.open(file) catch { problem => return OpenCodeHistory { problem: database_problem(problem) } }
+    defer db.close()
+    db.set_busy_timeout(std.time.millis(OPEN_CODE_WAIT_MS))
+    let readers: Vec<SessionReader> = []
+    let problem = ""
+    if (try read_open_code(mut db, mut readers)) is .Err(found) {
+        problem = database_problem(found)
+    }
+    let sessions: Vec<Session> = []
+    for reader in move readers {
+        sessions.push((move reader).finish())
+    }
+    OpenCodeHistory { sessions: move sessions, problem: move problem }
+}
+
+fn read_open_code(mut db: bsqlite.Database, mut readers: Vec<SessionReader>) needs { Host } fails { bsqlite.Error } {
+    let places: std.Map<str, u64> = std.Map.new()
+    let sessions = db.query("SELECT id, directory, parent_id, model, time_created, time_updated FROM session_v2")?
+    for row in sessions.rows {
+        let id = text_in(row, 0)
+        places.insert(id.clone(), readers.len())
+        readers.push(SessionReader.of(Session {
+            agent: "opencode"
+            id: move id
+            project: text_in(row, 1)
+            subagent: !text_in(row, 2).is_empty()
+            model: first_text(stored_model(text_in(row, 3)), "Unknown")
+            started_at: time_in(row, 4)
+            updated_at: time_in(row, 5)
+        }))
+    }
+    let messages = db.query("SELECT id, session_id, type, time_created, data FROM session_message ORDER BY time_created")?
+    for row in messages.rows {
+        let .Some(place) = places.lookup_str(text_in(row, 1)) else { continue }
+        match try open_code_message(text_in(row, 4)) {
+            .Ok(message) => readers[place].consume_open_code(text_in(row, 0), text_in(row, 2), time_in(row, 3), message)
+            .Err(_) => readers[place].session.broken += 1
+        }
+    }
+}
+
+fn text_in(row: bsqlite.OutRow, column: u64) -> str {
+    let value = row.vals.get_cloned(column) ?? .Null
+    match value {
+        .Blob(bytes) => std.text.from_utf8_lossy(bytes)
+        .Text(bytes) => std.text.from_utf8_lossy(bytes)
+        _ => ""
+    }
+}
+
+/// An ISO time from a column in milliseconds.
+fn time_in(row: bsqlite.OutRow, column: u64) -> str {
+    let value = row.vals.get_cloned(column) ?? .Null
+    let nanoseconds = (value.as_i64() ?? 0).checked_mul(1_000_000) catch { std.Overflow { .. } => return "" }
+    iso_time(std.time.Timestamp { ns: nanoseconds })
+}
+
+/// A stored model is a name, or an object with the name in it.
+fn stored_model(stored: str) -> str {
+    let bytes = std.bytes.of_str(stored)
+    let p = std.json.Pull.with_surrogates(bytes, .Replace)
+    match try whole_model(mut p) {
+        .Ok(name) => name.clone()
+        .Err(_) => stored.clone()
+    }
+}
+
+fn whole_model(mut p: std.json.Pull) -> str fails { std.json.Bad } {
+    let _ = p.next_doc()?
+    let name = model_name(mut p)?
+    if p.next_doc()? is .Some(_) {
+        fail unreadable(p.offset())
+    }
+    name
+}
+
+fn model_name(mut p: std.json.Pull) -> str fails { std.json.Bad } {
+    if p.peek_kind()? != .Object {
+        return loose_text(mut p)?
+    }
+    let model_id = ""
+    let id = ""
+    p.enter_object()?
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "modelID" => model_id = loose_text(mut p)?
+            "id" => id = loose_text(mut p)?
+            _ => p.skip_value()?
+        }
+    }
+    first_text(model_id, id)
+}
+
+fn open_code_message(data: str) -> OpenCodeMessage fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(data)
+    let p = std.json.Pull.with_surrogates(bytes, .Replace)
+    let message = OpenCodeMessage {}
+    let _ = p.next_doc()?
+    p.enter_object()?
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "model" => message.model = model_name(mut p)?
+            "tokens" => message.tokens = token_usage(mut p, message.tokens)?
+            "cost" => message.cost = loose_number(mut p)?
+            "content" => message.content = message_content(mut p)?
+            _ => p.skip_value()?
+        }
+    }
+    if p.next_doc()? is .Some(_) {
+        fail unreadable(p.offset())
+    }
+    message
+}
+
+fn SessionReader.consume_open_code(mut r: SessionReader, id: str, kind: str, at: str, message: OpenCodeMessage) {
+    r.keep_model(message.model)
+    match kind {
+        "assistant" => {
+            if message.tokens is .Some(usage) {
+                let used = usage.tokens("opencode")
+                r.observe_context(.Some(used.input))
+                r.response("response:$id", at, used, message.cost, true)
+            }
+        }
+        "user" => r.event("turn:$id", at, turns(1.0))
+        "compaction" => r.event("compact:$id", at, compactions(1.0))
+        _ => ()
+    }
+    for at_block in 0..message.content.blocks.len() {
+        let block = message.content.blocks[at_block].clone()
+        if block.kind != "tool" && block.kind != "tool-call" {
+            continue
+        }
+        let call = tool_calls(1.0)
+        if block.status == "error" {
+            call.errors = 1.0
+        }
+        r.event("tool:${id_part([block.call_id.clone(), block.id.clone(), "$id:$at_block"])}", at, call)
+    }
+}

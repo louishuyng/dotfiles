@@ -1,0 +1,84 @@
+/// Applies the global settings, syncs the library and moves disabled skills out of it.
+namespace hub
+
+@derive(std.Json)
+struct SetupResult {
+    library: LibraryInfo
+    count: u64
+    @std.Json(omit_empty: true) recovery: str
+    checks: Vec<Check>
+    warnings: Vec<str>
+}
+
+fn Config.set_up(mut c: Config, strict_plugins: bool) -> SetupResult needs { Host } fails { Failure } {
+    let saved = c.read_state()?
+    if saved.has("prunePending") {
+        fail refusal("Interrupted skill cleanup needs recovery. Run $RESTORE_HINT first.")
+    }
+    let library = c.library()?
+    if strict_plugins {
+        saved.set("strictPluginConsent", Json.Bool(true))
+        c.save_state(saved)?
+    }
+    c.configure_globals()?
+    let preview = c.sync_preview()?
+    let _ = c.sync_apply(preview.revision)?
+    let recovery = c.prune_disabled(library)?
+    let state = c.inventory()?
+    SetupResult {
+        library: state.library.clone()
+        count: state.skills.filter({ skill => skill.enabled }).len()
+        recovery: move recovery
+        checks: state.sync.checks.clone()
+        warnings: preview.warnings.clone()
+    }
+}
+
+/// Moves disabled skill folders to a private backup and returns its path.
+fn Config.prune_disabled(c: Config, library: Library) -> str needs { Host } fails { Failure } {
+    let disabled = library.skills.filter({ skill => !skill.enabled })
+    if disabled.is_empty() {
+        return ""
+    }
+    let stamp = now_iso()
+    let recovery = c.in_data("disabled-skills/${std.text.replace(stamp, ":", "-")[..19]}-000Z")
+    make_folders(recovery, PRIVATE_FOLDER)?
+    let pending: Vec<Json> = []
+    for skill in disabled {
+        pending.push(Json.Map(object_of([("source", json_text(skill.folder())), ("backup", json_text(path_join(recovery, skill.name)))])))
+    }
+    let state = c.read_state()?
+    state.set("prunePending", Json.List(pending))
+    c.save_state(state)?
+    for i in 0..disabled.len() {
+        rename_path(disabled[i].folder(), path_join(recovery, disabled[i].name)) catch {
+            problem => fail c.undo_prune(recovery, disabled, i, problem)
+        }
+    }
+    let next = c.read_state()?
+    next.delete("prunePending")
+    next.set("disabledSkillRecovery", json_text(recovery))
+    c.save_state(next)?
+    move recovery
+}
+
+/// Puts back the first `count` folders and returns every failure in one.
+fn Config.undo_prune(c: Config, recovery: str, disabled: Vec<Skill>, count: u64, problem: Failure) -> Failure needs { Host } {
+    let failure = problem.clone()
+    for step in 0..count {
+        let skill = disabled[count - 1 - step].clone()
+        if (try rename_path(path_join(recovery, skill.name), skill.folder())) is .Err(second) {
+            failure = joined(failure, second)
+        }
+    }
+    if (try c.forget_prune()) is .Err(second) {
+        failure = joined(failure, second)
+    }
+    move failure
+}
+
+fn Config.forget_prune(c: Config) needs { Host } fails { Failure } {
+    let state = c.read_state()?
+    state.delete("prunePending")
+    c.save_state(state)?
+}

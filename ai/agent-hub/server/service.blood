@@ -1,0 +1,264 @@
+/// Manages the login jobs: Agent Hub itself and the Portless proxy that names it.
+namespace hub
+
+const APP_LABEL: str = "dev.agent-hub"
+const PROXY_LABEL: str = "dev.agent-hub.proxy"
+const SYSTEM_PROXY_LABEL: str = "sh.portless.proxy"
+const SYSTEM_PROXY_FILE: str = "/Library/LaunchDaemons/sh.portless.proxy.plist"
+const CLEAN_ADDRESS: str = "http://agent-hub.localhost"
+const PORT_ADDRESS: str = "http://agent-hub.localhost:1355"
+const LAUNCHCTL: str = "/bin/launchctl"
+
+struct Service {
+    home: str
+    root: str
+    data: str
+}
+
+/// How the page is being run.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct ServiceStatus {
+    installed: bool
+    running: bool
+    url: str
+    log_path: str
+}
+
+fn say(text: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out_or_broken_pipe("$text\n") ?? false
+}
+
+fn Service.app(s: Service) -> str {
+    path_join(s.root, "ai/agent-hub")
+}
+
+fn Service.logs(s: Service) -> str {
+    path_join(s.data, "logs")
+}
+
+fn Service.proxy_data(s: Service) -> str {
+    path_join(s.data, "portless")
+}
+
+fn Service.plist_file(s: Service, label: str) -> str {
+    path_join(s.home, "Library/LaunchAgents/$label.plist")
+}
+
+fn user_domain() -> str {
+    "gui/${std.os.current_euid() ?? 0}"
+}
+
+fn user_job(label: str) -> str {
+    "${user_domain()}/$label"
+}
+
+fn Service.address(s: Service) -> str needs { Host } {
+    let state = read_object(path_join(s.data, "state.json")) catch { Failure { .. } => Object.new() }
+    first_text(state.text("serviceUrl"), PORT_ADDRESS)
+}
+
+fn Service.status(s: Service) -> ServiceStatus needs { Host } {
+    let installed = exists(s.plist_file(APP_LABEL))
+    ServiceStatus {
+        installed
+        running: installed && printed_state(user_job(APP_LABEL)) == "running"
+        url: s.address()
+        log_path: s.logs()
+    }
+}
+
+const STATUS_WAIT_NS: u64 = 2_000_000_000
+
+fn printed_state(job: str) -> str needs { Host } {
+    let output = run_command(STATUS_WAIT_NS, LAUNCHCTL, ["print", job.clone()]) catch { Failure { .. } => return "not loaded" }
+    let mark = "state = "
+    let from: u64 = 0
+    loop {
+        let start = (output.find_from(mark, from) catch { std.NotFound { .. } => return "not loaded" }) + mark.len()
+        let end = output.skip_bytes(start, { c => is_letter(c) || is_digit(c) || c == '_' })
+        if end > start {
+            return output[start..end].clone()
+        }
+        from = start
+    }
+}
+
+fn launch(args: Vec<str>) needs { Host } fails { Failure } {
+    let command = std.sys.command(LAUNCHCTL)
+    command.args = args.clone()
+    command.stderr = std.sys.Stream.MergeStdout
+    let output = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { kind, .. } => fail refusal("launchctl ${args[0]} failed: ${kind.message()}")
+    }
+    if !(output.status is .Code(0)) {
+        fail refusal("launchctl ${args[0]} failed: ${trim_space("${output.stdout} ${exit_text(output.status)}")}")
+    }
+}
+
+fn is_loaded(job: str) -> bool needs { Host } {
+    (try run_command(SHORT_WAIT_NS, LAUNCHCTL, ["print", job.clone()])) is .Ok(_)
+}
+
+fn pause(milliseconds: i64) needs { Host } {
+    std.sys.Clock.sleep(std.time.Duration { ns: milliseconds * 1_000_000 })
+}
+
+/// Waits for the old job to leave, because launchd refuses to start its replacement.
+fn unload(label: str) needs { Host } fails { Failure } {
+    let _ = try launch(["bootout", user_job(label)])
+    for _ in 0..30 {
+        if !is_loaded(user_job(label)) {
+            pause(500)
+            return
+        }
+        pause(100)
+    }
+    fail refusal("The previous $label job is still unloading. Check its logs before reinstalling.")
+}
+
+/// Performs one service command.
+fn Service.run(s: Service, command: str) needs { Host, std.sys.Stdio } fails { Failure } {
+    let is_clean = s.address() == CLEAN_ADDRESS
+    match command {
+        "status" => s.print_status(is_clean)
+        "restart" => s.restart(is_clean)?
+        "uninstall" => s.uninstall(is_clean)?
+        "restore-skills" => {
+            restore_skills(s.home, s.root, s.data)?
+            say("Original skill roots restored.")
+        }
+        "install" => s.install(is_clean, false)?
+        "clean-url" => s.install(true, true)?
+        _ => fail refusal("Use: agent-hub service install|clean-url|status|restart|uninstall|restore-skills")
+    }
+}
+
+fn Service.print_status(s: Service, is_clean: bool) needs { Host, std.sys.Stdio } {
+    let label = if is_clean { SYSTEM_PROXY_LABEL } else { PROXY_LABEL }
+    let proxy = if is_clean { "system/$SYSTEM_PROXY_LABEL" } else { user_job(PROXY_LABEL) }
+    say("$label: ${printed_state(proxy)}")
+    say("$APP_LABEL: ${printed_state(user_job(APP_LABEL))}")
+    say("URL: ${s.address()}\nLogs: ${s.logs()}")
+}
+
+fn Service.restart(s: Service, is_clean: bool) needs { Host, std.sys.Stdio } fails { Failure } {
+    if !is_clean {
+        launch(["kickstart", "-k", user_job(PROXY_LABEL)])?
+    }
+    launch(["kickstart", "-k", user_job(APP_LABEL)])?
+    say("Agent Hub restarted.")
+}
+
+fn Service.uninstall(s: Service, is_clean: bool) needs { Host, std.sys.Stdio } fails { Failure } {
+    if is_clean && exists(SYSTEM_PROXY_FILE) {
+        if !s.owns_system_proxy() {
+            fail refusal("The system Portless service belongs to another setup; refusing to remove it.")
+        }
+        find_portless()?.run(["service", "uninstall"], [("PORTLESS_STATE_DIR", s.proxy_data())])?
+    }
+    for label in [APP_LABEL, PROXY_LABEL] {
+        let _ = try launch(["bootout", user_job(label)])
+        remove_file(s.plist_file(label))?
+    }
+    say("Login services removed. Configuration, skills, backups, and usage cache are preserved.")
+}
+
+fn Service.owns_system_proxy(s: Service) -> bool needs { Host } {
+    owns_proxy(read_file(SYSTEM_PROXY_FILE) ?? "", s.proxy_data())
+}
+
+/// A Node program, started by path because launchd has no shell setup.
+struct Portless {
+    node: str
+    script: str
+}
+
+fn find_portless() -> Portless needs { Host } fails { Failure } {
+    let command = executable("portless")
+    if command.is_empty() {
+        fail refusal("Portless is missing. Install Portless before continuing.")
+    }
+    let script = real_path(command)?
+    // A version manager's shim is not Node itself, so ask Node where it lives.
+    let node = run_command(SHORT_WAIT_NS, "node", ["-p", "process.execPath"]) catch {
+        Failure { .. } => fail refusal("Node is missing. Portless needs it.")
+    }
+    Portless { node: trim_space(node), script: move script }
+}
+
+fn Portless.run(portless: Portless, args: Vec<str>, environment: Vec<(str, str)>) needs { Host } fails { Failure } {
+    let words: Vec<str> = [portless.script.clone()]
+    words.append_cloned(args)
+    run_here(portless.node, words, environment)?
+}
+
+fn Service.install_system_proxy(s: Service, portless: Portless, replace: bool) needs { Host } fails { Failure } {
+    let is_present = exists(SYSTEM_PROXY_FILE)
+    if is_present && !s.owns_system_proxy() {
+        fail refusal("An existing system Portless service belongs to another setup; refusing to replace it.")
+    }
+    if !replace && is_present && is_loaded("system/$SYSTEM_PROXY_LABEL") {
+        return
+    }
+    let args: Vec<str> = ["service", "install", "--no-tls", "--port", "80", "--state-dir", s.proxy_data()]
+    portless.run(args, [("PORTLESS_SYNC_HOSTS", "0"), ("PORTLESS_LAN", "0")])?
+}
+
+fn Service.install(s: Service, is_clean: bool, replace_proxy: bool) needs { Host, std.sys.Stdio } fails { Failure } {
+    if !exists(path_join(s.app(), "dist/index.html")) {
+        fail refusal("Run npm run build in ai/agent-hub before installing the service.")
+    }
+    let binary = path_join(s.home, BINARY_PATH)
+    if !exists(binary) {
+        fail refusal("Build Agent Hub to $binary before installing the service.")
+    }
+    let portless = find_portless()?
+    if is_clean {
+        s.install_system_proxy(portless, replace_proxy)?
+    }
+    make_folders(s.logs(), PRIVATE_FOLDER)?
+    let environment = s.environment(portless, is_clean)
+    if is_clean {
+        unload(PROXY_LABEL)?
+        remove_file(s.plist_file(PROXY_LABEL))?
+    } else {
+        let args: Vec<str> = [portless.node.clone(), portless.script.clone(), "proxy", "start", "--foreground", "--no-tls", "--port", "1355"]
+        s.start(LoginJob { label: PROXY_LABEL, arguments: move args, folder: s.app(), environment: environment.clone(), logs: s.logs() })?
+    }
+    let args: Vec<str> = [portless.node.clone(), portless.script.clone(), "agent-hub", move binary, "-root", s.root.clone(), "serve"]
+    s.start(LoginJob { label: APP_LABEL, arguments: move args, folder: s.app(), environment: move environment, logs: s.logs() })?
+    s.record_address(is_clean)?
+}
+
+fn Service.environment(s: Service, portless: Portless, is_clean: bool) -> Vec<(str, str)> {
+    let folders: Vec<str> = [parent(portless.node), path_join(s.home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    [
+        ("PATH", std.text.join(folders, ":"))
+        ("PORTLESS_STATE_DIR", s.proxy_data())
+        ("PORTLESS_PORT", if is_clean { "80" } else { "1355" })
+        ("PORTLESS_HTTPS", "0")
+        ("PORTLESS_SYNC_HOSTS", "0")
+    ]
+}
+
+fn Service.record_address(s: Service, is_clean: bool) needs { Host, std.sys.Stdio } fails { Failure } {
+    let address = if is_clean { CLEAN_ADDRESS } else { PORT_ADDRESS }
+    let file = path_join(s.data, "state.json")
+    let state = read_object(file)?
+    state.set("serviceUrl", json_text(address))
+    write_atomic(file, state.pretty())?
+    say("Agent Hub starts at login and restarts after failures.\nURL: $address\nLogs: ${s.logs()}")
+}
+
+fn Service.start(s: Service, job: LoginJob) needs { Host } fails { Failure } {
+    let file = s.plist_file(job.label)
+    if read_optional(file)? is .Some(existing) && !existing.contains(plist_text(job.label)) {
+        fail refusal("Existing service file does not belong to Agent Hub: $file")
+    }
+    write_atomic(file, job.plist())?
+    let _ = run_command(SHORT_WAIT_NS, "/usr/bin/plutil", ["-lint", file.clone()])?
+    unload(job.label)?
+    launch(["enable", user_job(job.label)])?
+    launch(["bootstrap", user_domain(), file.clone()])?
+}

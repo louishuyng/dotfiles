@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +12,12 @@ const program = join(home, '.local/bin/agent-hub');
 const contexts = agent => JSON.parse(execFileSync(program, ['-root', repository, 'context', agent], { encoding: 'utf8' }));
 
 before(() => {
-  execFileSync('go', ['build', '-o', program, '.'], { cwd: join(repository, 'ai/agent-hub') });
+  const cwd = join(repository, 'ai/agent-hub/server');
+  const version = readFileSync(join(cwd, 'package.blood'), 'utf8').match(/toolchain: "([0-9.]+)"/)[1];
+  const blood = join(homedir(), `.blood/toolchains/v${version}/blood`);
+  mkdirSync(dirname(program), { recursive: true });
+  execFileSync(blood, ['pkg', 'fetch'], { cwd });
+  execFileSync(blood, ['build', 'hub.main', '-o', program], { cwd });
   process.env.HOME = home;
 });
 after(() => rmSync(home, { recursive: true, force: true }));

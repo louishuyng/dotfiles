@@ -1,0 +1,326 @@
+/// Copies one set of MCP servers and hooks to every agent.
+namespace hub
+
+/// The sync result of one agent.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Target {
+    id: str
+    name: str
+    available: bool
+    mcp: bool
+    hooks: bool
+    command_hooks: bool
+    status: str = "synced"
+    issues: Vec<str> = []
+    notes: Vec<str> = []
+    extra: Vec<str> = []
+    matched: u64 = 0
+}
+
+/// A native server that the shared setup could adopt.
+@derive(std.Json)
+struct Import {
+    tool: str
+    name: str
+    revision: str
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct ContextView {
+    @std.Json(omit_empty: true) path: str = ""
+    @std.Json(omit_empty: true) content: str = ""
+    @std.Json(omit_empty: true) document_id: str = ""
+    @std.Json(omit_empty: true) error: str = ""
+}
+
+@derive(std.Json)
+struct SkillView {
+    name: str
+    description: str
+}
+
+@derive(std.Json)
+struct SharedState {
+    value: Object
+    revision: str
+    path: str
+    targets: Vec<Target>
+    imports: Vec<Import>
+    contexts: Map<str, ContextView>
+    skills: Vec<SkillView>
+    pending: bool
+}
+
+fn Config.shared_file(c: Config) -> str {
+    shared_setup_path(c.root)
+}
+
+fn Config.receipt_file(c: Config) -> str {
+    c.in_data("shared-receipt.json")
+}
+
+fn Config.journal_file(c: Config) -> str {
+    c.in_data("shared-pending.json")
+}
+
+fn Config.shared_targets(c: Config) -> Vec<Target> needs { Host } {
+    let targets: Vec<Target> = []
+    for agent in agents() {
+        targets.push(Target {
+            id: agent.id.clone()
+            name: agent.name.clone()
+            available: is_available(agent.id, c.home)
+            mcp: adapter_for(agent.id) is .Some(_)
+            hooks: takes_context(agent.id)
+            command_hooks: has_hook_events(agent.id)
+        })
+    }
+    move targets
+}
+
+/// The shared setup and its revision.
+fn Config.shared_source(c: Config) -> (Object, str) needs { Host } fails { Failure } {
+    let file = c.shared_file()
+    if real_path(parent(file))? != parent(file) || real_or(file, file) != file {
+        fail refusal("Shared source must be a real file inside dotfiles/ai/config.")
+    }
+    let .Some(raw) = read_optional(file)? else {
+        return (object_of([("servers", Json.Map(Object.new())), ("hooks", Json.List([]))]), sha256_hex(""))
+    }
+    let setup = validate_setup(Json.Map(parse_object(raw)?))?
+    (move setup, sha256_hex(raw))
+}
+
+/// Resolves a native file and refuses a symlink that leaves the agent's folder.
+fn Config.shared_target(c: Config, relative: str) -> str needs { Host } fails { Failure } {
+    let file = c.in_home(relative)
+    let real = resolve_target(file)?
+    // Claude keeps mixed private settings directly in the home folder.
+    let is_allowed = if relative == ".claude.json" {
+        real == file
+    } else {
+        is_inside_any([parent(file), c.in_ai(""), path_join(c.root, "opencode"), path_join(c.root, "pi")], real)
+    }
+    require(is_allowed, "Configuration symlink leaves its managed root.")?
+    move real
+}
+
+struct NativeSetup {
+    adapter: Adapter
+    file: str
+    raw: Option<str>
+    value: Object
+    servers: Object
+}
+
+fn Config.native_setup(c: Config, tool: str) -> NativeSetup needs { Host } fails { Failure } {
+    let .Some(adapter) = adapter_for(tool) else { fail refusal("Unknown agent.") }
+    let file = c.shared_target(adapter.path)?
+    let raw = read_optional(file)?
+    let parsed = if adapter.is_toml() { try parse_toml(or_else(raw, "")) } else { try parse_object(or_else(raw, "{}")) }
+    let .Ok(value) = parsed else { fail refusal("Native configuration has invalid syntax. Repair it before syncing.") }
+    let servers = section_of(value, adapter.section)?
+    NativeSetup { adapter: move adapter, file: move file, raw: move raw, value: value.clone(), servers: move servers }
+}
+
+fn section_of(value: Object, path: Vec<str>) -> Object fails { Failure } {
+    let current = value.clone()
+    for key in path {
+        current = match current.value(key) {
+            .Null => return Object.new()
+            .Map(object) => object.clone()
+            _ => fail refusal("Native configuration section must be an object.")
+        }
+    }
+    move current
+}
+
+fn Config.shared_state(mut c: Config) -> SharedState needs { Host } fails { Failure } {
+    let (setup, revision) = c.shared_source()?
+    let receipt = read_object(c.receipt_file())?
+    let targets: Vec<Target> = []
+    let imports: Vec<Import> = []
+    for target in c.shared_targets() {
+        targets.push(c.inspect(target, setup, receipt.child(target.id), mut imports))
+    }
+    let contexts = c.shared_contexts(setup)
+    let skills: Vec<SkillView> = []
+    match try c.library() {
+        .Ok(library) => {
+            for skill in library.skills {
+                skills.push(SkillView { name: skill.name.clone(), description: skill.description.clone() })
+            }
+        }
+        .Err(problem) => {
+            if !problem.missing {
+                fail problem.clone()
+            }
+        }
+    }
+    SharedState {
+        value: move setup
+        revision: move revision
+        path: c.shared_file()
+        targets: move targets
+        imports: move imports
+        contexts: move contexts
+        skills: move skills
+        pending: exists(c.journal_file())
+    }
+}
+
+fn Config.inspect(mut c: Config, found: Target, setup: Object, previous: Object, mut imports: Vec<Import>) -> Target needs { Host } {
+    let target = found.clone()
+    if !target.available {
+        target.status = "not-installed"
+        return move target
+    }
+    if target.mcp {
+        c.inspect_servers(mut target, setup, previous, mut imports) catch {
+            problem => {
+                target.status = "error"
+                target.issues.push(problem.message.clone())
+            }
+        }
+    } else {
+        target.status = "unsupported"
+    }
+    let has_context = false
+    for hook in hooks_of(setup) {
+        if !is_enabled_for(hook, target.id) {
+            continue
+        }
+        let event = hook.text("event")
+        let is_supported = hook_event(target.id, event) is .Some(_)
+        if is_context_hook(hook) {
+            has_context = true
+            is_supported = takes_context(target.id)
+        }
+        if !is_supported {
+            target.notes.push("${hook.text("id")}: $event has no equivalent native event")
+        }
+    }
+    if has_context && target.hooks && !target.command_hooks {
+        let issue = c.extension_issue(target.id)
+        if !issue.is_empty() {
+            target.issues.push(move issue)
+        }
+    }
+    if target.status == "synced" && !target.issues.is_empty() {
+        target.status = "drift"
+    }
+    move target
+}
+
+fn Config.inspect_servers(mut c: Config, mut target: Target, setup: Object, previous: Object, mut imports: Vec<Import>) needs { Host } fails { Failure } {
+    let native = c.native_setup(target.id)?.servers.clone()
+    let shared = setup.child("servers")
+    for i in 0..native.len() {
+        let name = native.keys[i].clone()
+        if shared.has(name) {
+            continue
+        }
+        target.extra.push(name.clone())
+        if (try import_server(target.id, native.values[i])) is .Err(_) {
+            target.notes.push("$name: native-only options require manual setup")
+        } else {
+            imports.push(Import { tool: target.id.clone(), name: move name, revision: sha256_hex(native.values[i].stringify()) })
+        }
+    }
+    let plan = c.plan_native(target.id, setup, previous)?
+    target.matched = plan.matched
+    for issue in plan.issues {
+        target.issues.push(issue.clone())
+    }
+    if !plan.changes.is_empty() || !target.issues.is_empty() {
+        target.status = "drift"
+    }
+}
+
+/// The text of every context hook by its id, in the order of the ids.
+fn Config.shared_contexts(mut c: Config, setup: Object) -> Map<str, ContextView> needs { Host } {
+    let hooks = hooks_of(setup)
+    hooks.sort_by({ a, b => a.text("id").cmp(b.text("id")) })
+    let views: Map<str, ContextView> = Map.new()
+    for hook in hooks {
+        if is_context_hook(hook) {
+            views.insert(hook.text("id"), c.context_view(hook))
+        }
+    }
+    move views
+}
+
+fn Config.context_view(mut c: Config, hook: Object) -> ContextView needs { Host } {
+    let context = read_context(c.in_ai(""), hook) catch {
+        Failure { .. } => return ContextView { error: "Context source could not be read. Check the selected skill or source file." }
+    }
+    let view = ContextView { path: context.path.clone(), content: context.content.clone() }
+    if !hook.has("text") {
+        let id = hook.text("id")
+        view.document_id = "hook-context:$id"
+        let info = DocumentInfo { id: view.document_id.clone(), name: "$id hook context", tool: "shared", path: context.path.clone(), kind: "hook-source" }
+        let _ = c.register(Document { info: move info, format: .Skill })
+    }
+    move view
+}
+
+/// Checks the agents that load context through a registered extension.
+fn Config.extension_issue(c: Config, tool: str) -> str needs { Host } {
+    let is_registered = try c.is_extension_registered(tool)
+    match is_registered {
+        .Err(_) => "Shared context adapter could not be checked."
+        .Ok(true) => ""
+        .Ok(false) => {
+            let kind = if tool == "opencode" { "plugin" } else { "extension" }
+            "Shared context $kind is not registered. Restart Agent Hub to apply repository configuration."
+        }
+    }
+}
+
+fn Config.is_extension_registered(c: Config, tool: str) -> bool needs { Host } fails { Failure } {
+    if tool == "opencode" {
+        let wanted = c.in_ai("plugins/opencode/shared-hooks")
+        return c.native_setup(tool)?.value.items("plugins").any({ entry => package_of(entry) == wanted })
+    }
+    let settings = read_object(c.shared_target(PI_SETTINGS)?)?
+    holds_text(settings.items("extensions"), c.in_ai("hooks/pi-extension.ts"))
+}
+
+fn Config.save_shared(mut c: Config, value: Json, revision: str) -> SharedState needs { Host } fails { Failure } {
+    let setup = validate_setup(value)?
+    if c.shared_source()?.1 != revision {
+        fail refusal("Shared setup changed. Reload before saving.")
+    }
+    for hook in hooks_of(setup) {
+        if is_context_hook(hook) {
+            let _ = read_context(c.in_ai(""), hook)?
+        }
+    }
+    let file = c.shared_file()
+    let before = read_optional(file)?
+    c.write_together([FileChange { file: move file, before: move before, after: "${setup.pretty()}\n" }])?
+    c.reconcile()?
+}
+
+fn Config.import_shared(mut c: Config, tool: str, name: str, revision: str, source_revision: str) -> SharedState needs { Host } fails { Failure } {
+    if adapter_for(tool) is .None || !is_identifier(name) {
+        fail refusal("Unknown server import.")
+    }
+    let (setup, current) = c.shared_source()?
+    if current != source_revision {
+        fail refusal("Shared setup changed. Reload before importing.")
+    }
+    let servers = setup.child("servers")
+    if servers.has(name) {
+        fail refusal("A shared server already has this name. Rename one before importing.")
+    }
+    let native = c.native_setup(tool)?.servers.clone()
+    if !native.has(name) || sha256_hex(native.value(name).stringify()) != revision {
+        fail refusal("Native server changed. Reload before importing.")
+    }
+    servers.set(name, Json.Map(import_server(tool, native.value(name))?))
+    setup.set("servers", Json.Map(servers))
+    c.save_shared(Json.Map(setup), current)?
+}

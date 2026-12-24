@@ -1,0 +1,174 @@
+/// The values of the JSON, JSONC and TOML files coding agents own.
+namespace hub
+
+enum Json {
+    Null
+    Bool(bool)
+    Int(i64)
+    Float(f64)
+    Str(str)
+    /// A TOML date or time, in RFC 3339 form.
+    Time(str)
+    List(Vec<Json>)
+    Map(Object)
+}
+
+/// An object that remembers key order. A missing key and null read the same.
+struct Object {
+    keys: Vec<str>
+    values: Vec<Json>
+}
+
+fn Object.new() -> Object {
+    Object { keys: [], values: [] }
+}
+
+fn object_of(move pairs: Vec<(str, Json)>) -> Object {
+    let object = Object.new()
+    for pair in move pairs {
+        let (key, value) = move pair
+        object.set(key, move value)
+    }
+    move object
+}
+
+fn json_text(text: str) -> Json {
+    Json.Str(text.clone())
+}
+
+fn json_texts(texts: Vec<str>) -> Json {
+    Json.List([json_text(text) for text in texts])
+}
+
+fn Object.len(o: Object) -> u64 {
+    o.keys.len()
+}
+
+fn Object.index(o: Object, key: str) -> Option<u64> {
+    for i in 0..o.keys.len() {
+        if o.keys[i] == key {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn Object.has(o: Object, key: str) -> bool {
+    o.index(key) is .Some(_)
+}
+
+/// The value at `key`; .None for a missing key and for null.
+fn Object.get(o: Object, key: str) -> Option<view Json> {
+    let .Some(at) = o.index(key) else { return .None }
+    if o.values[at] is .Null { .None } else { .Some(o.values[at]) }
+}
+
+fn Object.set(mut o: Object, key: str, move value: Json) {
+    if o.index(key) is .Some(at) {
+        o.values[at] = move value
+        return
+    }
+    o.keys.push(key.clone())
+    o.values.push(move value)
+}
+
+fn Object.delete(mut o: Object, key: str) {
+    if o.index(key) is .Some(at) {
+        let _ = try o.keys.remove(at)
+        let _ = try o.values.remove(at)
+    }
+}
+
+/// The text at `key`, or "" when it holds something else.
+fn Object.text(o: Object, key: str) -> str {
+    if o.get(key) is .Some(.Str(text)) { text.clone() } else { "" }
+}
+
+/// The object at `key`, or .None when it holds something else.
+fn Object.object(o: Object, key: str) -> Option<Object> {
+    if o.get(key) is .Some(.Map(object)) { .Some(object.clone()) } else { .None }
+}
+
+/// The object at `key`, or an empty one.
+fn Object.child(o: Object, key: str) -> Object {
+    o.object(key) ?? Object.new()
+}
+
+/// The list at `key`, or an empty one.
+fn Object.items(o: Object, key: str) -> Vec<Json> {
+    if o.get(key) is .Some(.List(items)) { items.clone() } else { [] }
+}
+
+/// is_true and is_false tell an explicit boolean from a missing one.
+fn Object.is_true(o: Object, key: str) -> bool {
+    o.get(key) is .Some(.Bool(true))
+}
+
+fn Object.is_false(o: Object, key: str) -> bool {
+    o.get(key) is .Some(.Bool(false))
+}
+
+fn Json.as_text(value: Json) -> str {
+    if value is .Str(text) { text.clone() } else { "" }
+}
+
+fn Json.is_text(value: Json, text: str) -> bool {
+    value is .Str(found) && found == text
+}
+
+/// The object a value holds, or an empty one.
+fn Json.as_object(value: Json) -> Object {
+    if value is .Map(object) { object.clone() } else { Object.new() }
+}
+
+fn holds_text(items: Vec<Json>, text: str) -> bool {
+    items.any({ item => item.is_text(text) })
+}
+
+/// Equality that ignores key order and the integer or float spelling of a number.
+fn Json.same(a: Json, b: Json) -> bool {
+    match (a, b) {
+        (.Null, .Null) => true
+        (.Bool(x), .Bool(y)) => x == y
+        (.Int(x), .Int(y)) => x == y
+        (.Float(x), .Float(y)) => x == y
+        (.Int(x), .Float(y)) => x.to_f64() == y
+        (.Float(x), .Int(y)) => x == y.to_f64()
+        (.Str(x), .Str(y)) => x == y
+        (.Time(x), .Time(y)) => x == y
+        (.List(x), .List(y)) => same_items(x, y)
+        (.Map(x), .Map(y)) => x.same(y)
+        _ => false
+    }
+}
+
+fn same_items(a: Vec<Json>, b: Vec<Json>) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if !a[i].same(b[i]) {
+            return false
+        }
+    }
+    true
+}
+
+fn Object.same(a: Object, b: Object) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        let .Some(at) = b.index(a.keys[i]) else { return false }
+        if !a.values[i].same(b.values[at]) {
+            return false
+        }
+    }
+    true
+}
+
+/// The value at `key`, or null.
+fn Object.value(o: Object, key: str) -> Json {
+    let .Some(at) = o.index(key) else { return Json.Null }
+    o.values[at].clone()
+}

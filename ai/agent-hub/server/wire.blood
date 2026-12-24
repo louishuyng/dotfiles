@@ -1,0 +1,36 @@
+/// Lets replies hold values copied from configuration files as they are.
+namespace hub
+
+fn unreadable(at: u64) -> std.json.Bad {
+    std.json.Bad { at, field: .None, expected: "a value Agent Hub reads", found: .Other }
+}
+
+impl std.Json for Json {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        std.json.put_raw_or_null(mut out, mut at, x.stringify())
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Json fails { std.json.Bad } {
+        fail unreadable(at)
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Json fails { std.json.Bad } {
+        fail unreadable(at)
+    }
+    fn absent() -> Json fails { std.json.Bad } {
+        Json.Null
+    }
+}
+
+impl std.Json for Object {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        std.json.put_raw_or_null(mut out, mut at, x.stringify())
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Object fails { std.json.Bad } {
+        fail unreadable(at)
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Object fails { std.json.Bad } {
+        fail unreadable(at)
+    }
+    fn absent() -> Object fails { std.json.Bad } {
+        Object.new()
+    }
+}

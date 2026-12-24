@@ -1,0 +1,142 @@
+/// Numbers as JavaScript and TOML write them: the shortest digits that read back the same.
+namespace hub
+
+/// The shortest decimal digits of a finite number: 0.`digits` times ten to the `point`.
+struct Decimal {
+    negative: bool
+    digits: str
+    point: i64
+}
+
+fn decimal_of(value: f64) -> Decimal {
+    let text = "$value"
+    let negative = text.starts_with("-")
+    let digits = ""
+    let point: i64 = 0
+    let exponent: i64 = 0
+    let past_point = false
+    let at: u64 = if negative { 1 } else { 0 }
+    while at < text.len() {
+        let c = text.byte(at)
+        at += 1
+        if c == '.' {
+            past_point = true
+        } else if c == 'e' {
+            exponent = std.num.parse_i64(text[at..]) ?? 0
+            break
+        } else {
+            digits.push_byte(c)
+            if !past_point {
+                point += 1
+            }
+        }
+    }
+    let leading = digits.skip_bytes(0, { c => c == '0' })
+    let end = digits.rskip_bytes(digits.len(), { c => c == '0' })
+    if leading >= end {
+        return Decimal { negative, digits: "", point: 0 }
+    }
+    Decimal { negative, digits: digits[leading..end].clone(), point: point + exponent - leading.to_i64() }
+}
+
+fn zeros(count: i64) -> str {
+    std.text.repeat("0", if count > 0 { count.to_u64() } else { 0 })
+}
+
+/// Without an exponent: 1200, 0.05.
+fn Decimal.plain(d: Decimal) -> str {
+    let sign = if d.negative { "-" } else { "" }
+    if d.digits.is_empty() {
+        return "${sign}0"
+    }
+    let count = d.digits.len().to_i64()
+    if d.point <= 0 {
+        return "${sign}0.${zeros(- d.point)}${d.digits}"
+    }
+    if d.point >= count {
+        return "$sign${d.digits}${zeros(d.point - count)}"
+    }
+    let split = d.point.to_u64()
+    "$sign${d.digits[..split]}.${d.digits[split..]}"
+}
+
+/// With an exponent of at least `width` digits: 1.5e+21.
+fn Decimal.scientific(d: Decimal, width: u64) -> str {
+    let sign = if d.negative { "-" } else { "" }
+    let rest = if d.digits.len() > 1 { ".${d.digits[1..]}" } else { "" }
+    let exponent = d.point - 1
+    let size = "${exponent.abs()}"
+    let padding = zeros(width.to_i64() - size.len().to_i64())
+    let direction = if exponent < 0 { "-" } else { "+" }
+    "$sign${d.digits[..1]}${rest}e$direction$padding$size"
+}
+
+/// A number as JSON.stringify writes it.
+fn json_number(value: f64) -> str {
+    if !value.is_finite() {
+        return "null"
+    }
+    if value == 0.0 {
+        return "0"
+    }
+    let size = value.abs()
+    let decimal = decimal_of(value)
+    if size >= 1e21 || size < 1e-6 { decimal.scientific(1) } else { decimal.plain() }
+}
+
+/// A TOML float; whole numbers are written like integers, with grouped digits.
+fn toml_float(value: f64) -> str {
+    if value.is_nan() {
+        return "nan"
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "inf" } else { "-inf" }
+    }
+    let decimal = decimal_of(value)
+    if value == value.trunc() && value.abs() < 1e15 {
+        return group_digits(decimal.plain())
+    }
+    let exponent = decimal.point - 1
+    if exponent < -4 || exponent >= 21 { decimal.scientific(2) } else { decimal.plain() }
+}
+
+fn group_digits(text: str) -> str {
+    let negative = text.starts_with("-")
+    let digits = if negative { text[1..].clone() } else { text.clone() }
+    let grouped = if negative { "-" } else { "" }
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            grouped.push("_")
+        }
+        grouped.push_byte(digits.byte(i))
+    }
+    grouped
+}
+
+test "numbers read like JavaScript wrote them" {
+    let cases: Vec<(f64, str)> = [
+        (0.1, "0.1")
+        (100.0, "100")
+        (-12.5, "-12.5")
+        (1e21, "1e+21")
+        (1.5e300, "1.5e+300")
+        (1e-7, "1e-7")
+        (0.000001, "0.000001")
+        (0.00012, "0.00012")
+        (123456789012345680000.0, "123456789012345680000")
+        (-0.0, "0")
+        (0.0, "0")
+    ]
+    for case in cases {
+        assert json_number(case.0) == case.1
+    }
+    assert json_number(std.f64.NAN) == "null"
+}
+
+test "TOML floats group the digits of whole numbers" {
+    assert toml_float(1234567.0) == "1_234_567"
+    assert toml_float(-1000.0) == "-1_000"
+    assert toml_float(1.5) == "1.5"
+    assert toml_float(1e30) == "1e+30"
+    assert toml_float(0.00001) == "1e-05"
+}

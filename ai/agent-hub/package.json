@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "tsc --noEmit && vite build",
-    "start": "go run . -root ../.. serve"
+    "build": "tsc --noEmit && vite build"
   },
   "engines": { "node": ">=24" },
   "dependencies": {

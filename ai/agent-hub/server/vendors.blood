@@ -1,0 +1,347 @@
+/// Updates the plugins copied into ai/vendor.
+namespace hub
+
+struct Vendors {
+    home: str
+    folder: str
+    cache: str
+}
+
+/// A cloned update that waits to be applied.
+struct VendorStage {
+    plan: VendorPlan
+    folder: str
+}
+
+struct NativeSpec {
+    target: str
+    id: str
+    marketplace: str
+    source: str
+}
+
+struct VendorManifest {
+    name: str
+    title: str
+    repo: str
+    ref: str
+    commit: str
+    version: str
+    date: str
+    skill: str
+    include: Vec<str>
+    exclude: Vec<str>
+    native: Vec<NativeSpec>
+    /// Keeps the order and any extra fields for writing the file back.
+    raw: Object
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct VendorCheck {
+    @std.Json(omit_empty: true) commit: str = ""
+    @std.Json(omit_empty: true) ref: str = ""
+    @std.Json(omit_empty: true) checked_at: str = ""
+    @std.Json(omit_empty: true) error: str = ""
+}
+
+@derive(std.Json)
+struct Vendor {
+    name: str
+    @std.Json(omit_empty: true) title: str
+    repo: str
+    ref: str
+    commit: str
+    version: str
+    date: str
+    skill: str
+    path: str
+    @std.Json(omit_empty: true) latest: Option<VendorCheck>
+    native: Map<str, NativeStatus>
+}
+
+@derive(std.Json)
+struct VendorChange {
+    path: str
+    status: str
+}
+
+@derive(std.Json)
+struct VendorVersion {
+    commit: str
+    version: str
+}
+
+@derive(std.Json)
+struct VendorPlan {
+    id: str
+    name: str
+    ref: str
+    commit: str
+    date: str
+    version: str
+    from: VendorVersion
+    changes: Vec<VendorChange>
+}
+
+const MAX_REF: u64 = 128
+
+/// A branch, tag or commit. A leading '-' would be read as a git option.
+fn is_ref(ref: str) -> bool {
+    if ref.is_empty() || ref.len() > MAX_REF || ref.starts_with("-") || ref.contains("..") {
+        return false
+    }
+    ref.skip_bytes(0, { c => is_bare_byte(c) || c == '.' || c == '/' }) == ref.len()
+}
+
+fn open_vendors(home: str, root: str, data: str) -> Vendors {
+    Vendors { home: home.clone(), folder: path_join(root, "ai/vendor"), cache: path_join(data, "vendors.json") }
+}
+
+fn Vendors.manifest(v: Vendors, name: str) -> VendorManifest needs { Host } fails { Failure } {
+    if !is_skill_name(name) {
+        fail refusal("Choose a vendored plugin.")
+    }
+    let content = read_file(path_join(v.folder, "$name/vendor.json"))?
+    let incomplete = refusal("$name/vendor.json is incomplete.")
+    let manifest = read_manifest_fields(content) catch { Failure { .. } => fail move incomplete }
+    if manifest.name != name || manifest.repo.is_empty() || !is_ref(manifest.ref) || manifest.include.is_empty() {
+        fail move incomplete
+    }
+    move manifest
+}
+
+fn read_manifest_fields(content: str) -> VendorManifest fails { Failure } {
+    let raw = reply_body(parse_json(content) catch { BadSyntax {} => fail not_an_object() })?
+    let native: Vec<NativeSpec> = []
+    let specs = raw.reply_object("native")?
+    for target in specs.keys {
+        let spec = specs.reply_object(target)?
+        native.push(NativeSpec {
+            target: target.clone()
+            id: spec.reply_text("id")?
+            marketplace: spec.reply_text("marketplace")?
+            source: spec.reply_text("source")?
+        })
+    }
+    VendorManifest {
+        name: raw.reply_text("name")?
+        title: raw.reply_text("title")?
+        repo: raw.reply_text("repo")?
+        ref: raw.reply_text("ref")?
+        commit: raw.reply_text("commit")?
+        version: raw.reply_text("version")?
+        date: raw.reply_text("date")?
+        skill: raw.reply_text("skill")?
+        include: raw.reply_texts("include")?
+        exclude: raw.reply_texts("exclude")?
+        native: move native
+        raw: move raw
+    }
+}
+
+fn Object.reply_texts(o: Object, key: str) -> Vec<str> fails { Failure } {
+    let texts: Vec<str> = []
+    match o.value(key) {
+        .Null => ()
+        .List(items) => {
+            for item in items {
+                let .Str(text) = item else { fail odd_reply() }
+                texts.push(text.clone())
+            }
+        }
+        _ => fail odd_reply()
+    }
+    move texts
+}
+
+fn Vendors.names(v: Vendors) -> Vec<str> needs { Host } {
+    let names: Vec<str> = []
+    for entry in list_folder(v.folder) ?? [] {
+        if entry.kind is .Dir {
+            names.push(entry.name.clone())
+        }
+    }
+    move names
+}
+
+fn Vendors.checks(v: Vendors) -> Map<str, VendorCheck> needs { Host } fails { Failure } {
+    let content = read_or(v.cache, "{}")?
+    let saved = reply_body(parse_json(content) catch { BadSyntax {} => fail refusal("${v.cache} is not valid JSON.") })?
+    let checks: Map<str, VendorCheck> = Map.new()
+    for name in saved.keys {
+        let check = saved.reply_object(name)?
+        checks.insert(name.clone(), VendorCheck {
+            commit: check.reply_text("commit")?
+            ref: check.reply_text("ref")?
+            checked_at: check.reply_text("checkedAt")?
+            error: check.reply_text("error")?
+        })
+    }
+    move checks
+}
+
+fn Vendors.list(v: Vendors) -> Vec<Vendor> needs { Host } fails { Failure } {
+    let checks = v.checks()?
+    let vendors: Vec<Vendor> = []
+    for name in v.names() {
+        let m = v.manifest(name) catch { Failure { .. } => continue }
+        vendors.push(Vendor {
+            name: m.name.clone()
+            title: m.title.clone()
+            repo: m.repo.clone()
+            ref: m.ref.clone()
+            commit: m.commit.clone()
+            version: m.version.clone()
+            date: m.date.clone()
+            skill: m.skill.clone()
+            path: path_join(v.folder, name)
+            latest: checks.get_cloned(name)
+            native: v.native_status(m)
+        })
+    }
+    move vendors
+}
+
+/// Records the newest upstream commit of the pinned ref.
+fn Vendors.check(v: Vendors, name: str) -> VendorCheck needs { Host } fails { Failure } {
+    let manifest = v.manifest(name)?
+    let checks = v.checks()?
+    let check = checks.get_cloned(name) ?? VendorCheck {}
+    match try run_command(SHORT_WAIT_NS, "git", ["ls-remote", "--", manifest.repo.clone(), manifest.ref.clone()]) {
+        .Ok(output) => {
+            let end = output.skip_bytes(0, { c => c != '\t' })
+            check = VendorCheck { commit: output[..end].clone(), ref: manifest.ref.clone() }
+        }
+        .Err(_) => check.error = "Upstream could not be reached."
+    }
+    check.checked_at = now_iso()
+    checks.insert(name.clone(), check.clone())
+    write_atomic(v.cache, std.json.encode(checks))?
+    move check
+}
+
+const DAY_NS: i64 = 86_400_000_000_000
+
+/// Asks upstream at most once a day.
+fn Vendors.check_stale(v: Vendors) needs { Host } fails { Failure } {
+    let checks = v.checks()?
+    for name in v.names() {
+        if (try v.manifest(name)) is .Err(_) {
+            continue
+        }
+        let checked_at = if checks.get_cloned(name) is .Some(check) { check.checked_at.clone() } else { "" }
+        if (try std.time.parse_rfc3339(checked_at)) is .Ok(time) && std.sys.Clock.wall().ns - time.ns <= DAY_NS {
+            continue
+        }
+        let _ = v.check(name)?
+    }
+}
+
+/// Clones the wanted ref into a temporary folder and lists what an update would change.
+fn Vendors.preview(v: Vendors, mut stages: Vec<VendorStage>, name: str, wanted: str) -> VendorPlan needs { Host } fails { Failure } {
+    let manifest = v.manifest(name)?
+    let ref = first_text(wanted, manifest.ref)
+    if !is_ref(ref) {
+        fail refusal("Use a branch, tag, or commit name.")
+    }
+    discard_stage(mut stages, name)
+    let folder = temporary_folder("agent-hub-vendor-$name-")?
+    let plan = v.stage(path_join(folder, "repo"), ref, manifest) catch {
+        problem => {
+            let _ = try remove_tree(folder)
+            fail problem
+        }
+    }
+    stages.push(VendorStage { plan: plan.clone(), folder: move folder })
+    move plan
+}
+
+fn temporary_folder(prefix: str) -> str needs { Host } fails { Failure } {
+    let base = first_text(variable("TMPDIR"), "/tmp")
+    let folder = path_join(base, "$prefix${random_hex(8)?}")
+    make_folder(folder, PRIVATE_FOLDER)?
+    move folder
+}
+
+fn Vendors.stage(v: Vendors, repo: str, ref: str, manifest: VendorManifest) -> VendorPlan needs { Host } fails { Failure } {
+    let _ = run_command(LONG_WAIT_NS, "git", ["clone", "--quiet", "--no-checkout", "--", manifest.repo.clone(), repo.clone()])?
+    let _ = run_command(LONG_WAIT_NS, "git", ["-C", repo.clone(), "checkout", "--quiet", "--detach", ref.clone(), "--"]) catch {
+        Failure { .. } => fail refusal("Upstream has no ref named $ref.")
+    }
+    for item in manifest.include {
+        if (try lstat_of(path_join(repo, item))) is .Err(_) {
+            fail refusal("Upstream no longer has $item. Review the wrapper skill before updating.")
+        }
+    }
+    let head = trim_space(run_command(SHORT_WAIT_NS, "git", ["-C", repo.clone(), "log", "-1", "--format=%H %cs"])?)
+    let split = head.skip_bytes(0, { c => c != ' ' })
+    let commit = head[..split].clone()
+    let changes = diff_files(manifest.files(path_join(v.folder, manifest.name))?, manifest.files(repo)?)
+    let time = std.sys.Clock.wall().ns / 1_000_000
+    VendorPlan {
+        id: "${manifest.name}-${short_commit(commit, 12)}-$time"
+        name: manifest.name.clone()
+        ref: ref.clone()
+        commit: move commit
+        date: trim_space(head[split..])
+        version: first_text(upstream_version(repo)?, manifest.version)
+        from: VendorVersion { commit: manifest.commit.clone(), version: manifest.version.clone() }
+        changes: move changes
+    }
+}
+
+fn upstream_version(repo: str) -> str needs { Host } fails { Failure } {
+    let content = read_file(path_join(repo, "plugin.json")) catch { Failure { .. } => return "" }
+    let plugin = parse_json(content) catch { BadSyntax {} => fail refusal("Upstream's plugin.json is not valid JSON.") }
+    reply_body(plugin)?.reply_text("version")?
+}
+
+fn short_commit(commit: str, length: u64) -> str {
+    if commit.len() <= length || !commit.is_char_boundary(length) { commit.clone() } else { commit[..length].clone() }
+}
+
+/// Deletes an unused preview.
+fn discard_stage(mut stages: Vec<VendorStage>, name: str) needs { Host } {
+    if stages.find_index({ stage => stage.plan.name == name }) is .Some(at) {
+        let _ = try remove_tree(stages[at].folder)
+        let _ = try stages.remove(at)
+    }
+}
+
+/// Swaps the vendored folder for the previewed one.
+fn Vendors.apply(v: Vendors, mut stages: Vec<VendorStage>, name: str, id: str) -> VendorVersion needs { Host } fails { Failure } {
+    let manifest = v.manifest(name)?
+    let .Some(stage) = stages.find({ known => known.plan.name == name && known.plan.id == id }) else {
+        fail refusal("This preview expired. Check for updates again.")
+    }
+    defer discard_stage(mut stages, name)
+    let target = path_join(v.folder, name)
+    let suffix = new_id()?
+    let next = "$target.next-$suffix"
+    let previous = "$target.prev-$suffix"
+    defer drop_tree(next)
+    stage.write(next, manifest)?
+    rename_path(target, previous)?
+    rename_path(next, target) catch {
+        problem => {
+            rename_path(previous, target) catch { second => fail joined(problem, second) }
+            fail problem
+        }
+    }
+    remove_tree(previous)?
+    VendorVersion { commit: stage.plan.commit.clone(), version: stage.plan.version.clone() }
+}
+
+fn drop_tree(path: str) needs { Host } {
+    let _ = try remove_tree(path)
+}
+
+test "a ref cannot be an option or a parent path" {
+    for ref in ["main", "v1.2", "feature/a_b-c", "0123abc"] {
+        assert is_ref(ref)
+    }
+    for ref in ["", "-x", "a..b", "a b", "a;b", "é"] {
+        assert !is_ref(ref)
+    }
+}

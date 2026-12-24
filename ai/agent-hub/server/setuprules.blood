@@ -1,0 +1,192 @@
+/// Refuses a shared setup that could not be written to every agent.
+namespace hub
+
+fn Json.is_words(value: Json) -> bool {
+    value is .Str(text) && !is_blank_text(text) && !text.contains("\u{0}")
+}
+
+fn Json.is_plain_text(value: Json) -> bool {
+    value is .Str(text) && !text.contains("\u{0}")
+}
+
+fn Json.is_text_map(value: Json) -> bool {
+    let .Map(object) = value else { return false }
+    for i in 0..object.len() {
+        if !json_text(object.keys[i]).is_words() || !object.values[i].is_plain_text() {
+            return false
+        }
+    }
+    true
+}
+
+fn Object.only_keys(o: Object, allowed: Vec<str>) fails { Failure } {
+    for key in o.keys {
+        if !allowed.contains(key) {
+            fail refusal("Unsupported configuration field. Keep native-only options in the native editor.")
+        }
+    }
+}
+
+fn Object.has_any(o: Object, keys: Vec<str>) -> bool {
+    keys.any({ key => o.has(key) })
+}
+
+fn validate_setup(value: Json) -> Object fails { Failure } {
+    let .Map(setup) = value else { fail refusal("Shared setup must be an object.") }
+    setup.only_keys(["servers", "hooks"])?
+    let hooks = setup.value("hooks")
+    if setup.object("servers") is .None || !hooks.is_list() {
+        fail refusal("Shared setup requires servers and hooks.")
+    }
+    if setup.stringify().len() > MAX_DOCUMENT {
+        fail refusal("Shared setup exceeds 2 MB.")
+    }
+    let servers = setup.child("servers")
+    for i in 0..servers.len() {
+        if servers.values[i] is .Map(server) && is_identifier(servers.keys[i]) {
+            validate_server(server)?
+        } else {
+            fail refusal("Use a server name with letters, numbers, underscores, and hyphens.")
+        }
+    }
+    let ids: Set<str> = Set.new()
+    for item in setup.items("hooks") {
+        let .Map(hook) = item else { fail refusal("Each hook must be an object.") }
+        validate_hook(hook, mut ids)?
+    }
+    setup.clone()
+}
+
+fn validate_server(server: Object) fails { Failure } {
+    server.only_keys(["type", "command", "args", "env", "url", "headers", "enabled"])?
+    require(server.value("enabled").is_flag(), "Each server requires boolean enabled.")?
+    match server.text("type") {
+        "stdio" => validate_process(server)?
+        "http" => validate_address(server)?
+        _ => fail refusal("Server type must be stdio or http.")
+    }
+    // Each agent interpolates differently, so a copied placeholder would change its meaning.
+    let text = server.stringify()
+    if text.contains("$${") || text.contains("{env:") {
+        fail refusal("Native environment placeholders are not portable. Use native configuration for environment references.")
+    }
+}
+
+fn validate_process(server: Object) fails { Failure } {
+    let args = server.value("args")
+    let has_good_args = !server.has("args") || (args.is_list() && server.items("args").all({ item => item.is_plain_text() }))
+    require(server.value("command").is_words() && has_good_args, "Stdio servers require a command and optional string arguments.")?
+    require(!server.has("env") || server.value("env").is_text_map(), "Environment values must be strings.")?
+    require(!server.has_any(["url", "headers"]), "Stdio servers cannot have HTTP fields.")?
+}
+
+fn validate_address(server: Object) fails { Failure } {
+    require(is_http_url(server.text("url")), "HTTP servers require an absolute HTTP(S) URL without embedded credentials.")?
+    require(!server.has("headers") || server.value("headers").is_text_map(), "HTTP headers must be strings.")?
+    require(!server.has_any(["command", "args", "env"]), "HTTP servers cannot have process fields.")?
+}
+
+/// An absolute http or https address without a user name.
+fn is_http_url(text: str) -> bool {
+    let scheme_end = text.find("://") ?? 0
+    let scheme = text[..scheme_end].lower()
+    if scheme != "http" && scheme != "https" {
+        return false
+    }
+    let rest = text[scheme_end + 3..].clone()
+    let host_end = rest.skip_bytes(0, { c => c != '/' && c != '?' && c != '#' })
+    let host = rest[..host_end].clone()
+    if text.skip_bytes(0, { c => c >= 0x20 && c != 0x7f }) != text.len() || !has_good_escapes(rest[host_end..].clone()) {
+        return false
+    }
+    is_host(host)
+}
+
+/// A host name or address with an optional port. A user name has no place in it.
+fn is_host(text: str) -> bool {
+    let end = if text.starts_with("[") {
+        let bracket = text.rfind("]") ?? 0
+        if bracket == 0 || text.skip_bytes(1, { c => is_hex(c) || c == ':' || c == '.' }) != bracket {
+            return false
+        }
+        bracket + 1
+    } else {
+        text.skip_bytes(0, { c => is_bare_byte(c) || c >= 0x80 || is_host_mark(c) })
+    }
+    if end == text.len() {
+        return !text.is_empty()
+    }
+    text.byte(end) == ':' && text.skip_bytes(end + 1, { c => is_digit(c) }) == text.len()
+}
+
+fn is_host_mark(c: u8) -> bool {
+    match c {
+        0x21 | 0x22 | 0x24 | 0x26 | 0x27 | 0x28 | 0x29 | 0x2a | 0x2b | 0x2c | 0x2e | 0x3b | 0x3c | 0x3d | 0x3e | 0x7e => true
+        _ => false
+    }
+}
+
+/// Every % in a path or fragment is followed by two hex digits.
+fn has_good_escapes(rest: str) -> bool {
+    let fragment = rest.skip_bytes(0, { c => c != '#' })
+    let query = rest.skip_bytes(0, { c => c != '?' && c != '#' })
+    for i in 0..rest.len() {
+        let is_query = i >= query && i < fragment
+        if rest.byte(i) == '%' && !is_query && (i + 2 >= rest.len() || !is_hex(rest.byte(i + 1)) || !is_hex(rest.byte(i + 2))) {
+            return false
+        }
+    }
+    true
+}
+
+fn event_names() -> Vec<str> {
+    ["sessionStart", "promptSubmit", "beforeTool", "permissionRequest", "afterTool", "stop"]
+}
+
+fn validate_hook(hook: Object, mut ids: Set<str>) fails { Failure } {
+    hook.only_keys(["id", "event", "command", "context", "text", "skill", "enabled", "disabledAgents"])?
+    let id = hook.text("id")
+    require(is_identifier(id) && !ids.contains(id) && hook.value("enabled").is_flag(), "Hooks require a unique id and boolean enabled.")?
+    ids.insert(move id)
+    let sources: Vec<str> = ["command", "context", "text", "skill"]
+    let count = sources.filter({ key => hook.has(key) }).len()
+    require(count == 1, "Choose exactly one hook source: context text, skill reference, existing context, or command.")?
+    if is_context_hook(hook) {
+        validate_context(hook)?
+    } else {
+        let is_valid = event_names().contains(hook.text("event")) && hook.value("command").is_words()
+        require(is_valid, "Commands require a supported event and nonempty command.")?
+    }
+    validate_opt_outs(hook)?
+}
+
+fn validate_context(hook: Object) fails { Failure } {
+    require(hook.text("event") == "sessionStart", "Context hooks run at session start.")?
+    require(!hook.has("context") || context_file(hook.text("context")) is .Some(_), "Choose a known shared context.")?
+    require(!hook.has("text") || hook.value("text").is_words(), "Context text must not be empty.")?
+    let skill = hook.text("skill")
+    require(!hook.has("skill") || (is_skill_name(skill) && skill.len() <= MAX_SKILL_NAME), "Choose a shared skill name.")?
+}
+
+fn validate_opt_outs(hook: Object) fails { Failure } {
+    if !hook.has("disabledAgents") {
+        return
+    }
+    let is_valid = hook.value("disabledAgents").is_list()
+    let seen: Set<str> = Set.new()
+    for item in hook.items("disabledAgents") {
+        let agent = item.as_text()
+        is_valid = is_valid && is_known_agent(agent) && !seen.contains(agent)
+        seen.insert(move agent)
+    }
+    require(is_valid, "Disabled agents must be unique known agent IDs.")?
+}
+
+test "server addresses" {
+    for text in ["http://a", "HTTPS://a.b:80/x?y=%zz", "http://[::1]:4/", "http://localhost/%20"] {
+        assert is_http_url(text)
+    }
+    for text in ["", "a", "ftp://a", "http://", "http:///x", "http://u@a", "http://u:p@a/", "http://a b", "http://a/%zz", "http://a:x", "//a", "http://[::1"] {
+        assert !is_http_url(text)
+    }
+}

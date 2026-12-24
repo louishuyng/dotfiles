@@ -1,0 +1,76 @@
+/// The text rules names and fields must follow.
+namespace hub
+
+fn wide_spaces() -> Vec<str> {
+    [
+        "\u{85}", "\u{a0}", "\u{1680}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}", "\u{2005}"
+        "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200a}", "\u{2028}", "\u{2029}", "\u{202f}", "\u{205f}", "\u{3000}"
+    ]
+}
+
+/// Without the white space around it, whatever its width.
+fn trim_space(text: str) -> str {
+    let spaces = wide_spaces()
+    let kept = text.trim()
+    loop {
+        let before = kept.len()
+        for space in spaces {
+            if kept.starts_with(space) {
+                kept = kept[space.len()..].trim()
+            }
+            if kept.ends_with(space) {
+                kept = kept[..kept.len() - space.len()].trim()
+            }
+        }
+        if kept.len() == before {
+            return move kept
+        }
+    }
+}
+
+fn is_blank_text(text: str) -> bool {
+    trim_space(text).is_empty()
+}
+
+fn is_lower_or_digit(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'z')
+}
+
+fn is_letter(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+/// Lowercase words and numbers joined by single hyphens.
+fn is_skill_name(name: str) -> bool {
+    name.split("-").all({ word => !word.is_empty() && word.skip_bytes(0, { c => is_lower_or_digit(c) }) == word.len() })
+}
+
+const MAX_IDENTIFIER: u64 = 80
+
+fn is_identifier(text: str) -> bool {
+    if text.is_empty() || text.len() > MAX_IDENTIFIER {
+        return false
+    }
+    let starts_well = is_digit(text.byte(0)) || is_letter(text.byte(0))
+    starts_well && text.skip_bytes(0, { c => is_bare_byte(c) }) == text.len()
+}
+
+fn first_text(first: str, second: str) -> str {
+    if first.is_empty() { second.clone() } else { first.clone() }
+}
+
+test "names" {
+    for name in ["a", "a-b", "0a-9"] {
+        assert is_skill_name(name)
+    }
+    for name in ["", "-", "a-", "-a", "a--b", "A", "a_b", "é"] {
+        assert !is_skill_name(name)
+    }
+    assert is_identifier("a_B-1") && !is_identifier("_a") && !is_identifier("") && !is_identifier("a b")
+    assert is_identifier(std.text.repeat("a", 80)) && !is_identifier(std.text.repeat("a", 81))
+}
+
+test "wide spaces are trimmed" {
+    assert trim_space(" \u{a0}\t\u{3000}a b\u{2003} \n") == "a b"
+    assert is_blank_text("\u{a0} \u{85}")
+}

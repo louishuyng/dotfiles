@@ -1,0 +1,113 @@
+/// The checks every request passes before Agent Hub answers it.
+namespace hub
+
+const MAX_BODY: u64 = 3145728
+
+/// The host name of a Host header, without its port; "" for an invalid one.
+fn host_name(host: str) -> str {
+    if !is_host(host) {
+        return ""
+    }
+    if host.starts_with("[") {
+        return host[1..host.rfind("]") ?? 1].clone()
+    }
+    host[..host.skip_bytes(0, { c => c != ':' })].clone()
+}
+
+/// Blocks DNS rebinding: a foreign name that resolves to this Mac.
+fn is_local_host(host: str) -> bool {
+    match host_name(host) {
+        "agent-hub.localhost" | "127.0.0.1" | "localhost" | "::1" => true
+        _ => false
+    }
+}
+
+fn is_same_origin(origin: str, host: str) -> bool {
+    is_local_host(host) && (origin == "http://$host" || origin == "https://$host")
+}
+
+/// Compares in constant time, so a wrong token tells nothing about the right one.
+fn is_token(sent: str, token: str) -> bool {
+    !token.is_empty() && std.crypto.ct_eq(sent, token)
+}
+
+/// The text of a percent-encoded part, or .None for a broken escape or text that is not UTF-8.
+fn percent_decoded(text: str, plus_is_space: bool) -> Option<str> {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == '%' {
+            if at + 2 >= text.len() || !is_hex(text.byte(at + 1)) || !is_hex(text.byte(at + 2)) {
+                return .None
+            }
+            out.push_byte(hex_digit(text.byte(at + 1)) * 16 + hex_digit(text.byte(at + 2)))
+            at += 3
+            continue
+        }
+        out.push_byte(if c == '+' && plus_is_space { ' ' } else { c })
+        at += 1
+    }
+    (try out.to_str()).ok()
+}
+
+/// Every name and value of a query string; a pair that cannot be read is left out.
+fn query_pairs(query: str) -> Vec<(str, str)> {
+    let pairs: Vec<(str, str)> = []
+    for part in query.split("&") {
+        if part.is_empty() || part.contains(";") {
+            continue
+        }
+        let split = part.skip_bytes(0, { c => c != '=' })
+        let rest = if split < part.len() { part[split + 1..].clone() } else { "" }
+        if percent_decoded(part[..split].clone(), true) is .Some(name) && percent_decoded(rest, true) is .Some(value) {
+            pairs.push((name.clone(), value.clone()))
+        }
+    }
+    move pairs
+}
+
+/// The first value of a name, or "".
+fn query_text(pairs: Vec<(str, str)>, name: str) -> str {
+    for pair in pairs {
+        if pair.0 == name {
+            return pair.1.clone()
+        }
+    }
+    ""
+}
+
+/// A slash-separated path without empty, `.` or `..` parts, so it cannot climb out of a folder.
+fn is_plain_path(path: str) -> bool {
+    path.split("/").all({ part => !part.is_empty() && part != "." && part != ".." }) && !path.contains("\u{0}")
+}
+
+test "only this Mac's names are accepted" {
+    for host in ["localhost", "localhost:4310", "127.0.0.1:1", "agent-hub.localhost", "[::1]:80", "[::1]"] {
+        assert is_local_host(host)
+    }
+    for host in ["", "evil.test", "localhost.evil.test", "127.0.0.1.evil.test:80", "LOCALHOST", "localhost:x", "a@localhost", "localhost/x", "::1", "[::1"] {
+        assert !is_local_host(host)
+    }
+    assert is_same_origin("http://localhost:1", "localhost:1") && is_same_origin("https://localhost", "localhost")
+    for origin in ["", "null", "http://localhost:2", "http://evil.test", "ftp://localhost:1", "http://localhost:1.evil.test"] {
+        assert !is_same_origin(origin, "localhost:1")
+    }
+    assert !is_same_origin("http://evil.test", "evil.test")
+}
+
+test "a token must match completely" {
+    assert is_token("abc", "abc")
+    assert !is_token("", "") && !is_token("ab", "abc") && !is_token("abcd", "abc") && !is_token("", "abc")
+}
+
+test "queries and paths are decoded" {
+    let pairs = query_pairs("a=1+2&b=%C3%A9&c=%zz&d;e=1&f&a=3")
+    assert query_text(pairs, "a") == "1 2" && query_text(pairs, "b") == "é"
+    assert query_text(pairs, "c") == "" && pairs.len() == 4
+    assert percent_decoded("%2", false) is .None && percent_decoded("%ff", false) is .None
+    for path in ["../a", "a/../b", "a//b", "a/", "./a", "", "a/."] {
+        assert !is_plain_path(path)
+    }
+    assert is_plain_path("assets/a..b.js")
+}

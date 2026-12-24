@@ -1,0 +1,143 @@
+/// The shared skill folder and its manifest.
+namespace hub
+
+const LIBRARY_NAME: str = "LX14-AI-Skills"
+const MAX_SKILL_NAME: u64 = 80
+const MAX_DESCRIPTION: u64 = 2000
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Skill {
+    id: str = ""
+    name: str
+    description: str = ""
+    path: str = ""
+    source: str = LIBRARY_NAME
+    enabled: bool
+    editable: bool = true
+    compatibility: str = "Portable instructions"
+    document_id: str = ""
+}
+
+@derive(std.Json)
+struct LibraryInfo {
+    name: str
+    path: str
+}
+
+struct Library {
+    info: LibraryInfo
+    skills: Vec<Skill>
+}
+
+fn Skill.folder(skill: Skill) -> str {
+    parent(skill.path)
+}
+
+fn Library.enabled(library: Library) -> Vec<Skill> {
+    library.skills.filter({ skill => skill.enabled })
+}
+
+/// Changes when the enabled set or a skill path changes.
+fn fingerprint(skills: Vec<Skill>) -> str {
+    let entries = [Json.Map(object_of([("name", json_text(skill.name)), ("path", json_text(skill.path))])) for skill in skills]
+    sha256_hex(Json.List(entries).stringify())
+}
+
+fn Config.library(c: Config) -> Library needs { Host } fails { Failure } {
+    let folder = c.in_ai("skills")
+    let enabled = read_manifest(path_join(folder, "manifest.json"))?
+    let skills: Vec<Skill> = []
+    for entry in list_folder(folder)? {
+        let file = path_join(folder, "${entry.name}/SKILL.md")
+        if exists(file) {
+            skills.push(read_skill(folder, entry.name, file, enabled)?)
+        }
+    }
+    if enabled is .Some(names) {
+        for name in names {
+            if !skills.any({ skill => skill.name == name }) {
+                fail refusal("An enabled skill is missing from LX14-AI-Skills.")
+            }
+        }
+    }
+    Library { info: LibraryInfo { name: LIBRARY_NAME, path: move folder }, skills: move skills }
+}
+
+fn read_skill(folder: str, name: str, file: str, enabled: Option<Vec<str>>) -> Skill needs { Host } fails { Failure } {
+    let target = real_path(file)?
+    if !is_inside(folder, target) {
+        fail refusal("Shared skills must resolve inside ai/skills.")
+    }
+    let meta = parse_skill(read_file(target)?)?
+    if !is_skill_name(meta.name) || meta.name != name {
+        fail refusal("Skill folder and name must match: $name")
+    }
+    let id = sha256_hex(file)[..16].clone()
+    Skill {
+        document_id: "skill:$id"
+        id: move id
+        enabled: if enabled is .Some(names) { names.contains(meta.name) } else { true }
+        name: name.clone()
+        description: meta.description.clone()
+        path: file.clone()
+    }
+}
+
+/// The enabled names, or .None when every skill is enabled.
+fn read_manifest(path: str) -> Option<Vec<str>> needs { Host } fails { Failure } {
+    let manifest = parse_object(read_or(path, "{\"name\":\"$LIBRARY_NAME\"}")?)?
+    let invalid = refusal("Invalid LX14-AI-Skills manifest.")
+    if manifest.text("name") != LIBRARY_NAME {
+        fail move invalid
+    }
+    if !manifest.has("enabled") {
+        return .None
+    }
+    let .List(items) = manifest.value("enabled") else { fail move invalid }
+    let names: Vec<str> = []
+    for item in items {
+        let .Str(name) = item else { fail move invalid }
+        names.push(name.clone())
+    }
+    .Some(move names)
+}
+
+fn Config.write_library(mut c: Config, names: Vec<str>) needs { Host } fails { Failure } {
+    let file = c.in_ai("skills/manifest.json")
+    let _ = c.backup(file, "library:manifest")?
+    let manifest = object_of([("name", json_text(LIBRARY_NAME)), ("enabled", json_texts(names))])
+    write_atomic(file, "${manifest.pretty()}\n")?
+    c.forget_native()
+}
+
+fn enabled_names(library: Library) -> Vec<str> {
+    [skill.name.clone() for skill in library.enabled()]
+}
+
+fn Config.create_skill(mut c: Config, name: str, description: str, content: str) needs { Host } fails { Failure } {
+    if !is_skill_name(name) || name.len() > MAX_SKILL_NAME {
+        fail refusal("Use a skill name with lowercase letters, numbers, and hyphens.")
+    }
+    let summary = trim_space(description)
+    if summary.is_empty() || summary.char_count() > MAX_DESCRIPTION {
+        fail refusal("Add a description shorter than 2,000 characters.")
+    }
+    let folder = c.in_ai("skills/$name")
+    if exists(folder) {
+        fail refusal("A skill with this name already exists.")
+    }
+    let names = enabled_names(c.library()?)
+    make_folder(folder, 0o755)?
+    let header = "---\nname: ${quoted(name)}\ndescription: ${quoted(summary)}\n---"
+    write_atomic(path_join(folder, "SKILL.md"), "$header\n\n$content\n")?
+    names.push(name.clone())
+    c.write_library(names)?
+}
+
+fn Config.toggle_skill(mut c: Config, id: str, enabled: bool) needs { Host } fails { Failure } {
+    let library = c.library()?
+    let .Some(at) = library.skills.find_index({ skill => skill.id == id }) else { fail refusal("Unknown skill.") }
+    library.skills[at].enabled = enabled
+    c.write_library(enabled_names(library))?
+}

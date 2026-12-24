@@ -1,0 +1,56 @@
+/// Runs other programs without a shell.
+namespace hub
+
+const SHORT_WAIT_NS: u64 = 30_000_000_000
+const LONG_WAIT_NS: u64 = 180_000_000_000
+
+/// The output of a command. A failure holds the last line it wrote, which is its reason.
+fn run_command(timeout_ns: u64, name: str, args: Vec<str>) -> str needs { Host } fails { Failure } {
+    let program = if is_absolute(name) { name.clone() } else { executable(name) }
+    if program.is_empty() {
+        fail Failure { message: "CLI not installed.", missing: true }
+    }
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.timeout_ns = timeout_ns
+    let output = std.sys.Process.run_status(command) catch {
+        std.sys.IoError { kind, .. } => fail Failure { message: "$name: ${kind.message().lower()}", missing: kind is .NotFound }
+    }
+    if output.timed_out {
+        fail refusal("signal: killed")
+    }
+    if !(output.status is .Code(0)) {
+        fail refusal(last_line(first_text(trim_space(output.stderr), exit_text(output.status))))
+    }
+    output.stdout.clone()
+}
+
+fn exit_text(status: std.sys.Exit) -> str {
+    match status {
+        .Code(code) => "exit status $code"
+        .Signal(number) => "signal: $number"
+        .Unknown => "exit status unknown"
+    }
+}
+
+fn last_line(text: str) -> str {
+    let lines = text.split("\n")
+    lines[lines.len() - 1].clone()
+}
+
+/// Runs a program on this terminal, with extra environment variables.
+fn run_here(program: str, args: Vec<str>, environment: Vec<(str, str)>) needs { Host } fails { Failure } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.env = .Some(environment_with(environment))
+    let options = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let status = try {
+        let child = std.sys.spawn_io(command, options)?
+        std.sys.IoChild.wait(move child)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail refusal("$program: ${kind.message().lower()}")
+    }
+    if !(status is .Code(0)) {
+        fail refusal(exit_text(status))
+    }
+}

@@ -1,0 +1,79 @@
+/// Steps through JSON whose values may have another kind than expected.
+namespace hub
+
+fn next_name(mut p: std.json.Pull) -> Option<str> fails { std.json.Bad } {
+    let scratch = std.bytes.Bytes.new()
+    let key = p.next_field_key_bytes(mut scratch)?
+    if key is .Some(name) { .Some(std.text.from_utf8_lossy(name)) } else { .None }
+}
+
+/// Opens an object, or skips a value of another kind.
+fn enters(mut p: std.json.Pull) -> bool fails { std.json.Bad } {
+    if p.peek_kind()? == .Object {
+        p.enter_object()?
+        return true
+    }
+    p.skip_value()?
+    false
+}
+
+fn loose_text(mut p: std.json.Pull) -> str fails { std.json.Bad } {
+    if p.peek_kind()? == .Str {
+        return p.read_str()?
+    }
+    p.skip_value()?
+    ""
+}
+
+/// A missing count differs from zero.
+fn loose_number(mut p: std.json.Pull) -> Option<f64> fails { std.json.Bad } {
+    if p.peek_kind()? == .Number {
+        let digits = p.read_raw()?
+        return (try std.num.parse_f64_bytes(digits)).ok()
+    }
+    p.skip_value()?
+    .None
+}
+
+/// True for everything JavaScript calls truthy, objects included.
+fn loose_flag(mut p: std.json.Pull) -> bool fails { std.json.Bad } {
+    let raw = std.text.from_utf8_lossy(p.read_raw()?)
+    raw != "null" && raw != "false" && raw != "0" && raw != "\"\""
+}
+
+/// An ISO time. Some records store milliseconds instead.
+fn loose_time(mut p: std.json.Pull) -> str fails { std.json.Bad } {
+    if p.peek_kind()? != .Number {
+        return loose_text(mut p)?
+    }
+    let millis = loose_number(mut p)? ?? 0.0
+    if millis > -9.0e12 && millis < 9.0e12 { iso_time(std.time.Timestamp { ns: millis.to_i64() * 1_000_000 }) } else { "" }
+}
+
+fn nested_number(mut p: std.json.Pull, wanted: str) -> Option<f64> fails { std.json.Bad } {
+    let found: Option<f64> = .None
+    if enters(mut p)? {
+        while next_name(mut p)? is .Some(name) {
+            if name == wanted {
+                found = loose_number(mut p)?
+            } else {
+                p.skip_value()?
+            }
+        }
+    }
+    found
+}
+
+fn nested_flag(mut p: std.json.Pull, wanted: str) -> bool fails { std.json.Bad } {
+    let found = false
+    if enters(mut p)? {
+        while next_name(mut p)? is .Some(name) {
+            if name == wanted {
+                found = loose_flag(mut p)?
+            } else {
+                p.skip_value()?
+            }
+        }
+    }
+    found
+}

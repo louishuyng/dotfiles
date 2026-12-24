@@ -1,0 +1,21 @@
+/// What the program may use of this Mac.
+namespace hub
+
+bundle Host = { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random, Surroundings }
+
+/// The environment variables, in a form that several threads can read.
+shareable service Surroundings {
+    fn variables() -> Vec<(str, str)>
+}
+
+layer Surroundings.Of(found: Vec<(str, str)>): Surroundings {
+    fn variables() -> Vec<(str, str)> {
+        found.clone()
+    }
+}
+
+/// The value of a variable, or "" when it is not set.
+fn variable(name: str) -> str needs { Surroundings } {
+    let found = Surroundings.variables().find({ pair => pair.0 == name })
+    if found is .Some(pair) { pair.1.clone() } else { "" }
+}

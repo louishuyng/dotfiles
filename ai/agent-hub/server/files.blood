@@ -1,0 +1,293 @@
+/// File access whose failures say which operation failed on which path.
+namespace hub
+
+const MAX_DOCUMENT: u64 = 2097152
+const PRIVATE_FOLDER: u32 = 0o700
+const PRIVATE_FILE: u32 = 0o600
+
+fn io_failure(operation: str, error: std.sys.IoError) -> Failure {
+    path_failure(operation, error.path, error.kind)
+}
+
+fn path_failure(operation: str, path: str, kind: std.sys.IoKind) -> Failure {
+    Failure { message: "$operation $path: ${kind.message().lower()}", missing: kind is .NotFound }
+}
+
+/// Joins two paths and cleans the result, so `..` cannot hide in it.
+fn path_join(base: str, relative: str) -> str {
+    if base.is_empty() { std.path.normalize(relative) } else { std.path.normalize("$base/$relative") }
+}
+
+fn parent(path: str) -> str {
+    let at = path.rfind("/") ?? path.len()
+    if at == path.len() {
+        return "."
+    }
+    if at == 0 { "/" } else { std.path.normalize(path[..at].clone()) }
+}
+
+fn base_name(path: str) -> str {
+    if path.is_empty() {
+        return "."
+    }
+    let end = path.rskip_bytes(path.len(), { c => c == '/' })
+    if end == 0 {
+        return "/"
+    }
+    let name = path[..end].clone()
+    let start = (try name.rfind("/")).ok()
+    if start is .Some(at) { name[at + 1..].clone() } else { move name }
+}
+
+fn is_absolute(path: str) -> bool {
+    path.starts_with("/")
+}
+
+fn stat_of(path: str) -> std.sys.Stat needs { Host } fails { Failure } {
+    std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { std.sys.IoError { kind, .. } => fail path_failure("stat", path, kind) }
+}
+
+fn lstat_of(path: str) -> std.sys.Stat needs { Host } fails { Failure } {
+    std.sys.Fs.lstat(path) catch { std.sys.IoError { kind, .. } => fail path_failure("lstat", path, kind) }
+}
+
+fn exists(path: str) -> bool needs { Host } {
+    (try stat_of(path)) is .Ok(_)
+}
+
+fn is_folder(path: str) -> bool needs { Host } {
+    (try stat_of(path)) is .Ok(stat) && stat.kind is .Dir
+}
+
+/// A command looked up on PATH, or "" when it is not there.
+fn executable(name: str) -> str needs { Host } {
+    if name.is_empty() {
+        return ""
+    }
+    for folder in variable("PATH").split(":") {
+        let file = path_join(folder, name)
+        if (try stat_of(file)) is .Ok(stat) && !(stat.kind is .Dir) && stat.mode & 0o111 != 0 {
+            return file
+        }
+    }
+    ""
+}
+
+/// The text of a file. Text that is not UTF-8 is refused, because saving it would change it.
+fn read_file(path: str) -> str needs { Host } fails { Failure } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            let operation = if kind is .IsDir { "read" } else { "open" }
+            fail path_failure(operation, path, kind)
+        }
+        std.Malformed { .. } => fail refusal("$path is not valid UTF-8 text.")
+    }
+}
+
+/// .None for a file that does not exist.
+fn read_optional(path: str) -> Option<str> needs { Host } fails { Failure } {
+    match try read_file(path) {
+        .Ok(text) => .Some(text.clone())
+        .Err(problem) => {
+            if problem.missing {
+                return .None
+            }
+            fail problem.clone()
+        }
+    }
+}
+
+/// Also replaces an empty file, which is not valid JSON.
+fn or_else(content: Option<str>, fallback: str) -> str {
+    if content is .Some(text) && !text.is_empty() { text.clone() } else { fallback.clone() }
+}
+
+fn read_or(path: str, fallback: str) -> str needs { Host } fails { Failure } {
+    or_else(read_optional(path)?, fallback)
+}
+
+fn list_folder(path: str) -> Vec<std.sys.DirEntry> needs { Host } fails { Failure } {
+    let entries = std.sys.Fs.list(path) catch { std.sys.IoError { kind, .. } => fail path_failure("open", path, kind) }
+    entries.sort_by({ a, b => a.name.cmp(b.name) })
+    move entries
+}
+
+/// The names in a folder; none when it cannot be read.
+fn file_names(folder: str) -> Vec<str> needs { Host } {
+    let entries = list_folder(folder) ?? []
+    [entry.name.clone() for entry in entries]
+}
+
+/// Follows every symlink of a path that must exist.
+fn real_path(path: str) -> str needs { Host } fails { Failure } {
+    let real = std.sys.Fs.resolve(path) catch { std.sys.IoError { kind, .. } => fail path_failure("lstat", path, kind) }
+    // Fs.resolve accepts a missing target, so the first missing folder has to be found here.
+    let missing = ""
+    let current = real.clone()
+    while (try lstat_of(current)) is .Err(problem) {
+        if !problem.missing {
+            fail problem.clone()
+        }
+        missing = current.clone()
+        if parent(current) == current {
+            break
+        }
+        current = parent(current)
+    }
+    if !missing.is_empty() {
+        fail path_failure("lstat", missing, .NotFound)
+    }
+    move real
+}
+
+fn real_or(path: str, fallback: str) -> str needs { Host } {
+    real_path(path) ?? fallback.clone()
+}
+
+/// Follows every symlink on the way to a file that may not exist yet.
+fn resolve_target(path: str) -> str needs { Host } fails { Failure } {
+    let current = path.clone()
+    let rest = ""
+    loop {
+        match try real_path(current) {
+            .Ok(real) => return if rest.is_empty() { real.clone() } else { path_join(real, rest) }
+            .Err(problem) => {
+                if !problem.missing || parent(current) == current {
+                    fail problem.clone()
+                }
+            }
+        }
+        rest = if rest.is_empty() { base_name(current) } else { "${base_name(current)}/$rest" }
+        current = parent(current)
+    }
+}
+
+fn is_inside(root: str, path: str) -> bool {
+    path.starts_with("$root/")
+}
+
+fn is_inside_any(roots: Vec<str>, path: str) -> bool {
+    roots.any({ root => is_inside(root, path) })
+}
+
+/// The absolute place a symlink points at, or .None when `path` is not a symlink.
+fn link_target(path: str) -> Option<str> needs { Host } {
+    let link = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => return .None }
+    .Some(if is_absolute(link) { std.path.normalize(link) } else { path_join(parent(path), link) })
+}
+
+fn links_to(path: str, target: str) -> bool needs { Host } {
+    link_target(path) is .Some(found) && found == target
+}
+
+/// Succeeds for a file that is already gone.
+fn remove_file(path: str) needs { Host } fails { Failure } {
+    std.sys.Fs.remove(path) catch {
+        std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) {
+                fail path_failure("remove", path, kind)
+            }
+        }
+    }
+}
+
+/// Removes a file, link or folder tree without following links. Nothing there is fine.
+fn remove_tree(path: str) needs { Host } fails { Failure } {
+    if path.is_empty() {
+        return
+    }
+    std.sys.Fs.remove_tree(path) catch { error => fail io_failure("unlinkat", error) }
+}
+
+fn make_folders(path: str, mode: u32) needs { Host } fails { Failure } {
+    if (try stat_of(path)) is .Ok(stat) {
+        if stat.kind is .Dir {
+            return
+        }
+        fail path_failure("mkdir", path, .NotDir)
+    }
+    if parent(path) != path {
+        make_folders(parent(path), mode)?
+    }
+    make_folder(path, mode) catch { problem => if !is_folder(path) { fail problem } }
+}
+
+fn make_folder(path: str, mode: u32) needs { Host } fails { Failure } {
+    std.sys.Fs.create_dir_mode(path, mode) catch { std.sys.IoError { kind, .. } => fail path_failure("mkdir", path, kind) }
+}
+
+fn rename_path(from: str, to: str) needs { Host } fails { Failure } {
+    std.sys.Fs.rename(from, to) catch {
+        std.sys.IoError { kind, .. } => fail Failure { message: "rename $from $to: ${kind.message().lower()}", missing: kind is .NotFound }
+    }
+}
+
+fn make_link(target: str, link: str) needs { Host } fails { Failure } {
+    std.sys.Fs.symlink(target, link) catch {
+        std.sys.IoError { kind, .. } => fail Failure { message: "symlink $target $link: ${kind.message().lower()}", missing: kind is .NotFound }
+    }
+}
+
+/// Creates a file that must not exist yet.
+fn create_file(path: str, content: [u8], mode: u32) needs { Host } fails { Failure } {
+    try {
+        let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, mode)?
+        defer std.sys.Fs.close(move file)?
+        std.sys.Fs.write_all(file, content)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail path_failure("open", path, kind)
+    }
+}
+
+/// Replaces a file in one rename and keeps its permissions.
+fn write_atomic(path: str, content: str) needs { Host } fails { Failure } {
+    let mode = PRIVATE_FILE
+    if (try stat_of(path)) is .Ok(stat) {
+        mode = (stat.mode & 0o777).to_u32()
+    }
+    write_atomic_as(path, content, mode)?
+}
+
+fn write_atomic_as(path: str, content: str, mode: u32) needs { Host } fails { Failure } {
+    make_folders(parent(path), PRIVATE_FOLDER)?
+    let temporary = "$path.agent-hub-${new_id()?}"
+    try {
+        create_file(temporary, content, mode)?
+        rename_path(temporary, path)?
+    } catch {
+        problem => {
+            let _ = try std.sys.Fs.remove(temporary)
+            fail problem
+        }
+    }
+}
+
+test "paths are cleaned and split" {
+    assert path_join("/a/b", "../c/./d") == "/a/c/d"
+    assert parent("/a/b") == "/a" && parent("/a") == "/" && parent("a") == "."
+    assert base_name("/a/b/") == "b" && base_name("a") == "a" && base_name("/") == "/"
+    assert !is_inside("/a/b", "/a/bc") && !is_inside("/a/b", "/a/b") && is_inside("/a/b", "/a/b/c")
+}
+
+test "links are followed and missing paths are named" {
+    provide { std.sys.Host, Surroundings.Of([]) } {
+        let temp = std.test.TempDir.with_prefix("t")?
+        defer std.test.TempDir.close_quiet(move temp)
+        let root = real_path(temp.path())?
+        make_folders("$root/a/b", PRIVATE_FOLDER)?
+        make_link("gone", "$root/a/dangling")?
+        make_link("a/b", "$root/direct")?
+        assert real_path("$root/direct")? == "$root/a/b"
+        assert (try real_path("$root/a/dangling")) is .Err(problem) && problem.missing && problem.message == "lstat $root/a/gone: no such file or directory"
+        assert resolve_target("$root/a/dangling")? == "$root/a/dangling"
+        assert resolve_target("$root/direct/new/file")? == "$root/a/b/new/file"
+        assert links_to("$root/direct", "$root/a/b") && !links_to("$root/a", "$root/a")
+        write_atomic("$root/x/file", "one")?
+        write_atomic("$root/x/file", "two")?
+        assert read_file("$root/x/file")? == "two" && file_names("$root/x").len() == 1
+        assert read_optional("$root/x/none")? is .None
+        remove_file("$root/x/none")?
+    }
+}

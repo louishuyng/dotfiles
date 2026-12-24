@@ -1,0 +1,97 @@
+/// Reads what was appended to a session log since the last time.
+namespace hub
+
+const MAX_RECORD: u64 = 16777216
+const READ_STEP: u64 = 1048576
+
+/// One session log and what the cache already knows about it.
+struct LogFile {
+    agent: str
+    path: str
+    size: u64
+    modified: f64
+    /// Where an earlier read stopped, and its result. Empty for a full read.
+    offset: u64 = 0
+    known: str = ""
+}
+
+/// The new end of a log and its summary, or the reason why it could not be read.
+struct ReadLog {
+    offset: u64 = 0
+    summary: str = ""
+    problem: str = ""
+}
+
+fn LogFile.read(file: LogFile) -> ReadLog needs { std.sys.Fs } {
+    let offset = 0u64
+    let session = Session { agent: file.agent.clone(), id: base_name(file.path).strip_suffix(".jsonl") ?? file.path.clone() }
+    if !file.known.is_empty() && (try std.json.decode<Session>(file.known)) is .Ok(known) {
+        session = known.clone()
+        offset = file.offset
+    }
+    let reader = SessionReader.of(move session)
+    let end = file.read_lines(mut reader, offset) catch {
+        problem => return ReadLog { problem: problem.message.clone() }
+    }
+    ReadLog { offset: end, summary: std.json.encode((move reader).finish()) }
+}
+
+/// Consumes complete lines only: a running agent can leave a partial last line.
+fn LogFile.read_lines(file: LogFile, mut reader: SessionReader, from: u64) -> u64 needs { std.sys.Fs } fails { Failure } {
+    let source = std.sys.Fs.open(file.path, .Read) catch { std.sys.IoError { kind, .. } => fail path_failure("open", file.path, kind) }
+    defer std.sys.Fs.close_quiet(move source)
+    let left = std.bytes.Bytes.new()
+    // `consumed` is the place in the file of the first byte in `left`.
+    let consumed = from
+    loop {
+        let at = consumed + left.len()
+        if at >= file.size {
+            break
+        }
+        let step = std.num.min(READ_STEP, file.size - at)
+        let count = std.sys.Fs.read_at(source, at, step, mut left) catch { std.sys.IoError { kind, .. } => fail path_failure("read", file.path, kind) }
+        if count == 0 {
+            break
+        }
+        let fresh = at - consumed
+        let used = reader.consume_lines(left.view_of(), fresh)?
+        left.consume(used)
+        consumed += used
+        if left.len() > MAX_RECORD {
+            fail refusal("Oversized history record")
+        }
+    }
+    consumed
+}
+
+/// Reads the complete lines of a buffer and returns their length. Bytes before `fresh` were
+/// searched for a line end before.
+fn SessionReader.consume_lines(mut r: SessionReader, buffer: [u8], fresh: u64) -> u64 fails { Failure } {
+    let start = 0u64
+    let search = fresh
+    loop {
+        let end = std.bytes.find_byte(buffer, search, buffer.len, NEWLINE)
+        if end == buffer.len {
+            return start
+        }
+        if end + 1 - start > MAX_RECORD {
+            fail refusal("Oversized history record")
+        }
+        let line = buffer[start..end]
+        if !is_blank_line(line) && (try r.consume(line)) is .Err(_) {
+            r.session.broken += 1
+        }
+        start = end + 1
+        search = start
+    }
+}
+
+fn is_blank_line(line: [u8]) -> bool {
+    for byte in line {
+        // A space, or a control character from the tab to the carriage return.
+        if byte != 32 && (byte < 9 || byte > 13) {
+            return false
+        }
+    }
+    true
+}

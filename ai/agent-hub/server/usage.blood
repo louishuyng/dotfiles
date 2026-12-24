@@ -1,0 +1,184 @@
+/// What Agent Hub keeps of a session: counts and times, never prompts or answers.
+namespace hub
+
+/// Input always includes cached tokens.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Tokens {
+    input: f64 = 0.0
+    output: f64 = 0.0
+    cache_read: f64 = 0.0
+    cache_write: f64 = 0.0
+    reasoning: f64 = 0.0
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Totals {
+    @std.Json(flatten: true) tokens: Tokens
+    turns: f64 = 0.0
+    tool_calls: f64 = 0.0
+    errors: f64 = 0.0
+    compactions: f64 = 0.0
+    cost: Option<f64> = .None
+}
+
+fn no_totals() -> Totals {
+    Totals { tokens: Tokens {} }
+}
+
+/// One response, turn, tool call, error or compaction.
+@derive(std.Json)
+struct UsageEvent {
+    id: str
+    timestamp: str
+    model: str
+    /// Marks the count of one response, which replaces cumulative counters.
+    canonical: bool = false
+    @std.Json(flatten: true) totals: Totals
+}
+
+/// The summary of one history file.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Session {
+    agent: str
+    id: str
+    project: str = ""
+    model: str = "Unknown"
+    started_at: str = ""
+    updated_at: str = ""
+    context: Option<f64> = .None
+    peak_context: Option<f64> = .None
+    context_limit: Option<f64> = .None
+    subagent: bool = false
+    imported: bool = false
+    /// The counter before the next one, for agents that write running totals.
+    previous: Tokens = Tokens {}
+    /// Records that could not be read.
+    broken: u64 = 0
+    responses: Vec<UsageEvent> = []
+    events: Vec<UsageEvent> = []
+}
+
+/// A session that is being read, with the position of each event by its ID.
+struct SessionReader {
+    session: Session
+    responses: std.Map<str, u64>
+    events: std.Map<str, u64>
+}
+
+fn SessionReader.of(move session: Session) -> SessionReader {
+    let responses = positions(session.responses)
+    let events = positions(session.events)
+    SessionReader { session: move session, responses: move responses, events: move events }
+}
+
+fn positions(events: Vec<UsageEvent>) -> std.Map<str, u64> {
+    let found: std.Map<str, u64> = std.Map.with_capacity(events.len())
+    for at in 0..events.len() {
+        found.insert(events[at].id.clone(), at)
+    }
+    found
+}
+
+/// Ends the reading. Sorted events let every report add them up in the same order.
+fn SessionReader.finish(move reader: SessionReader) -> Session {
+    let SessionReader { session, .. } = move reader
+    session.responses.sort_by({ a, b => a.id.cmp(b.id) })
+    session.events.sort_by({ a, b => a.id.cmp(b.id) })
+    session
+}
+
+fn is_timestamp(text: str) -> bool {
+    time_of(text) is .Some(_)
+}
+
+/// The moment of an RFC 3339 time with capital letters.
+fn time_of(text: str) -> Option<std.time.Timestamp> {
+    if text.contains("t") || text.contains("z") {
+        return .None
+    }
+    (try std.time.parse_rfc3339(text)).ok()
+}
+
+fn larger(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+fn Tokens.largest(a: Tokens, b: Tokens) -> Tokens {
+    Tokens {
+        input: larger(a.input, b.input)
+        output: larger(a.output, b.output)
+        cache_read: larger(a.cache_read, b.cache_read)
+        cache_write: larger(a.cache_write, b.cache_write)
+        reasoning: larger(a.reasoning, b.reasoning)
+    }
+}
+
+fn Tokens.since(now: Tokens, before: Tokens) -> Tokens {
+    Tokens {
+        input: larger(0.0, now.input - before.input)
+        output: larger(0.0, now.output - before.output)
+        cache_read: larger(0.0, now.cache_read - before.cache_read)
+        cache_write: larger(0.0, now.cache_write - before.cache_write)
+        reasoning: larger(0.0, now.reasoning - before.reasoning)
+    }
+}
+
+fn Totals.add(mut t: Totals, other: Totals) {
+    t.tokens.input += other.tokens.input
+    t.tokens.output += other.tokens.output
+    t.tokens.cache_read += other.tokens.cache_read
+    t.tokens.cache_write += other.tokens.cache_write
+    t.tokens.reasoning += other.tokens.reasoning
+    t.turns += other.turns
+    t.tool_calls += other.tool_calls
+    t.errors += other.errors
+    t.compactions += other.compactions
+    if other.cost is .Some(cost) {
+        t.cost = .Some(cost + (t.cost ?? 0.0))
+    }
+}
+
+/// Records one response. Streaming repeats it with growing counts, so the largest wins.
+fn SessionReader.response(mut r: SessionReader, id: str, at: str, used: Tokens, cost: Option<f64>, canonical: bool) {
+    if !is_timestamp(at) {
+        return
+    }
+    let place = r.responses.lookup_str(id) ?? r.session.responses.len()
+    if place == r.session.responses.len() {
+        r.responses.insert(id.clone(), place)
+        r.session.responses.push(UsageEvent { id: id.clone(), timestamp: at.clone(), model: "", totals: no_totals() })
+    }
+    let known = r.session.responses[place].totals.tokens.clone()
+    r.session.responses[place].totals.tokens = known.largest(used)
+    r.session.responses[place].model = r.session.model.clone()
+    r.session.responses[place].canonical = canonical
+    if cost is .Some(_) {
+        r.session.responses[place].totals.cost = cost
+    }
+}
+
+/// Records something that happened once. A repeated record replaces the earlier one.
+fn SessionReader.event(mut r: SessionReader, id: str, at: str, totals: Totals) {
+    if !is_timestamp(at) {
+        return
+    }
+    let event = UsageEvent { id: id.clone(), timestamp: at.clone(), model: r.session.model.clone(), totals: totals.clone() }
+    let place = r.events.lookup_str(id) ?? r.session.events.len()
+    if place == r.session.events.len() {
+        r.events.insert(id.clone(), place)
+        r.session.events.push(move event)
+    } else {
+        r.session.events[place] = move event
+    }
+}
+
+fn SessionReader.observe_context(mut r: SessionReader, size: Option<f64>) {
+    if size is .Some(tokens) {
+        let current = larger(0.0, tokens)
+        r.session.context = .Some(current)
+        r.session.peak_context = .Some(larger(current, r.session.peak_context ?? current))
+    }
+}

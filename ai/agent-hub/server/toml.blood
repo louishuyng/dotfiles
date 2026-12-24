@@ -1,0 +1,252 @@
+/// Reads TOML and replaces the [mcp_servers] tables without touching any other line.
+namespace hub
+
+const MCP_TABLE: str = "mcp_servers"
+/// Longer lists get one item per line.
+const LIST_WIDTH: u64 = 60
+
+fn parse_toml(text: str) -> Object fails { Failure } {
+    let parsed = try toml.parse(text)
+    match move parsed {
+        .Ok(.Table { entries }) => toml_object(entries)
+        _ => fail refusal("invalid TOML syntax")
+    }
+}
+
+fn toml_object(entries: Vec<toml.Entry>) -> Object {
+    let object = Object.new()
+    for entry in entries {
+        object.set(entry.key, toml_json(entry.value))
+    }
+    move object
+}
+
+fn toml_json(value: toml.Value) -> Json {
+    match value {
+        .Str { v } => json_text(v)
+        .Int { v } => Json.Int(v)
+        .Float { v } => Json.Float(v)
+        .Bool { v } => Json.Bool(v)
+        .DateTime { raw, .. } => Json.Time(raw.clone())
+        .Array { items } => Json.List([toml_json(item) for item in items])
+        .Table { entries } => Json.Map(toml_object(entries))
+    }
+}
+
+/// Swaps the [mcp_servers] tables and keeps every other line, comments included. Reading the
+/// result back proves that nothing else changed.
+fn replace_mcp_servers(text: str, servers: Object) -> str fails { Failure } {
+    let kept = without_mcp_tables(text)
+    let end = kept.rskip_bytes(kept.len(), { c => is_blank(c) && c != 0x0c })
+    let result = "${kept[..end]}\n"
+    let expected = parse_toml(text)?
+    if servers.len() == 0 {
+        // An empty inline table would land inside whichever table comes last.
+        expected.delete(MCP_TABLE)
+    } else {
+        expected.set(MCP_TABLE, Json.Map(servers.clone()))
+        let tables = object_of([(MCP_TABLE, Json.Map(servers.clone()))])
+        result.push("\n${toml_table("", "", tables)}")
+    }
+    let written = try parse_toml(result)
+    if written is .Ok(found) && found.same(expected) {
+        return move result
+    }
+    fail refusal("Cannot safely edit this TOML layout. Move inline MCP settings into [mcp_servers] tables first.")
+}
+
+fn without_mcp_tables(text: str) -> str {
+    let kept = std.text.Builder.with_capacity(text.len())
+    let inside = false
+    let at: u64 = 0
+    while at < text.len() {
+        let end = (text.find_from("\n", at) ?? text.len() - 1) + 1
+        let line = text[at..end].clone()
+        if line.trim_start().starts_with("[") {
+            inside = is_mcp_header(line)
+        }
+        if !inside {
+            kept.push_str(line)
+        }
+        at = end
+    }
+    std.text.Builder.finish(move kept)
+}
+
+/// Reading the header as TOML accepts quoted keys and tells similar names apart.
+fn is_mcp_header(line: str) -> bool {
+    let header = "${without_comment(line.trim())}\n"
+    let table = try parse_toml(header)
+    table is .Ok(found) && found.len() == 1 && found.has(MCP_TABLE)
+}
+
+fn without_comment(line: str) -> str {
+    for i in 1..line.len() {
+        if line.byte(i) == '#' && is_blank(line.byte(i - 1)) {
+            return line[..i].trim_end()
+        }
+    }
+    line.clone()
+}
+
+fn is_blank(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0x0c
+}
+
+/// Lays tables out like the writer that first created these files, so a sync leaves no stray diffs.
+fn toml_table(prefix: str, indent: str, table: Object) -> str {
+    let parts: Vec<str> = []
+    let nested: Vec<u64> = []
+    for i in 0..table.len() {
+        let value = table.values[i].clone()
+        if value is .Null {
+            continue
+        }
+        if value.is_inline() {
+            parts.push("$indent${toml_key(table.keys[i])} = ${toml_value(value, true)}")
+        } else {
+            nested.push(i)
+        }
+    }
+    let nested_indent = ""
+    if !parts.is_empty() {
+        if prefix != "" {
+            nested_indent = "$indent  "
+        }
+        parts.push("")
+    }
+    for i in nested {
+        let name = "$prefix${toml_key(table.keys[i])}"
+        parts.push(nested_table(name, nested_indent, table.values[i]))
+    }
+    std.text.join(parts, "\n")
+}
+
+fn nested_table(name: str, indent: str, value: Json) -> str {
+    if value is .List(items) {
+        let tables = ["$indent[[$name]]\n${toml_table("$name.", indent, item.as_object())}" for item in items]
+        return std.text.join(tables, "\n")
+    }
+    let child = value.as_object()
+    let header = if child.values.any({ item => item.is_inline() }) { "$indent[$name]\n" } else { "" }
+    "$header${toml_table("$name.", indent, child)}"
+}
+
+fn Json.is_inline(value: Json) -> bool {
+    match value {
+        .Map(object) => object.len() == 0
+        .List(items) => items.is_empty() || !(items[0] is .Map(_))
+        _ => true
+    }
+}
+
+fn toml_key(key: str) -> str {
+    let bare = !key.is_empty() && key.skip_bytes(0, { c => is_bare_byte(c) }) == key.len()
+    if bare { key.clone() } else { basic_string(key) }
+}
+
+fn is_bare_byte(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_'
+}
+
+fn basic_string(text: str) -> str {
+    "\"${escaped_toml(text)}\""
+}
+
+fn escaped_toml(text: str) -> str {
+    let out = std.text.Builder.with_capacity(text.len())
+    let start: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c >= 0x20 && c != 0x7f && c != '"' && c != '\\' {
+            continue
+        }
+        out.push_str(text[start..i])
+        write_toml_escape(mut out, c)
+        start = i + 1
+    }
+    out.push_str(text[start..])
+    std.text.Builder.finish(move out)
+}
+
+fn write_toml_escape(mut out: std.text.Builder, c: u8) {
+    let letter: u8 = match c {
+        0x08 => 'b'
+        0x09 => 't'
+        0x0a => 'n'
+        0x0c => 'f'
+        0x0d => 'r'
+        0x22 | 0x5c => c
+        _ => 'u'
+    }
+    out.push_byte('\\')
+    out.push_byte(letter)
+    if letter == 'u' {
+        out.push_hex(c.to_u64(), 4, .Lower)
+    }
+}
+
+fn toml_value(value: Json, multiline: bool) -> str {
+    match value {
+        .Str(text) => toml_text(text, multiline)
+        .Int(number) => group_digits("$number")
+        .Float(number) => toml_float(number)
+        .Bool(on) => "$on"
+        .Time(text) => text.clone()
+        .List(items) => toml_list(items)
+        .Map(object) => toml_inline_table(object)
+        .Null => "\"\""
+    }
+}
+
+fn toml_text(text: str, multiline: bool) -> str {
+    if multiline && text.contains("\n") {
+        let lines = [escaped_toml(line) for line in text.split("\n")]
+        return "\"\"\"\n${std.text.join(lines, "\n")}\"\"\""
+    }
+    let literal = text.skip_bytes(0, { c => c >= 0x20 && c != 0x7f && c != '\'' }) == text.len()
+    if text.contains("\"") && literal { "'$text'" } else { basic_string(text) }
+}
+
+fn toml_inline_table(object: Object) -> str {
+    if object.len() == 0 {
+        return "{ }"
+    }
+    let pairs = ["${toml_key(object.keys[i])} = ${toml_value(object.values[i], false)}" for i in 0..object.len()]
+    "{ ${std.text.join(pairs, ", ")} }"
+}
+
+fn toml_list(items: Vec<Json>) -> str {
+    if items.is_empty() {
+        return "[ ]"
+    }
+    let texts = [if item is .Str(text) { basic_string(text) } else { toml_value(item, false) } for item in items]
+    let line = std.text.join(texts, ", ")
+    if line.char_count() > LIST_WIDTH {
+        return "[\n  ${std.text.join(texts, ",\n  ")}\n]"
+    }
+    "[ $line ]"
+}
+
+const SAMPLE: str = "# personal\nmodel = \"x\" # keep\n\n[mcp_servers.old]\ncommand = \"gone\"\n\n[mcp_servers.old.env]\nA = \"1\"\n\n[projects.\"/tmp/a.b\"]\ntrust = true\n"
+
+test "replacing servers keeps the other tables" {
+    let servers = parse_object("{\"my.server\":{\"command\":\"node\",\"args\":[\"a \\\"b\\\"\",\"c\"]}}")?
+    let result = replace_mcp_servers(SAMPLE, servers)?
+    for kept in ["# personal", "model = \"x\" # keep", "[projects.\"/tmp/a.b\"]", "trust = true"] {
+        assert result.contains(kept)
+    }
+    assert parse_toml(result)?.child(MCP_TABLE).same(servers)
+    assert result.ends_with("\n[mcp_servers.\"my.server\"]\ncommand = \"node\"\nargs = [ \"a \\\"b\\\"\", \"c\" ]\n")
+}
+
+test "replacing with no servers removes the tables" {
+    let result = replace_mcp_servers(SAMPLE, Object.new())?
+    assert !result.contains(MCP_TABLE) && result.contains("trust = true")
+}
+
+test "an inline server table is refused" {
+    let servers = parse_object("{\"a\":{\"command\":\"b\"}}")?
+    let result = try replace_mcp_servers("mcp_servers = { old = { command = \"x\" } }\n", servers)
+    assert result is .Err(problem) && problem.message.contains("Cannot safely edit")
+}

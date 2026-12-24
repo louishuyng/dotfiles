@@ -268,7 +268,7 @@ its historical record remains.
 
 Accepted on 2026-11-08. Agent Hub manages vendored plugins from the Plugins
 page instead of a standalone script. `ai/vendor/<name>/vendor.json` is the
-source of truth; `internal/hub/vendor.go` checks upstream with `git ls-remote`,
+source of truth; `server/vendors.blood` checks upstream with `git ls-remote`,
 previews an update in a temporary clone, swaps the folder on apply, and syncs
 native plugins. The CLI (`agent-hub vendor update`) shares that code. Updates are
 always previewed and applied by the owner, and Agent Hub never commits; a daily

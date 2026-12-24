@@ -1,0 +1,90 @@
+/// The agents' own copies of a vendored plugin.
+namespace hub
+
+@derive(std.Json)
+struct NativeStatus {
+    id: str = ""
+    installed: bool = false
+    @std.Json(omit_empty: true) version: str = ""
+    @std.Json(omit_empty: true) commit: str = ""
+    @std.Json(omit_empty: true) error: str = ""
+}
+
+@derive(std.Json)
+struct NativeResult {
+    target: str
+    ok: bool
+    @std.Json(omit_empty: true) action: str = ""
+    @std.Json(omit_empty: true) error: str = ""
+}
+
+/// The status of each agent, in the order of their ids.
+fn Vendors.native_status(v: Vendors, manifest: VendorManifest) -> Map<str, NativeStatus> needs { Host } {
+    let specs = manifest.native.clone()
+    specs.sort_by({ a, b => a.target.cmp(b.target) })
+    let statuses: Map<str, NativeStatus> = Map.new()
+    for spec in specs {
+        let status = v.read_native_status(spec) catch {
+            problem => NativeStatus { error: if problem.missing { "Not installed on this Mac." } else { "Status could not be read." } }
+        }
+        status.id = spec.id.clone()
+        statuses.insert(spec.target.clone(), move status)
+    }
+    move statuses
+}
+
+fn Vendors.read_native_status(v: Vendors, spec: NativeSpec) -> NativeStatus needs { Host } fails { Failure } {
+    match spec.target {
+        "claude" => v.claude_status(spec.id)?
+        "grok-build" => grok_status(spec.id)?
+        _ => NativeStatus { error: "Unsupported agent." }
+    }
+}
+
+fn Vendors.claude_status(v: Vendors, id: str) -> NativeStatus needs { Host } fails { Failure } {
+    let registry = parse_object(read_file(path_join(v.home, ".claude/plugins/installed_plugins.json"))?)?
+    let value = registry.child("plugins").value(id)
+    let entry = installed_plugin(value).entry
+    let is_installed = value is .Map(_) || (value is .List(entries) && entries.len() > 0 && (entry.len() > 0 || entries[0] is .Map(_)))
+    NativeStatus { installed: is_installed, version: entry.text("version"), commit: entry.text("gitCommitSha") }
+}
+
+fn grok_status(id: str) -> NativeStatus needs { Host } fails { Failure } {
+    let output = run_command(SHORT_WAIT_NS, "grok", ["plugin", "list", "--json"])?
+    let list = parse_json(output) catch { BadSyntax {} => fail odd_reply() }
+    for plugin in object_of([("plugins", move list)]).reply_list("plugins")? {
+        if plugin.reply_text("name")? == id {
+            return NativeStatus { installed: true, version: plugin.reply_text("version")? }
+        }
+    }
+    NativeStatus {}
+}
+
+/// Installs or updates the agents' own copies of a vendored plugin.
+fn Vendors.sync_native(v: Vendors, name: str) -> Vec<NativeResult> needs { Host } fails { Failure } {
+    let manifest = v.manifest(name)?
+    let statuses = v.native_status(manifest)
+    let results: Vec<NativeResult> = []
+    for spec in manifest.native {
+        let is_installed = statuses.get_cloned(spec.target) is .Some(status) && status.installed
+        match try update_native(spec, is_installed) {
+            .Ok(_) => results.push(NativeResult { target: spec.target.clone(), ok: true, action: if is_installed { "updated" } else { "installed" } })
+            .Err(problem) => results.push(NativeResult { target: spec.target.clone(), ok: false, error: problem.message.clone() })
+        }
+    }
+    move results
+}
+
+fn update_native(spec: NativeSpec, is_installed: bool) needs { Host } fails { Failure } {
+    let (command, args): (str, Vec<str>) = match spec.target {
+        "claude" => ("claude", if is_installed { ["plugin", "update", spec.id.clone()] } else { ["plugin", "install", spec.id.clone()] })
+        // Git installs need --trust; the source comes from the repository's own vendor.json.
+        "grok-build" => ("grok", if is_installed { ["plugin", "update", spec.id.clone()] } else { ["plugin", "install", spec.source.clone(), "--trust"] })
+        _ => fail refusal("Unsupported agent.")
+    }
+    if command == "claude" && !is_installed {
+        // Adding a marketplace that is already known fails, which is fine.
+        let _ = try run_command(LONG_WAIT_NS, command, ["plugin", "marketplace", "add", spec.marketplace.clone()])
+    }
+    let _ = run_command(LONG_WAIT_NS, command, args)?
+}

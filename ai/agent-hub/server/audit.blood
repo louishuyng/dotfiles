@@ -1,0 +1,238 @@
+/// Compares the skills each agent finds with the shared library.
+namespace hub
+
+/// One agent's skill folder against the shared library.
+@derive(std.Json)
+struct Check {
+    target: str
+    matched: u64 = 0
+    expected: u64
+    status: str = "synced"
+    issues: Vec<str> = []
+    notes: Vec<str> = []
+}
+
+struct Issue {
+    tool: str
+    text: str
+}
+
+struct SkillAudit {
+    issues: Vec<Issue> = []
+    native: Catalogue = Catalogue {}
+    /// Enabled Claude plugins that bring skills of their own.
+    plugins: Vec<str> = []
+}
+
+fn SkillAudit.add(mut audit: SkillAudit, tool: str, text: str) {
+    audit.issues.push(Issue { tool: tool.clone(), text: text.clone() })
+}
+
+fn SkillAudit.of(audit: SkillAudit, tool: str) -> Vec<str> {
+    [issue.text.clone() for issue in audit.issues.filter({ issue => issue.tool == tool })]
+}
+
+/// Letters, digits and hyphens; anything else becomes a hyphen.
+fn export_name(skill: str) -> str {
+    let name = ""
+    for i in 0..skill.len() {
+        let c = skill.byte(i)
+        let is_continuation = c & 0xc0 == 0x80
+        if !is_continuation {
+            name.push_byte(if is_letter(c) || is_digit(c) { c } else { '-' })
+        }
+    }
+    move name
+}
+
+fn pi_filters(skills: Vec<Skill>) -> Vec<Json> {
+    let filters: Vec<Json> = [json_text("!**")]
+    for skill in skills {
+        filters.push(json_text("+skills/$LIBRARY_NAME/${skill.name}"))
+    }
+    move filters
+}
+
+fn Config.audit_skills(mut c: Config, library: Library, force: bool) -> SkillAudit needs { Host } fails { Failure } {
+    if !force && is_fresh(c.audit_time) && c.audit is .Some(known) {
+        return known.clone()
+    }
+    let audit = SkillAudit {}
+    let enabled = library.enabled()
+    c.audit_codex(mut audit, enabled)
+    c.audit_claude(mut audit, enabled)?
+    if !read_object(c.in_home(OPENCODE_SETTINGS))?.items("skills").is_empty() {
+        audit.add("opencode", "Additional OpenCode skill sources are configured")
+    }
+    c.audit_pi(mut audit, enabled)?
+    for tool in ["gemini", "copilot", "cursor"] {
+        audit.add(tool, "Native/project skill discovery has no verified inventory adapter; shared files alone do not prove the total count")
+    }
+    c.audit = .Some(audit.clone())
+    c.audit_time = std.sys.Clock.now()
+    move audit
+}
+
+fn Config.audit_codex(mut c: Config, mut audit: SkillAudit, enabled: Vec<Skill>) needs { Host } {
+    let native = c.codex.catalogue(true) catch { problem => failed_catalogue(problem) }
+    for warning in native.warnings {
+        audit.add("codex", warning)
+    }
+    let found: Set<str> = Set.new()
+    for skill in native.skills {
+        if !skill.enabled {
+            continue
+        }
+        let file = real_or(skill.path, skill.path)
+        if !enabled.any({ known => known.path == file }) {
+            audit.add("codex", "${skill.name}: extra native skill")
+        } else if found.contains(file) {
+            audit.add("codex", "${skill.name}: duplicate native skill")
+        }
+        found.insert(move file)
+    }
+    for skill in enabled {
+        if !found.contains(skill.path) {
+            audit.add("codex", "${skill.name}: not enabled in Codex discovery")
+        }
+    }
+    audit.native = move native
+}
+
+fn Config.audit_claude(c: Config, mut audit: SkillAudit, enabled: Vec<Skill>) needs { Host } fails { Failure } {
+    let settings = read_object(c.in_home(CLAUDE_SETTINGS))?
+    let installed = c.claude_plugins()?
+    for i in 0..installed.len() {
+        let id = installed.keys[i].clone()
+        let path = installed_plugin(installed.values[i]).entry.text("installPath")
+        if path.is_empty() || settings.child("enabledPlugins").is_false(id) {
+            continue
+        }
+        let has_skills = has_file(path_join(path, "skills"), { name => name == "SKILL.md" })
+        if has_skills || has_file(path_join(path, "commands"), { name => name.ends_with(".md") }) {
+            audit.add("claude", "$id: enabled plugin contributes skills/commands")
+            audit.plugins.push(move id)
+        }
+    }
+    let overrides = settings.child("skillOverrides")
+    for skill in enabled {
+        if overrides.text(skill.name) == "off" {
+            audit.add("claude", "${skill.name}: disabled by Claude visibility override")
+        }
+    }
+    if !settings.is_true("disableBundledSkills") {
+        audit.add("claude", "Bundled Claude skills are not disabled")
+    }
+    if overrides.text("doctor") != "off" {
+        audit.add("claude", "Claude doctor skill is not disabled")
+    }
+    if !settings.is_false("syncClaudeAiSkills") {
+        audit.add("claude", "Claude web skill sync is not disabled")
+    }
+    for name in command_names(c.in_home(".claude/commands"), "") {
+        if overrides.text(name) != "off" {
+            audit.add("claude", "$name: user slash command adds a skill")
+        }
+    }
+}
+
+fn Config.audit_pi(c: Config, mut audit: SkillAudit, enabled: Vec<Skill>) needs { Host } fails { Failure } {
+    let settings = read_object(c.in_home(PI_SETTINGS))?
+    let is_quiet = settings.items("packages").all({ entry => entry.as_object().value("skills") is .List(skills) && skills.is_empty() })
+    if !is_quiet {
+        audit.add("pi", "Pi package skills are not suppressed")
+    }
+    let want = pi_filters(enabled)
+    let have = settings.items("skills")
+    let is_missing = want.any({ filter => !holds_text(have, filter.as_text()) })
+    if is_missing || have.any({ filter => !filter.is_str() || !holds_text(want, filter.as_text()) }) {
+        audit.add("pi", "Pi global skill filters do not restrict discovery to LX14-AI-Skills")
+    }
+}
+
+/// Claude slash commands the way Claude names them: folder:command.
+fn command_names(folder: str, prefix: str) -> Vec<str> needs { Host } {
+    let names: Vec<str> = []
+    for entry in list_folder(folder) ?? [] {
+        if entry.kind is .File && entry.name.ends_with(".md") {
+            names.push("$prefix${entry.name[..entry.name.len() - 3]}")
+        }
+        if entry.kind is .Dir {
+            names.append_move(command_names(path_join(folder, entry.name), "$prefix${entry.name}:"))
+        }
+    }
+    move names
+}
+
+fn has_file(folder: str, matches: str -> bool) -> bool needs { Host } {
+    for entry in list_folder(folder) ?? [] {
+        if entry.kind is .Dir && has_file(path_join(folder, entry.name), matches) {
+            return true
+        }
+        if entry.kind is .File && matches(entry.name) {
+            return true
+        }
+    }
+    false
+}
+
+/// Verifies the shared folder of every synced agent.
+fn Config.sync_checks(mut c: Config, saved: Object, library: Library) -> Vec<Check> needs { Host } fails { Failure } {
+    let checks: Vec<Check> = []
+    if !saved.has("sync") {
+        return move checks
+    }
+    let audit = c.audit_skills(library, false)?
+    let targets = c.sync_targets()
+    for tool in saved.child("sync").items("targets") {
+        if targets.find({ target => tool.is_text(target.target) }) is .Some(target) {
+            checks.push(check_target(target, library.enabled(), audit.of(target.target)))
+        }
+    }
+    move checks
+}
+
+/// Only a broken shared set is drift. Plugin skills and missing adapters are notes.
+fn is_broken_shared(issue: str) -> bool {
+    issue.contains("not enabled in Codex discovery") || issue.contains("disabled by Claude visibility override")
+}
+
+fn check_target(target: SyncTarget, enabled: Vec<Skill>, native: Vec<str>) -> Check needs { Host } {
+    let check = Check { target: target.target.clone(), expected: enabled.len() }
+    for issue in native {
+        if is_broken_shared(issue) {
+            check.issues.push(issue.clone())
+        } else {
+            check.notes.push(issue.clone())
+        }
+    }
+    let expected: Set<str> = Set.new()
+    for skill in enabled {
+        let name = export_name(skill.name)
+        match try real_path(path_join(target.path, name)) {
+            .Err(_) => check.issues.push("${skill.name}: missing or unreadable")
+            .Ok(exported) => {
+                if exported == real_or(skill.folder(), "") {
+                    check.matched += 1
+                } else {
+                    check.issues.push("${skill.name}: different source folder")
+                }
+            }
+        }
+        expected.insert(move name)
+    }
+    for name in file_names(target.path) {
+        if !expected.contains(name) {
+            check.issues.push("$name: extra exported skill")
+        }
+    }
+    if (try lstat_of(target.path)) is .Err(_) {
+        check.issues.push("Shared root is missing")
+    } else if !links_to(target.path, target.source) {
+        check.issues.push("Shared root was replaced outside Agent Hub")
+    }
+    if !check.issues.is_empty() {
+        check.status = "drift"
+    }
+    move check
+}

@@ -1,0 +1,80 @@
+/// The files of a vendored plugin.
+namespace hub
+
+struct VendorFile {
+    path: str
+    content: Vec<u8>
+    mode: u32
+}
+
+/// Reads the vendored part of a folder.
+fn VendorManifest.files(m: VendorManifest, root: str) -> Vec<VendorFile> needs { Host } fails { Failure } {
+    let found: Vec<VendorFile> = []
+    for item in m.include {
+        m.collect(root, std.path.normalize(item), mut found) catch {
+            problem => if !problem.missing { fail problem }
+        }
+    }
+    move found
+}
+
+fn VendorManifest.collect(m: VendorManifest, root: str, relative: str, mut found: Vec<VendorFile>) needs { Host } fails { Failure } {
+    if m.exclude.any({ item => relative == item || is_inside(item, relative) }) {
+        return
+    }
+    let full = path_join(root, relative)
+    let stat = lstat_of(full)?
+    // A link could point outside the repository, and agents follow vendored paths.
+    if stat.kind is .Symlink {
+        fail refusal("Upstream contains a symlink at $relative; refusing to vendor it.")
+    }
+    if stat.kind is .Dir {
+        for entry in list_folder(full)? {
+            m.collect(root, path_join(relative, entry.name), mut found)?
+        }
+        return
+    }
+    if !found.any({ file => file.path == relative }) {
+        found.push(VendorFile { path: relative.clone(), content: read_bytes(full)?, mode: (stat.mode & 0o777).to_u32() })
+    }
+}
+
+fn read_bytes(path: str) -> Vec<u8> needs { Host } fails { Failure } {
+    std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail path_failure("open", path, kind) }
+}
+
+fn diff_files(current: Vec<VendorFile>, next: Vec<VendorFile>) -> Vec<VendorChange> {
+    let changes: Vec<VendorChange> = []
+    for file in next {
+        match current.find_index({ known => known.path == file.path }) {
+            .None => changes.push(VendorChange { path: file.path.clone(), status: "added" })
+            .Some(at) => {
+                if current[at].content != file.content {
+                    changes.push(VendorChange { path: file.path.clone(), status: "changed" })
+                }
+            }
+        }
+    }
+    for file in current {
+        if !next.any({ known => known.path == file.path }) {
+            changes.push(VendorChange { path: file.path.clone(), status: "removed" })
+        }
+    }
+    changes.sort_by({ a, b => a.path.cmp(b.path) })
+    move changes
+}
+
+fn VendorStage.write(stage: VendorStage, folder: str, manifest: VendorManifest) needs { Host } fails { Failure } {
+    for file in manifest.files(path_join(stage.folder, "repo"))? {
+        let target = path_join(folder, file.path)
+        make_folders(parent(target), 0o755)?
+        create_file(target, file.content[..], file.mode)?
+    }
+    let raw = manifest.raw.clone()
+    raw.set("commit", json_text(stage.plan.commit))
+    raw.set("version", json_text(stage.plan.version))
+    raw.set("date", json_text(stage.plan.date))
+    let target = path_join(folder, "vendor.json")
+    remove_file(target)?
+    create_file(target, "${raw.pretty()}\n", 0o644)?
+}

@@ -1,0 +1,239 @@
+/// Splits JSON and JSONC text into tokens that remember where they sit.
+namespace hub
+
+@derive(Copy, Eq)
+enum TokenKind {
+    Unknown
+    OpenBrace
+    CloseBrace
+    OpenBracket
+    CloseBracket
+    Comma
+    Colon
+    NullWord
+    TrueWord
+    FalseWord
+    StringLiteral
+    NumberLiteral
+    LineComment
+    BlockComment
+    LineBreak
+    Space
+    End
+}
+
+fn TokenKind.is_comment(kind: TokenKind) -> bool {
+    kind is .LineComment | .BlockComment
+}
+
+fn TokenKind.is_gap(kind: TokenKind) -> bool {
+    kind is .Space | .LineBreak
+}
+
+@derive(Copy)
+struct Token {
+    kind: TokenKind
+    start: u64
+    end: u64
+    /// Unterminated, or holds an invalid escape or number.
+    bad: bool
+}
+
+struct Scanner {
+    text: str
+    at: u64
+}
+
+fn is_eol(c: u8) -> bool {
+    c == '\n' || c == '\r'
+}
+
+fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+fn is_hex(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+fn is_delimiter(c: u8) -> bool {
+    c == ' ' || c == '\t' || is_eol(c) || punctuation(c) != .Unknown || c == '"' || c == '/'
+}
+
+fn punctuation(c: u8) -> TokenKind {
+    match c {
+        0x7b => .OpenBrace
+        0x7d => .CloseBrace
+        0x5b => .OpenBracket
+        0x5d => .CloseBracket
+        0x2c => .Comma
+        0x3a => .Colon
+        _ => .Unknown
+    }
+}
+
+fn Scanner.new(text: str) -> Scanner {
+    Scanner { text: text.clone(), at: 0 }
+}
+
+fn Scanner.has_more(s: Scanner) -> bool {
+    s.at < s.text.len()
+}
+
+/// The next byte, or 0 at the end.
+fn Scanner.peek(s: Scanner) -> u8 {
+    if s.has_more() { s.text.byte(s.at) } else { 0 }
+}
+
+fn Scanner.next(mut s: Scanner) -> Token {
+    let start = s.at
+    let (kind, good) = s.token()
+    Token { kind, start, end: s.at, bad: !good }
+}
+
+fn Scanner.token(mut s: Scanner) -> (TokenKind, bool) {
+    if !s.has_more() {
+        return (.End, true)
+    }
+    let c = s.peek()
+    if c == ' ' || c == '\t' {
+        while s.peek() == ' ' || s.peek() == '\t' {
+            s.at += 1
+        }
+        return (.Space, true)
+    }
+    if is_eol(c) {
+        s.at += 1
+        if c == '\r' && s.peek() == '\n' {
+            s.at += 1
+        }
+        return (.LineBreak, true)
+    }
+    if punctuation(c) != .Unknown {
+        s.at += 1
+        return (punctuation(c), true)
+    }
+    if c == '"' {
+        return (.StringLiteral, s.string_literal())
+    }
+    if s.text.matches_at(s.at, "//") {
+        while s.has_more() && !is_eol(s.peek()) {
+            s.at += 1
+        }
+        return (.LineComment, true)
+    }
+    if s.text.matches_at(s.at, "/*") {
+        return (.BlockComment, s.block_comment())
+    }
+    if c == '-' || is_digit(c) {
+        return (.NumberLiteral, s.number_literal())
+    }
+    (s.word(), true)
+}
+
+fn Scanner.block_comment(mut s: Scanner) -> bool {
+    let close = try s.text.find_from("*/", s.at + 2)
+    if close is .Ok(at) {
+        s.at = at + 2
+        return true
+    }
+    s.at = s.text.len()
+    false
+}
+
+fn Scanner.word(mut s: Scanner) -> TokenKind {
+    let start = s.at
+    s.at += 1
+    while s.has_more() && !is_delimiter(s.peek()) {
+        s.at += 1
+    }
+    if s.is_word(start, "null") {
+        return .NullWord
+    }
+    if s.is_word(start, "true") {
+        return .TrueWord
+    }
+    if s.is_word(start, "false") { .FalseWord } else { .Unknown }
+}
+
+fn Scanner.is_word(s: Scanner, start: u64, word: str) -> bool {
+    s.at - start == word.len() && s.text.matches_at(start, word)
+}
+
+/// Consumes a string; false for an unterminated one or a wrong escape.
+fn Scanner.string_literal(mut s: Scanner) -> bool {
+    let good = true
+    s.at += 1
+    while s.has_more() {
+        let c = s.peek()
+        if c == '"' {
+            s.at += 1
+            return good
+        }
+        if is_eol(c) {
+            return false
+        }
+        if c < 0x20 {
+            good = false
+        }
+        s.at += 1
+        if c == '\\' {
+            if !s.has_more() {
+                return false
+            }
+            good = s.escape() && good
+        }
+    }
+    false
+}
+
+fn Scanner.escape(mut s: Scanner) -> bool {
+    let c = s.peek()
+    s.at += 1
+    if c != 'u' {
+        return c == '"' || c == '\\' || c == '/' || c == 'b' || c == 'f' || c == 'n' || c == 'r' || c == 't'
+    }
+    if s.at + 4 > s.text.len() {
+        return false
+    }
+    for i in 0..4 {
+        if !is_hex(s.text.byte(s.at + i)) {
+            return false
+        }
+    }
+    s.at += 4
+    true
+}
+
+fn Scanner.digits(mut s: Scanner) -> bool {
+    let start = s.at
+    while is_digit(s.peek()) {
+        s.at += 1
+    }
+    s.at > start
+}
+
+fn Scanner.number_literal(mut s: Scanner) -> bool {
+    if s.peek() == '-' {
+        s.at += 1
+    }
+    if s.peek() == '0' {
+        s.at += 1
+    } else if !s.digits() {
+        return false
+    }
+    if s.peek() == '.' {
+        s.at += 1
+        if !s.digits() {
+            return false
+        }
+    }
+    if s.peek() == 'e' || s.peek() == 'E' {
+        s.at += 1
+        if s.peek() == '+' || s.peek() == '-' {
+            s.at += 1
+        }
+        return s.digits()
+    }
+    true
+}

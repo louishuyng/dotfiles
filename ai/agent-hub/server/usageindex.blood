@@ -1,0 +1,215 @@
+/// Keeps a cache of session summaries and reads only what was appended since.
+namespace hub
+
+const REFRESH_AFTER_NS: u64 = 20_000_000_000
+const MAX_DEPTH: u64 = 12
+/// Raise it when the stored summary changes: a cache with another number is rebuilt.
+const USAGE_SCHEMA: i64 = 3
+
+struct UsageIndex {
+    home: str
+    /// The folder of the cache.
+    cache: str
+    warnings: Vec<str> = []
+    /// The last refresh, on the clock that never jumps and on the one people read.
+    refreshed: Option<u64> = .None
+    refreshed_at: std.time.Timestamp = std.time.Timestamp { ns: 0 }
+}
+
+struct CachedLog {
+    size: u64
+    modified: f64
+    message: str
+}
+
+fn history_roots() -> Vec<(str, str)> {
+    [("codex", ".codex/sessions"), ("claude", ".claude/projects"), ("pi", ".pi/agent/sessions")]
+}
+
+fn cache_failure(problem: bsqlite.Error) -> Failure {
+    refusal("The usage cache could not be used (${database_problem(problem)}).")
+}
+
+fn database_problem(problem: bsqlite.Error) -> str {
+    match problem {
+        .NotFound => "a table or column is missing"
+        .Busy => "another program is using the database"
+        .Truncated | .Corrupt | .InvalidHeader => "the database is damaged"
+        .Io => "the file could not be read or written"
+        _ => "$problem"
+    }
+}
+
+fn UsageIndex.open(u: UsageIndex) -> bsqlite.Database needs { Host } fails { Failure } {
+    make_folders(u.cache, PRIVATE_FOLDER)?
+    let file = path_join(u.cache, "usage.sqlite")
+    let db = bsqlite.Database.open_rw(file) catch { problem => fail cache_failure(problem) }
+    prepare_cache(mut db) catch {
+        problem => {
+            db.close()
+            fail cache_failure(problem)
+        }
+    }
+    db
+}
+
+fn prepare_cache(mut db: bsqlite.Database) needs { Host } fails { bsqlite.Error } {
+    let version = db.query("PRAGMA user_version")?.cell(0, 0)
+    let found = if version is .Some(number) { number.as_i64() ?? 0 } else { 0 }
+    if found == USAGE_SCHEMA {
+        return
+    }
+    let _ = db.exec("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, size INTEGER, mtime REAL, offset INTEGER, data TEXT)")?
+    let _ = db.exec("CREATE TABLE IF NOT EXISTS failures (path TEXT PRIMARY KEY, size INTEGER, mtime REAL, message TEXT)")?
+    let _ = db.exec("DELETE FROM files")?
+    let _ = db.exec("PRAGMA user_version = $USAGE_SCHEMA")?
+}
+
+/// Updates the cache, at most every 20 seconds.
+fn UsageIndex.refresh(mut u: UsageIndex, mut db: bsqlite.Database) needs { Host, std.tasks.Tasks } fails { Failure } {
+    let now = std.sys.Clock.now()
+    if u.refreshed is .Some(before) && now.saturating_sub(before) < REFRESH_AFTER_NS {
+        return
+    }
+    u.warnings = []
+    let known = cached_logs(mut db, "SELECT path, size, mtime, '' FROM files")?
+    let failed = cached_logs(mut db, "SELECT path, size, mtime, message FROM failures")?
+    let changed: Vec<LogFile> = []
+    let active: std.Set<str> = std.Set.new()
+    for (agent, folder) in history_roots() {
+        let paths: Vec<str> = []
+        u.find_logs(path_join(u.home, folder), 0, mut paths)
+        if paths.is_empty() {
+            u.warnings.push("$agent: no local session history found.")
+        }
+        for path in paths {
+            let _ = active.insert(path.clone())
+            if u.check_log(mut db, agent, path, known, failed)? is .Some(file) {
+                changed.push(file.clone())
+            }
+        }
+    }
+    u.store(mut db, changed)?
+    forget_logs(mut db, "DELETE FROM files WHERE path = ?", known, active)?
+    forget_logs(mut db, "DELETE FROM failures WHERE path = ?", failed, active)?
+    u.refreshed = .Some(std.sys.Clock.now())
+    u.refreshed_at = std.sys.Clock.wall()
+}
+
+fn UsageIndex.warn_log(mut u: UsageIndex, agent: str, path: str, problem: str) {
+    u.warnings.push("$agent: cannot index ${base_name(path)} ($problem).")
+}
+
+fn cached_logs(mut db: bsqlite.Database, query: str) -> std.Map<str, CachedLog> needs { Host } fails { Failure } {
+    let found = db.query(query) catch { problem => fail cache_failure(problem) }
+    let logs: std.Map<str, CachedLog> = std.Map.with_capacity(found.len())
+    for row in found.rows {
+        let path = row.vals.get_cloned(0) ?? .Null
+        let size = row.vals.get_cloned(1) ?? .Null
+        let modified = row.vals.get_cloned(2) ?? .Null
+        let message = row.vals.get_cloned(3) ?? .Null
+        logs.insert(path.as_str() ?? "", CachedLog { size: length_in(size), modified: modified.as_f64() ?? 0.0, message: message.as_str() ?? "" })
+    }
+    logs
+}
+
+fn length_in(value: bsqlite.OwnedVal) -> u64 {
+    let number = value.as_i64() ?? 0
+    if number > 0 { number.to_u64() } else { 0 }
+}
+
+/// The regular log files below a folder, without following links.
+fn UsageIndex.find_logs(mut u: UsageIndex, folder: str, depth: u64, mut paths: Vec<str>) needs { Host } {
+    let entries = list_folder(folder) catch {
+        problem => {
+            if !problem.missing {
+                u.warnings.push("Cannot read $folder: ${problem.message}")
+            }
+            return
+        }
+    }
+    if depth > MAX_DEPTH {
+        return
+    }
+    for entry in entries {
+        let path = path_join(folder, entry.name)
+        match entry.kind {
+            .Dir => u.find_logs(path, depth + 1, mut paths)
+            .File if path.ends_with(".jsonl") => paths.push(move path)
+            _ => ()
+        }
+    }
+}
+
+/// The log when it has to be read, together with what an earlier read left in the cache.
+fn UsageIndex.check_log(mut u: UsageIndex, mut db: bsqlite.Database, agent: str, path: str, known: std.Map<str, CachedLog>, failed: std.Map<str, CachedLog>) -> Option<LogFile> needs { Host } fails { Failure } {
+    let info = stat_of(path) catch {
+        problem => {
+            u.warn_log(agent, path, problem.message)
+            return .None
+        }
+    }
+    let file = LogFile { agent: agent.clone(), path: path.clone(), size: info.len, modified: milliseconds(info) }
+    if failed.lookup_str(path) is .Some(old) && old.size == file.size && old.modified == file.modified {
+        u.warn_log(agent, path, old.message)
+        return .None
+    }
+    let .Some(old) = known.lookup_str(path) else { return .Some(move file) }
+    if old.size == file.size && old.modified == file.modified {
+        return .None
+    }
+    if file.size > old.size {
+        let row = db.query_params("SELECT offset, data FROM files WHERE path = ?", [.text(path)]) catch { problem => fail cache_failure(problem) }
+        if row.cell(0, 0) is .Some(offset) && row.cell(0, 1) is .Some(data) {
+            file.offset = length_in(offset)
+            file.known = data.as_str() ?? ""
+        }
+    }
+    .Some(move file)
+}
+
+/// Reads the changed logs in parallel and stores them in order in one transaction.
+fn UsageIndex.store(mut u: UsageIndex, mut db: bsqlite.Database, files: Vec<LogFile>) needs { Host, std.tasks.Tasks } fails { Failure } {
+    if files.is_empty() {
+        return
+    }
+    let _ = db.exec("BEGIN IMMEDIATE") catch { problem => fail cache_failure(problem) }
+    u.store_all(mut db, files) catch {
+        problem => {
+            let _ = try db.exec("ROLLBACK")
+            fail problem
+        }
+    }
+    let _ = db.exec("COMMIT") catch { problem => fail cache_failure(problem) }
+}
+
+fn UsageIndex.store_all(mut u: UsageIndex, mut db: bsqlite.Database, files: Vec<LogFile>) needs { Host, std.tasks.Tasks } fails { Failure } {
+    let results = std.tasks.par_map_dynamic(files, 1, { file => file.read() })
+    for at in 0..files.len() {
+        u.store_one(mut db, files[at], results[at]) catch { problem => fail cache_failure(problem) }
+    }
+}
+
+fn UsageIndex.store_one(mut u: UsageIndex, mut db: bsqlite.Database, file: LogFile, result: ReadLog) needs { Host } fails { bsqlite.Error } {
+    let size = bsqlite.OwnedVal.Int(file.size.to_i64())
+    let modified = bsqlite.OwnedVal.Real(file.modified)
+    if !result.problem.is_empty() {
+        u.warn_log(file.agent, file.path, result.problem)
+        let _ = db.exec_params("INSERT OR REPLACE INTO failures VALUES (?, ?, ?, ?)", [.text(file.path), size, modified, .text(result.problem)])?
+        return
+    }
+    let _ = db.exec_params("INSERT OR REPLACE INTO files VALUES (?, ?, ?, ?, ?)", [.text(file.path), size, modified, .Int(result.offset.to_i64()), .text(result.summary)])?
+    let _ = db.exec_params("DELETE FROM failures WHERE path = ?", [.text(file.path)])?
+}
+
+fn forget_logs(mut db: bsqlite.Database, statement: str, logs: std.Map<str, CachedLog>, active: std.Set<str>) needs { Host } fails { Failure } {
+    for path in logs.keys() {
+        if !active.contains_str(path) {
+            let _ = db.exec_params(statement, [.text(path)]) catch { problem => fail cache_failure(problem) }
+        }
+    }
+}
+
+fn milliseconds(info: std.sys.Stat) -> f64 {
+    info.modified.ns.to_f64() / 1e6
+}

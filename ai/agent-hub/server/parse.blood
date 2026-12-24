@@ -1,0 +1,288 @@
+/// Reads JSON, and JSON with comments and trailing commas.
+namespace hub
+
+const MAX_NESTING: u64 = 1000
+/// Above this size the members of an object are looked up in an index.
+const INDEXED_FROM: u64 = 24
+
+struct BadSyntax {}
+
+fn not_an_object() -> Failure {
+    refusal("Expected a valid JSON object (comments and trailing commas are allowed).")
+}
+
+/// Where a value sits in the text, so an edit can replace only that part.
+struct Node {
+    start: u64
+    end: u64
+    is_object: bool = false
+    members: Vec<Member> = []
+}
+
+struct Member {
+    key: str
+    node: Node
+}
+
+struct Parser {
+    scanner: Scanner
+    token: Token
+    relaxed: bool
+    depth: u64 = 0
+}
+
+/// Reads strict JSON.
+fn parse_json(text: str) -> Json fails { BadSyntax } {
+    parse_tree(text, false)?.0
+}
+
+/// Reads a JSON object that may hold comments and trailing commas.
+fn parse_object(text: str) -> Object fails { Failure } {
+    let parsed = try parse_tree(text, true)
+    match move parsed {
+        .Ok((.Map(object), _)) => object
+        _ => fail not_an_object()
+    }
+}
+
+fn parse_tree(text: str, relaxed: bool) -> (Json, Node) fails { BadSyntax } {
+    let start = Token { kind: .End, start: 0, end: 0, bad: false }
+    let p = Parser { scanner: Scanner.new(text), token: start, relaxed }
+    p.advance()?
+    let root = p.value()?
+    if p.token.kind != .End {
+        fail BadSyntax {}
+    }
+    move root
+}
+
+/// Moves to the next token that is not white space or an allowed comment.
+fn Parser.advance(mut p: Parser) fails { BadSyntax } {
+    loop {
+        p.token = p.scanner.next()
+        let kind = p.token.kind
+        if p.token.bad || kind == .Unknown || (kind.is_comment() && !p.relaxed) {
+            fail BadSyntax {}
+        }
+        if !kind.is_gap() && !kind.is_comment() {
+            return
+        }
+    }
+}
+
+fn Parser.value(mut p: Parser) -> (Json, Node) fails { BadSyntax } {
+    let token = p.token
+    let node = Node { start: token.start, end: token.end }
+    let value = match token.kind {
+        .OpenBrace => {
+            node.is_object = true
+            let object = p.nested_object(mut node.members)?
+            node.end = p.token.end
+            Json.Map(object)
+        }
+        .OpenBracket => {
+            let items = p.nested_list()?
+            node.end = p.token.end
+            Json.List(items)
+        }
+        .StringLiteral => Json.Str(p.text(token)?)
+        .NumberLiteral => Json.Float(std.num.parse_f64(p.scanner.text[token.start..token.end]) ?? std.f64.INFINITY)
+        .TrueWord => Json.Bool(true)
+        .FalseWord => Json.Bool(false)
+        .NullWord => Json.Null
+        _ => fail BadSyntax {}
+    }
+    p.advance()?
+    (move value, move node)
+}
+
+fn Parser.enter(mut p: Parser) fails { BadSyntax } {
+    p.depth += 1
+    if p.depth > MAX_NESTING {
+        fail BadSyntax {}
+    }
+    p.advance()?
+}
+
+fn Parser.nested_object(mut p: Parser, mut members: Vec<Member>) -> Object fails { BadSyntax } {
+    let object = Object.new()
+    let index: Map<str, u64> = Map.new()
+    p.enter()?
+    while p.token.kind != .CloseBrace {
+        if p.token.kind != .StringLiteral {
+            fail BadSyntax {}
+        }
+        let key = p.text(p.token)?
+        p.advance()?
+        if p.token.kind != .Colon {
+            fail BadSyntax {}
+        }
+        p.advance()?
+        let (value, node) = p.value()?
+        object.set_indexed(mut index, key, move value)
+        if p.depth <= MAX_EDIT_DEPTH {
+            members.push(Member { key: move key, node: move node })
+        }
+        p.separator(.CloseBrace)?
+    }
+    p.depth -= 1
+    move object
+}
+
+fn Object.set_indexed(mut o: Object, mut index: Map<str, u64>, key: str, move value: Json) {
+    if o.len() < INDEXED_FROM {
+        o.set(key, move value)
+        return
+    }
+    if index.is_empty() {
+        for i in 0..o.len() {
+            index.insert(o.keys[i].clone(), i)
+        }
+    }
+    if index.get_cloned(key) is .Some(at) {
+        o.values[at] = move value
+        return
+    }
+    index.insert(key.clone(), o.len())
+    o.keys.push(key.clone())
+    o.values.push(move value)
+}
+
+fn Parser.nested_list(mut p: Parser) -> Vec<Json> fails { BadSyntax } {
+    let items: Vec<Json> = []
+    p.enter()?
+    while p.token.kind != .CloseBracket {
+        let (value, _) = p.value()?
+        items.push(move value)
+        p.separator(.CloseBracket)?
+    }
+    p.depth -= 1
+    move items
+}
+
+fn Parser.separator(mut p: Parser, close: TokenKind) fails { BadSyntax } {
+    if p.token.kind == close {
+        return
+    }
+    if p.token.kind != .Comma {
+        fail BadSyntax {}
+    }
+    p.advance()?
+    if p.token.kind == close && !p.relaxed {
+        fail BadSyntax {}
+    }
+}
+
+/// The text of a string token, without its quotes and escapes.
+fn Parser.text(p: Parser, token: Token) -> str fails { BadSyntax } {
+    if token.end < token.start + 2 {
+        fail BadSyntax {}
+    }
+    unescape(p.scanner.text, token.start + 1, token.end - 1)
+}
+
+fn unescape(text: str, from: u64, to: u64) -> str {
+    let out = std.text.Builder.with_capacity(to - from)
+    let start = from
+    let at = from
+    while at < to {
+        if text.byte(at) != '\\' {
+            at += 1
+            continue
+        }
+        out.push_str(text[start..at])
+        let c = text.byte(at + 1)
+        at += 2
+        if c == 'u' {
+            at = push_unicode(mut out, text, at, to)
+        } else {
+            out.push_byte(escaped_byte(c))
+        }
+        start = at
+    }
+    out.push_str(text[start..to])
+    std.text.Builder.finish(move out)
+}
+
+fn escaped_byte(c: u8) -> u8 {
+    match c {
+        0x62 => 0x08
+        0x66 => 0x0c
+        0x6e => 0x0a
+        0x72 => 0x0d
+        0x74 => 0x09
+        _ => c
+    }
+}
+
+const REPLACEMENT: u32 = 0xfffd
+
+/// Writes the character whose hex digits start at `at`; a lone surrogate has no character.
+fn push_unicode(mut out: std.text.Builder, text: str, at: u64, to: u64) -> u64 {
+    let unit = hex_unit(text, at)
+    if unit < 0xd800 || unit > 0xdfff {
+        let _ = out.push_scalar(unit)
+        return at + 4
+    }
+    if unit < 0xdc00 && at + 10 <= to && text.byte(at + 4) == '\\' && text.byte(at + 5) == 'u' {
+        let low = hex_unit(text, at + 6)
+        if low >= 0xdc00 && low <= 0xdfff {
+            let _ = out.push_scalar(0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00))
+            return at + 10
+        }
+    }
+    let _ = out.push_scalar(REPLACEMENT)
+    at + 4
+}
+
+fn hex_unit(text: str, at: u64) -> u32 {
+    let unit: u32 = 0
+    for i in at..at + 4 {
+        unit = unit * 16 + hex_digit(text.byte(i)).to_u32()
+    }
+    unit
+}
+
+fn hex_digit(c: u8) -> u8 {
+    if is_digit(c) {
+        return c - '0'
+    }
+    if c >= 'a' { c - 'a' + 10 } else { c - 'A' + 10 }
+}
+
+fn accepts_object(text: str) -> bool {
+    (try parse_object(text)) is .Ok(_)
+}
+
+test "objects may hold comments and trailing commas" {
+    for text in ["{\"a\":1,}", "// note\n{\"a\":1}", "{/* note */}", "{\"a\":[1,2,],}"] {
+        assert accepts_object(text)
+    }
+    for text in ["", "[]", "{\"a\":}", "{\"a\":1", "{\"a\" 1}", "{a:1}", "{} x", "{\"a\":01}", "{\"a\":\"\\x\"}", "{\"a\":\"\\u00é\"}"] {
+        assert !accepts_object(text)
+    }
+    assert (try parse_json("[1,]")) is .Err(_)
+}
+
+test "escapes and numbers are decoded" {
+    let value = parse_json("[\"\\u00e9\\ud83d\\ude00\\ud800x\\/\\n\",1e3,-0.5]")?
+    assert value.stringify() == "[\"é😀\u{fffd}x/\\n\",1000,-0.5]"
+}
+
+test "nesting is limited" {
+    let deep = "${std.text.repeat("[", 1000)}${std.text.repeat("]", 1000)}"
+    assert (try parse_json(deep)) is .Ok(_)
+    assert (try parse_json("[$deep]")) is .Err(_)
+}
+
+test "the last of two equal keys wins and keeps the first place" {
+    assert parse_object("{\"a\":1,\"b\":2,\"a\":3}")?.stringify() == "{\"a\":3,\"b\":2}"
+    let members = ""
+    for i in 0..40 {
+        members.push("\"k${i % 30}\":$i,")
+    }
+    let object = parse_object("{$members}")?
+    assert object.len() == 30
+    assert object.has("k5") && object.child("k5").len() == 0
+    assert object.stringify().contains("\"k5\":35,") && object.stringify().ends_with("\"k29\":29}")
+}

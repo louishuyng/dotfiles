@@ -1,0 +1,218 @@
+/// Turns HTTP requests into calls of the application, and typed results into JSON.
+namespace hub
+
+const CONTENT_POLICY: str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+@derive(std.Json)
+struct Problem {
+    error: str
+}
+
+@derive(std.Json)
+struct VendorList {
+    vendors: Vec<Vendor>
+}
+
+@derive(std.Json)
+struct Health {
+    ok: bool
+    service: ServiceStatus
+}
+
+@derive(std.Json)
+struct Applied {
+    commit: str
+    ok: bool = true
+    version: str
+}
+
+@derive(std.Json)
+struct NativeResults {
+    results: Vec<NativeResult>
+}
+
+fn json_reply(status: u16, content: str) -> http.Response {
+    http.Response.text(status, content.clone())
+        .with_content_type("application/json; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
+}
+
+fn problem_reply(status: u16, message: str) -> http.Response {
+    json_reply(status, std.json.encode(Problem { error: message.clone() }))
+}
+
+fn failure_reply(problem: Failure) -> http.Response {
+    problem_reply(if problem.missing { 404 } else { 400 }, problem.message)
+}
+
+/// Refuses a request by its head alone, before its body is read.
+fn Hub.refusal_of(hub: Hub, req: http.Request) -> Option<http.Response> {
+    let host = req.header("Host") ?? ""
+    if !is_local_host(host) {
+        return .Some(problem_reply(403, "Agent Hub accepts only local requests."))
+    }
+    let path = request_path(req)
+    if !path.starts_with("/api/") || !(req.method() is .Post) {
+        return .None
+    }
+    let is_ours = is_same_origin(req.header("Origin") ?? "", host) && is_token(req.header("X-Agent-Hub-Token") ?? "", hub.token)
+    if !is_ours {
+        return .Some(problem_reply(403, "This request needs a same-origin Agent Hub session. Refresh the page."))
+    }
+    if !is_action(path[5..].clone()) {
+        return .Some(problem_reply(404, "Unknown action."))
+    }
+    if req.head().content_length > MAX_BODY {
+        return .Some(problem_reply(400, "Request exceeds the 3 MB limit."))
+    }
+    .None
+}
+
+/// The decoded path, or "" when its escapes are broken.
+fn request_path(req: http.Request) -> str {
+    percent_decoded(std.text.from_utf8_lossy(req.path()), false) ?? ""
+}
+
+fn Hub.answer(hub: Hub, req: http.Request) -> http.Response needs { Host, std.tasks.Tasks } {
+    if hub.refusal_of(req) is .Some(refused) {
+        return move refused
+    }
+    let path = request_path(req)
+    if path.starts_with("/api/") {
+        let name = path[5..].clone()
+        let result = match req.method() {
+            .Get => try hub.read(name, req)
+            .Post => try hub.act(name, req)
+            _ => return problem_reply(404, "Unknown endpoint.")
+        }
+        return match result {
+            .Ok(content) => json_reply(200, content)
+            .Err(problem) => if problem.message == UNKNOWN_ENDPOINT { problem_reply(404, UNKNOWN_ENDPOINT) } else { failure_reply(problem) }
+        }
+    }
+    if !(req.method() is .Get | .Head) {
+        return problem_reply(405, "Method not supported.")
+    }
+    serve_file(hub.dist, path) catch { problem => failure_reply(problem) }
+}
+
+const UNKNOWN_ENDPOINT: str = "Unknown endpoint."
+
+fn Hub.read(hub: Hub, name: str, req: http.Request) -> str needs { Host, std.tasks.Tasks } fails { Failure } {
+    let query = query_pairs(std.text.from_utf8_lossy(req.query()))
+    match name {
+        "state" => std.json.encode(hub.page()?)
+        "document" => std.json.encode(hub.document(query_text(query, "id"))?)
+        "shared" => std.json.encode(hub.shared()?)
+        "vendors" => std.json.encode(VendorList { vendors: hub.vendors.list()? })
+        "usage" => plain_numbers(std.json.encode(hub.usage_report(query)?))
+        "health" => std.json.encode(Health { ok: true, service: hub.service.status() })
+        _ => fail refusal(UNKNOWN_ENDPOINT)
+    }
+}
+
+/// Writes whole numbers without a fraction.
+fn plain_numbers(encoded: str) -> str {
+    let value = parse_json(encoded) ?? .Null
+    value.stringify()
+}
+
+fn is_action(name: str) -> bool {
+    match name {
+        "document/save" | "document/restore" | "skills/create" | "skills/toggle" | "plugins/toggle" | "project/select" => true
+        "sync/preview" | "sync/apply" | "shared/save" | "shared/import" | "shared/sync" => true
+        "vendors/check" | "vendors/preview" | "vendors/apply" | "vendors/discard" | "vendors/native" => true
+        _ => false
+    }
+}
+
+fn read_body(req: http.Request) -> Object fails { Failure } {
+    if req.body_bytes().len > MAX_BODY {
+        fail refusal("Request exceeds the 3 MB limit.")
+    }
+    if !(req.header("Content-Type") ?? "").starts_with("application/json") {
+        fail refusal("Send JSON configuration data.")
+    }
+    let text = std.text.from_utf8_slice(req.body_bytes()) catch { std.Malformed { .. } => fail refusal("Request contains invalid JSON.") }
+    let value = parse_json(text) catch { BadSyntax {} => fail refusal("Request contains invalid JSON.") }
+    let .Map(body) = value else { fail refusal("Expected a JSON object.") }
+    body.clone()
+}
+
+fn enablement(body: Object) -> bool fails { Failure } {
+    let .Bool(enabled) = body.value("enabled") else { fail refusal("Enablement must be true or false.") }
+    enabled
+}
+
+fn Hub.act(hub: Hub, name: str, req: http.Request) -> str needs { Host } fails { Failure } {
+    let body = read_body(req)?
+    let id = body.text("id")
+    let vendor = body.text("name")
+    let revision = body.text("revision")
+    match name {
+        "document/save" => std.json.encode(hub.save_document(id, body.text("content"), revision)?)
+        "document/restore" => std.json.encode(hub.restore_document(body.text("backupId"), revision)?)
+        "skills/create" => std.json.encode(hub.create_skill(body.text("name"), body.text("description"), body.text("content"))?)
+        "skills/toggle" => std.json.encode(hub.toggle_skill(id, enablement(body)?)?)
+        "plugins/toggle" => std.json.encode(hub.toggle_plugin(body.text("tool"), id, enablement(body)?)?)
+        "project/select" => std.json.encode(hub.select_project(body.text("path"))?)
+        "sync/preview" => std.json.encode(hub.sync_preview()?)
+        "sync/apply" => std.json.encode(hub.sync_apply(revision)?)
+        "shared/save" => std.json.encode(hub.save_shared(body.value("value"), revision)?)
+        "shared/import" => std.json.encode(hub.import_shared(body.text("tool"), body.text("name"), revision, body.text("sourceRevision"))?)
+        "shared/sync" => std.json.encode(hub.sync_shared()?)
+        "vendors/check" => std.json.encode(hub.check_vendor(vendor)?)
+        "vendors/preview" => std.json.encode(hub.preview_vendor(vendor, body.text("ref"))?)
+        "vendors/apply" => {
+            let version = hub.apply_vendor(vendor, id)?
+            std.json.encode(Applied { commit: version.commit.clone(), version: version.version.clone() })
+        }
+        "vendors/discard" => std.json.encode(hub.discard_vendor(vendor))
+        "vendors/native" => std.json.encode(NativeResults { results: hub.sync_vendor(vendor)? })
+        _ => fail refusal("Unknown action.")
+    }
+}
+
+fn extension(path: str) -> str {
+    let name = base_name(path)
+    let at = name.rfind(".") catch { std.NotFound { .. } => return "" }
+    name[at..].clone()
+}
+
+fn content_type(path: str) -> str {
+    match extension(path) {
+        ".html" => "text/html; charset=utf-8"
+        ".js" => "application/javascript"
+        ".css" => "text/css"
+        ".svg" => "image/svg+xml"
+        ".png" => "image/png"
+        ".woff2" => "font/woff2"
+        _ => "application/octet-stream"
+    }
+}
+
+/// Serves the built page. Unknown paths without an extension are page routes.
+fn serve_file(dist: str, path: str) -> http.Response needs { Host } fails { Failure } {
+    let name = if path == "/" || path == "/." { "index.html" } else { path.strip_prefix("/") ?? "" }
+    if !is_plain_path(name) {
+        return problem_reply(403, "Invalid path.")
+    }
+    if !is_folder(dist) {
+        fail path_failure("open", dist, .NotFound)
+    }
+    let root = real_path(dist)?
+    // A link that leaves the folder counts as missing.
+    let file = real_or(path_join(root, name), "")
+    let is_found = is_inside(root, file)
+    if !is_found && !extension(name).is_empty() {
+        return problem_reply(404, "File not found.")
+    }
+    if !is_found || is_folder(file) {
+        name = "index.html"
+        file = path_join(root, name)
+    }
+    let caching = if name == "index.html" { "no-cache" } else { "public, max-age=3600" }
+    http.Response.bytes(200, read_bytes(file)?)
+        .with_content_type(content_type(name))
+        .with_header("Cache-Control", caching)
+}

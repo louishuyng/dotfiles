@@ -1,0 +1,240 @@
+/// What Codex itself reports as installed, and the settings Agent Hub changes through it.
+namespace hub
+
+struct Catalogue {
+    skills: Vec<NativeSkill> = []
+    plugins: Vec<NativePlugin> = []
+    warnings: Vec<str> = []
+}
+
+struct NativeSkill {
+    name: str
+    path: str
+    plugin_id: str
+    enabled: bool
+}
+
+struct NativePlugin {
+    id: str
+    name: str
+    marketplace: str
+    version: str
+    path: str
+    enabled: bool
+    remote: bool
+}
+
+struct SkillPreference {
+    path: str
+    enabled: bool
+}
+
+fn failed_catalogue(problem: Failure) -> Catalogue {
+    Catalogue { warnings: [problem.message.clone()] }
+}
+
+fn odd_reply() -> Failure {
+    refusal("Codex app-server returned an unexpected reply.")
+}
+
+/// Fields of a reply: a missing one has a default, one of another type refuses the reply.
+fn Object.reply_text(o: Object, key: str) -> str fails { Failure } {
+    match o.value(key) {
+        .Null => ""
+        .Str(text) => text.clone()
+        _ => fail odd_reply()
+    }
+}
+
+fn Object.reply_flag(o: Object, key: str, missing: bool) -> bool fails { Failure } {
+    match o.value(key) {
+        .Null => missing
+        .Bool(on) => on
+        _ => fail odd_reply()
+    }
+}
+
+fn Object.reply_object(o: Object, key: str) -> Object fails { Failure } {
+    match o.value(key) {
+        .Null => Object.new()
+        .Map(object) => object.clone()
+        _ => fail odd_reply()
+    }
+}
+
+fn Object.reply_list(o: Object, key: str) -> Vec<Object> fails { Failure } {
+    let items: Vec<Object> = []
+    match o.value(key) {
+        .Null => ()
+        .List(found) => {
+            for item in found {
+                match item {
+                    .Null => items.push(Object.new())
+                    .Map(object) => items.push(object.clone())
+                    _ => fail odd_reply()
+                }
+            }
+        }
+        _ => fail odd_reply()
+    }
+    move items
+}
+
+fn reply_body(value: Json) -> Object fails { Failure } {
+    match value {
+        .Null => Object.new()
+        .Map(object) => object.clone()
+        _ => fail odd_reply()
+    }
+}
+
+fn load_error(entry: Object) -> str fails { Failure } {
+    first_text(entry.reply_text("message")?, "unknown error")
+}
+
+/// Lists plugins, and skills when asked: that starts every remote plugin.
+fn CodexClient.catalogue(mut c: CodexClient, include_skills: bool) -> Catalogue needs { Host } fails { Failure } {
+    let overrides = c.read_config()?.child("plugins")
+    let folders = Json.Map(object_of([("cwds", json_texts([c.home.clone()]))]))
+    let installed = reply_body(c.call("plugin/installed", folders)?)?
+    let catalogue = Catalogue {}
+    for marketplace in installed.reply_list("marketplaces")? {
+        for plugin in marketplace.reply_list("plugins")? {
+            if plugin.reply_flag("installed", false)? {
+                catalogue.plugins.push(native_plugin(marketplace.reply_text("name")?, plugin, overrides)?)
+            }
+        }
+    }
+    for entry in installed.reply_list("marketplaceLoadErrors")? {
+        catalogue.warnings.push("Codex marketplace could not load: ${load_error(entry)?}")
+    }
+    if include_skills {
+        c.load_remote_plugins(mut catalogue)
+        c.list_skills(mut catalogue)?
+    }
+    move catalogue
+}
+
+fn native_plugin(marketplace: str, plugin: Object, overrides: Object) -> NativePlugin fails { Failure } {
+    let name = plugin.reply_text("name")?
+    let id = first_text(plugin.reply_text("id")?, "$name@$marketplace")
+    let enabled = plugin.reply_flag("enabled", true)?
+    let setting = overrides.child(id)
+    NativePlugin {
+        enabled: (enabled || setting.is_true("enabled")) && !setting.is_false("enabled")
+        id: move id
+        name: move name
+        marketplace: marketplace.clone()
+        version: first_text(plugin.reply_text("version")?, plugin.reply_text("localVersion")?)
+        path: plugin.reply_text("path")?
+        remote: plugin.reply_object("source")?.reply_text("type")? == "remote"
+    }
+}
+
+/// Reads each remote plugin, which is what puts its skills in the catalogue.
+fn CodexClient.load_remote_plugins(mut c: CodexClient, mut catalogue: Catalogue) needs { Host } {
+    let calls: Vec<CodexCall> = []
+    let places: Vec<u64> = []
+    for i in 0..catalogue.plugins.len() {
+        let plugin = catalogue.plugins[i].clone()
+        if plugin.enabled && plugin.remote {
+            let params = object_of([("pluginName", json_text(plugin.name)), ("remoteMarketplaceName", json_text(plugin.marketplace))])
+            calls.push(CodexCall { method: "plugin/read", params: Json.Map(params) })
+            places.push(i)
+        }
+    }
+    let answers = c.call_all(calls)
+    for n in 0..answers.len() {
+        if answers[n] is .Err(problem) {
+            catalogue.plugins[places[n]].enabled = false
+            catalogue.warnings.push("Codex ${catalogue.plugins[places[n]].name} skills could not load: ${problem.message}")
+        }
+    }
+}
+
+fn CodexClient.list_skills(mut c: CodexClient, mut catalogue: Catalogue) needs { Host } fails { Failure } {
+    let params = object_of([("cwds", json_texts([c.home.clone()])), ("forceReload", Json.Bool(true))])
+    let listed = reply_body(c.call("skills/list", Json.Map(params))?)?
+    for entry in listed.reply_list("data")? {
+        for problem in entry.reply_list("errors")? {
+            catalogue.warnings.push("Codex skill could not load: ${load_error(problem)?}")
+        }
+        for skill in entry.reply_list("skills")? {
+            let plugin_id = skill.reply_text("pluginId")?
+            let is_on = skill.reply_flag("enabled", true)? && skill.reply_flag("pluginEnabled", true)?
+            // Of two plugins with one id, the last one decides.
+            let disabled = false
+            for plugin in catalogue.plugins {
+                if plugin.id == plugin_id {
+                    disabled = !plugin.enabled
+                }
+            }
+            catalogue.skills.push(NativeSkill {
+                name: skill.reply_text("name")?
+                path: skill.reply_text("path")?
+                plugin_id: move plugin_id
+                enabled: is_on && !disabled
+            })
+        }
+    }
+}
+
+fn CodexClient.read_config(c: CodexClient) -> Object needs { Host } fails { Failure } {
+    try {
+        parse_toml(read_or(path_join(c.home, ".codex/config.toml"), "")?)?
+    } catch {
+        // The cause could quote a credential from the file.
+        Failure { .. } => fail refusal("Codex config.toml could not be read or parsed. Correct the configuration before managing skills.")
+    }
+}
+
+/// Replaces the preferences of these paths and keeps all others.
+fn CodexClient.set_library_skills(mut c: CodexClient, skills: Vec<SkillPreference>) needs { Host } fails { Failure } {
+    let paths: Set<str> = Set.new()
+    for skill in skills {
+        if !is_absolute(skill.path) || base_name(skill.path) != "SKILL.md" {
+            fail refusal("Library skills require absolute SKILL.md paths and boolean enabled states.")
+        }
+        if paths.contains(skill.path) {
+            fail refusal("Library skill paths must be unique.")
+        }
+        paths.insert(skill.path.clone())
+    }
+    defer c.close()
+    let preferences = other_preferences(c.read_config()?, paths)?
+    for skill in skills {
+        preferences.push(Json.Map(object_of([("path", json_text(skill.path)), ("enabled", Json.Bool(skill.enabled))])))
+    }
+    let edit = object_of([("keyPath", json_text("skills.config")), ("mergeStrategy", json_text("replace")), ("value", Json.List(preferences))])
+    let _ = c.call("config/batchWrite", Json.Map(object_of([("edits", Json.List([Json.Map(edit)]))])))?
+}
+
+fn other_preferences(config: Object, paths: Set<str>) -> Vec<Json> fails { Failure } {
+    let problem = "Codex skills.config must be a list of skill preferences before managing library skills."
+    let existing = config.child("skills").value("config")
+    if existing is .Null {
+        return []
+    }
+    let .List(entries) = existing else { fail refusal(problem) }
+    let kept: Vec<Json> = []
+    for entry in entries {
+        let .Map(preference) = entry else { fail refusal(problem) }
+        if !paths.contains(preference.text("path")) {
+            kept.push(entry.clone())
+        }
+    }
+    move kept
+}
+
+fn CodexClient.set_plugin(mut c: CodexClient, id: str, enabled: bool) needs { Host } fails { Failure } {
+    if !id.contains("@") {
+        fail refusal("A plugin requires its catalogue ID and boolean enabled state.")
+    }
+    defer c.close()
+    let params = object_of([
+        ("keyPath", json_text("plugins.${quoted(id)}.enabled"))
+        ("mergeStrategy", json_text("upsert"))
+        ("value", Json.Bool(enabled))
+    ])
+    let _ = c.call("config/value/write", Json.Map(params))?
+}

@@ -1,0 +1,117 @@
+/// Runs the web server on this Mac only, and the maintenance beside it.
+namespace hub
+
+const READ_ROUTE: u32 = 1
+const ACT_ROUTE: u32 = 2
+const WORKERS: u64 = 8
+const MAX_WAITING: u64 = 256
+const MAX_REPLY: u64 = 268435456
+const DRAIN_MS: u64 = 5000
+const MAINTAIN_NS: u64 = 60_000_000_000
+
+/// Answers on the network thread, which must stay free, so reads and actions go to a worker.
+/// The routes accept more than `MAX_BODY`, so a body slightly over it gets the reply of the hub.
+layer Site(hub: Hub): http.Exchange needs { Host, std.tasks.Tasks } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_with_plan(.Get, "/api/*path", READ_ROUTE, .Worker { max_bytes: .Some(2 * MAX_BODY) })?
+        b.add_with_plan(.Post, "/api/*path", ACT_ROUTE, .Worker { max_bytes: .Some(2 * MAX_BODY) })?
+    }
+
+    fn check_head(_meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
+        if hub.refusal_of(req) is .Some(refused) { .Reply(move refused) } else { .Proceed }
+    }
+
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, body: http.CompletedBody) -> http.Outcome {
+        .Reply(hub.answer(req))
+    }
+
+    fn on_send(_meta: http.RequestMeta, mut head: http.ResponseHead) {
+        for (name, value) in safety_headers() {
+            head.headers.set(name, value) ?? ()
+        }
+    }
+}
+
+/// What the web server needs besides the hub.
+bundle Web = {
+    std.os.Libc, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Signals, std.tasks.Tasks,
+    http.Exchange, http.WorkerHandler, http.WorkerLane, http.SseHub, http.PipeLane, http.Ticker,
+}
+
+/// Stands in until a hub is open, because layers can only be replaced below `main`.
+layer Closed: http.Exchange {
+    fn routes(mut _b: http.RouterBuilder) {}
+
+    fn handle(_meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        .Reply(http.Response.status(503))
+    }
+}
+
+layer Worker(hub: Hub): http.WorkerHandler needs { Host, std.tasks.Tasks } {
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        .Reply(hub.answer(req))
+    }
+}
+
+fn safety_headers() -> Vec<(str, str)> {
+    [
+        ("X-Content-Type-Options", "nosniff")
+        ("Content-Security-Policy", CONTENT_POLICY)
+        ("Referrer-Policy", "no-referrer")
+        ("X-Frame-Options", "DENY")
+    ]
+}
+
+/// Serves until the program is asked to stop.
+fn serve(home: str, root: str, data: str, port: u16) needs { Host, Web } fails { Failure } {
+    let hub = open_hub(home, root, data)?
+    defer close_hub(move hub)
+    serve_pages(hub, port)?
+}
+
+fn serve_pages(hub: Hub, port: u16) needs { Host, Web } fails { Failure } {
+    provide { Site(hub), Worker(hub) } {
+        serve_hub(hub, port)?
+    }
+}
+
+fn serve_hub(hub: Hub, port: u16) needs { Host, Web } fails { Failure } {
+    let signals = std.sys.Signals.open([.Int, .Term]) catch {
+        std.sys.IoError { kind, .. } => fail refusal("Stop signals cannot be watched: ${kind.message().lower()}")
+    }
+    defer signals.close() ?? ()
+    let options = http.OffloadOptions { max_in_flight: MAX_WAITING, retry_after_secs: .Some(1) }
+    let workers = std.num.min(WORKERS, http.WorkerPool.max_workers())
+    let pool = http.WorkerPool.new(http.WorkerConfig { offload: options, workers, max_response_bytes: MAX_REPLY }) catch {
+        http.WorkerLimitExceeded { .. } => fail refusal("This Mac offers too few threads.")
+    }
+    defer pool.release()
+    let stop = std.sync.WaitFlag.new()
+    defer stop.close()
+    scope {
+        let answering = fork { pool.run() }
+        let upkeep = fork {
+            while !stop.wait_timeout(MAINTAIN_NS) {
+                hub.maintain()
+            }
+        }
+        let outcome = try { provide { http.WorkerLane.FromPool(pool) } { listen(port, signals)? } }
+        stop.notify_all()
+        pool.close()
+        upkeep.join_ok()
+        answering.join_ok()
+        outcome?
+    }
+}
+
+fn listen(port: u16, signals: std.sys.SignalWatcher) needs { std.sys.Clock, Web } fails { Failure } {
+    let (server, handle) = http.BoundServer.bind(http.ServerConfig { port, drain_ms: DRAIN_MS, config: http.Config { max_body: 2 * MAX_BODY } }) catch {
+        std.sys.IoError { kind, .. } => fail refusal("listen 127.0.0.1:$port: ${kind.message().lower()}")
+    }
+    defer handle.release()
+    say("Agent Hub listening on 127.0.0.1:${server.port()}")
+    server.run_on_signals(signals) catch {
+        std.sys.IoError { kind, .. } => fail refusal("The web server stopped: ${kind.message().lower()}")
+        _ => fail refusal("The routes of the web server overlap.")
+    }
+}

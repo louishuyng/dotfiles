@@ -4,17 +4,20 @@ Open **http://agent-hub.localhost:1355** to manage this Mac's agent setup. This 
 
 **LX14-AI-Skills** is the repository library at [`ai/skills`](../skills). Its [`manifest.json`](../skills/manifest.json) defines the enabled set. Codex Desktop consumes this library; its discovered catalogue does not define the shared source.
 
-A Go server, one binary at `~/.local/bin/agent-hub`, reads and writes the agent files. Its React/TypeScript UI has seven pages: **Dashboard** (recorded activity), **Agents** (detected tools and their capabilities), **Skills**, **Hooks**, **MCP servers**, **Plugins**, and **Instructions**. Daily and Monday-based weekly metrics come from Codex, Claude Code, OpenCode v2, and Pi history. The Agents page lists installed tools first; the rest of the 21-tool catalogue is collapsed below it.
+A [Blood](https://blood-lang.org) server, one binary at `~/.local/bin/agent-hub`, reads and writes the agent files. Its React/TypeScript UI has seven pages: **Dashboard** (recorded activity), **Agents** (detected tools and their capabilities), **Skills**, **Hooks**, **MCP servers**, **Plugins**, and **Instructions**. Daily and Monday-based weekly metrics come from Codex, Claude Code, OpenCode v2, and Pi history. The Agents page lists installed tools first; the rest of the 21-tool catalogue is collapsed below it.
 
 ## Run and update
 
-Requires macOS, Go 1.27+, Node 24+ (UI build and Portless), Portless, and Codex CLI with app-server support.
+Requires macOS, the Blood toolchain that [`server/package.blood`](server/package.blood) pins, Node 24+ (UI build and Portless), Portless, and Codex CLI with app-server support.
 
 ```sh
 cd ~/.dotfiles/ai/agent-hub
 npm ci
 npm run build
-go build -trimpath -ldflags '-s -w' -o ~/.local/bin/agent-hub .
+cd server
+blood pkg fetch
+blood build hub.main --release -o ~/.local/bin/agent-hub.new
+mv -f ~/.local/bin/agent-hub.new ~/.local/bin/agent-hub
 agent-hub setup
 agent-hub service install
 agent-hub service status
@@ -26,7 +29,7 @@ To use **http://agent-hub.localhost** without a port, run `agent-hub service cle
 
 Setup reads the repository manifest and applies its global enabled set before installing the service. The dotfiles bootstrap runs the same dependency/build/setup/service sequence with `bash bootstrap/bootstrap.sh --tasks agent_hub` (use the wrapper's `--help` for platform/preview flags).
 
-For development, run `npm start` (the server from source) and `npm run dev` in separate terminals. The Vite development UI proxies `/api` to the local service on port 4310.
+For development, run `npm run dev`. The Vite development UI proxies `/api` to the local service on port 4310.
 
 ## Shared skills and configuration
 
@@ -119,7 +122,8 @@ The API binds loopback, checks Host and Origin, and requires an in-memory token 
 ## Inspect, restore, and remove
 
 ```sh
-go test ./...
+(cd server && blood test)
+go -C ../../tests/agenthub test .
 agent-hub service status
 agent-hub service restart
 ```
@@ -137,7 +141,7 @@ Uninstall removes only the two login services. Configuration, skill sources, bac
 
 Login configuration and immediate restart are tested without ending the desktop session. A real logout/login remains an owner check. The usage cache is rebuildable.
 
-See [the accepted architecture decision](../../docs/adr/0003-local-agent-hub.md), [why the server is Go](../../docs/adr/0014-agent-hub-server-in-go.md), [its measurements](../../docs/performance/agent-hub-2026-12-24.md), and [icon attribution](public/icons/ATTRIBUTION.md).
+See [the accepted architecture decision](../../docs/adr/0003-local-agent-hub.md), [why the server is Blood](../../docs/adr/0015-agent-hub-server-in-blood.md), [its measurements](../../docs/performance/agent-hub-2026-12-24.md#go-to-blood), and [icon attribution](public/icons/ATTRIBUTION.md).
 
 ## Repository-owned global configuration
 

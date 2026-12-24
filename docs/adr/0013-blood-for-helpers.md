@@ -97,7 +97,8 @@ The owner set the order Blood, Rust, Go, Lua. The rule is in the
   rest, the Agent Hub server included, knowing that Blood is pre-alpha.
 - The app switcher goes to Rust, because it subclasses AppKit views that Blood's Objective-C
   package does not aim at.
-- Still to port: Agent Hub, `nanoleaf-sync`, the Factory hook and the Fish greeting.
+- Still to port: the Agent Hub pages, `nanoleaf-sync`, the Factory hook and the Fish greeting. The
+  Agent Hub server has [its own decision](0015-agent-hub-server-in-blood.md).
 
 ## Update, 2026-12-24: no more Swift
 

@@ -1,0 +1,122 @@
+/// Applies every repository-owned setting to the native files.
+namespace hub
+
+fn Config.configure_globals(mut c: Config) needs { Host } fails { Failure } {
+    let _ = c.inventory()?
+    for document in c.documents.clone() {
+        if document.source.is_empty() {
+            continue
+        }
+        let content = c.read_document(document.info.id)?
+        if document.info.kind == "instruction" || (document.info.kind == "hook" && document.section.is_empty()) {
+            c.link_global(document)?
+        } else if document.toggle_only {
+            c.apply_codex_plugins(document, content.content)?
+        } else {
+            c.apply_section(document, content)?
+        }
+    }
+}
+
+/// Points a native file at its repository source and keeps the file it displaces.
+fn Config.link_global(c: Config, document: Document) needs { Host } fails { Failure } {
+    let path = document.info.path.clone()
+    let found = try lstat_of(path)
+    let is_present = found is .Ok(_)
+    if found is .Ok(stat) && stat.kind is .Symlink && real_or(path, "") == document.source {
+        return
+    }
+    make_folders(parent(path), 0o755)?
+    let previous = c.in_data("original-global-files/${file_id(document.info.id)}-${new_id()?}")
+    if is_present {
+        make_folders(parent(previous), PRIVATE_FOLDER)?
+        rename_path(path, previous)?
+    }
+    make_link(document.source, path) catch {
+        problem => {
+            if is_present {
+                rename_path(previous, path) catch { second => fail joined(problem, second) }
+            }
+            fail problem
+        }
+    }
+}
+
+fn Config.apply_codex_plugins(mut c: Config, document: Document, wanted: str) needs { Host } fails { Failure } {
+    let (_, target) = c.resolve_document(document.info.id)?
+    let current = parse_toml(read_or(target, "")?)?.child("plugins")
+    let plugins = parse_object(wanted)?
+    for id in plugins.keys {
+        let setting = plugins.child(id).value("enabled")
+        let .Bool(enabled) = setting else { continue }
+        if current.child(id).value("enabled").same(setting) {
+            continue
+        }
+        let _ = c.backup(target, document.info.id)?
+        c.codex.set_plugin(id, enabled)?
+    }
+}
+
+fn Config.apply_section(mut c: Config, document: Document, content: Content) needs { Host } fails { Failure } {
+    let (_, target) = c.resolve_document(document.info.id)?
+    let settings = read_object(target)?
+    let wanted = parse_json(content.content) catch { BadSyntax {} => fail refusal("invalid JSON syntax") }
+    if settings.has(document.section) && settings.value(document.section).stringify() == wanted.stringify() {
+        return
+    }
+    let _ = c.save_document(document.info.id, content.content, content.revision)?
+}
+
+fn Config.toggle_plugin(mut c: Config, tool: str, id: str, enabled: bool) needs { Host } fails { Failure } {
+    let state = c.inventory()?
+    if !state.plugins.any({ plugin => plugin.tool == tool && plugin.id == id && plugin.manageable }) {
+        fail refusal("Manage this plugin in its native tool.")
+    }
+    match tool {
+        "codex" => c.toggle_codex_plugin(id, enabled)?
+        "claude" => c.toggle_claude_plugin(id, enabled)?
+        "opencode" => c.toggle_open_code_plugin(id, enabled)?
+        _ => ()
+    }
+    c.forget_native()
+}
+
+fn Config.toggle_codex_plugin(mut c: Config, id: str, enabled: bool) needs { Host } fails { Failure } {
+    let (_, target) = c.resolve_document("native:codex")?
+    let _ = c.backup(target, "native:codex")?
+    c.codex.set_plugin(id, enabled)?
+    c.capture_source("native:codex")?
+}
+
+fn Config.toggle_claude_plugin(c: Config, id: str, enabled: bool) needs { Host } fails { Failure } {
+    let (_, target) = c.resolve_document("native:claude")?
+    let next = edit_json(read_or(target, "{}")?, ["enabledPlugins", id.clone()], Json.Bool(enabled))?
+    let _ = c.backup(target, "native:claude")?
+    write_atomic(target, next)?
+    c.capture_source("native:claude")?
+}
+
+/// Removes or restores a registration; OpenCode has no enabled flag.
+fn Config.toggle_open_code_plugin(mut c: Config, id: str, enabled: bool) needs { Host } fails { Failure } {
+    let current = c.read_document("plugins:opencode")?
+    let value = parse_json(current.content) catch { BadSyntax {} => fail refusal("The plugin registrations are not valid JSON.") }
+    let entries: Vec<Json> = if value is .List(found) { found.clone() } else { [] }
+    let disabled = c.read_state()?.child("disabledOpenCode")
+    let at = entries.find_index({ entry => package_of(entry) == id })
+    if !enabled && at is .Some(index) {
+        disabled.set(id, entries[index].clone())
+        let _ = try entries.remove(index)
+    }
+    if enabled && at is .None {
+        if !disabled.has(id) {
+            fail refusal("Original plugin registration is missing.")
+        }
+        entries.push(disabled.value(id))
+        disabled.delete(id)
+    }
+    let _ = c.save_document("plugins:opencode", Json.List(entries).pretty(), current.revision)?
+    // Saving the document added a backup to the state file.
+    let state = c.read_state()?
+    state.set("disabledOpenCode", Json.Map(disabled))
+    c.save_state(state)?
+}

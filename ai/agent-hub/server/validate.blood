@@ -1,0 +1,68 @@
+/// Checks a document before it is saved.
+namespace hub
+
+fn Json.is_list(value: Json) -> bool {
+    value is .List(_)
+}
+
+fn Json.is_flag(value: Json) -> bool {
+    value is .Bool(_)
+}
+
+fn Json.is_str(value: Json) -> bool {
+    value is .Str(_)
+}
+
+/// Text, or an object with text at `field`.
+fn Json.names(value: Json, field: str) -> bool {
+    value.is_str() || value.as_object().value(field).is_str()
+}
+
+fn Document.validate(d: Document, content: str) fails { Failure } {
+    if content.len() > MAX_DOCUMENT {
+        fail refusal("Content must be text shorter than 2 MB.")
+    }
+    match d.format {
+        .Skill => {
+            if parse_skill(content)?.name != base_name(parent(d.info.path)) {
+                fail refusal("Keep the skill name equal to its source folder name.")
+            }
+        }
+        .Json => {
+            let value = parse_json(content) catch { BadSyntax {} => fail refusal("Fix the JSON syntax before saving.") }
+            d.validate_json(value)?
+        }
+        .Text => ()
+    }
+}
+
+fn Document.validate_json(d: Document, value: Json) fails { Failure } {
+    let is_object = value is .Map(_)
+    let items: Vec<Json> = if value is .List(found) { found.clone() } else { [] }
+    if !is_object && !value.is_list() {
+        fail refusal("Expected JSON configuration.")
+    }
+    match d.section {
+        "plugins" => require(value.is_list() && items.all({ item => item.names("package") }), "Each plugin needs a package string or an object with a package field.")?
+        "packages" => require(value.is_list() && items.all({ item => item.names("source") }), "Each package needs a source string or an object with a source field.")?
+        "skills" | "extensions" => require(value.is_list() && items.all({ item => item.is_str() }), "Resource sources must be an array of paths or catalog URLs.")?
+        "dependencies" => require(is_object && value.as_object().values.all({ item => item.is_str() }), "Plugin dependencies must map package names to version strings.")?
+        "enabledPlugins" => require(is_object && value.as_object().values.all({ item => item.is_flag() }), "Plugin enablement must map plugin IDs to booleans.")?
+        _ => ()
+    }
+    if d.info.kind == "hook" {
+        let is_valid = is_object && hook_events(value.as_object()).values.all({ item => item.is_list() })
+        require(is_valid, "Hook events must map to arrays of native hook registrations.")?
+    }
+}
+
+fn require(is_met: bool, message: str) fails { Failure } {
+    if !is_met {
+        fail refusal(message)
+    }
+}
+
+/// Accepts both a settings file with a hooks section and the bare section.
+fn hook_events(object: Object) -> Object {
+    object.object("hooks") ?? object.clone()
+}

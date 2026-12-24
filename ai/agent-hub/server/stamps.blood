@@ -1,0 +1,60 @@
+/// Values that identify and date what is written.
+namespace hub
+
+/// The first whole second a time stamp can hold.
+const FIRST_SECOND: i64 = -9_223_372_036
+
+fn sha256_hex(text: str) -> str {
+    std.enc.hex_32(std.crypto.sha256(text))
+}
+
+/// A random UUID.
+fn new_id() -> str needs { Host } fails { Failure } {
+    let hex = random_hex(16)?
+    let variant = match hex.byte(16) & 3 {
+        0 => "8"
+        1 => "9"
+        2 => "a"
+        _ => "b"
+    }
+    "${hex[0..8]}-${hex[8..12]}-4${hex[13..16]}-$variant${hex[17..20]}-${hex[20..32]}"
+}
+
+fn random_hex(count: u64) -> str needs { Host } fails { Failure } {
+    let bytes = std.sys.Random.bytes(count) catch {
+        std.os.Errno { .. } => fail refusal("The system has no random numbers.")
+    }
+    if bytes.len() < count {
+        fail refusal("The system has no random numbers.")
+    }
+    std.enc.hex_str(bytes[..])
+}
+
+/// The time in UTC with milliseconds.
+fn iso_time(time: std.time.Timestamp) -> str {
+    let second = std.num.max(time.ns.div_floor(1_000_000_000), FIRST_SECOND)
+    let whole = std.time.format_rfc3339(std.time.Timestamp { ns: second * 1_000_000_000 })
+    let millis = std.num.max((time.ns - second * 1_000_000_000).div_floor(1_000_000), 0)
+    let seconds = whole.find("Z") ?? whole.len()
+    "${whole[..seconds]}.${pad_zero(millis, 3)}Z"
+}
+
+fn pad_zero(number: i64, width: i64) -> str {
+    let digits = "$number"
+    "${zeros(width - digits.len().to_i64())}$digits"
+}
+
+fn now_iso() -> str needs { Host } {
+    iso_time(std.sys.Clock.wall())
+}
+
+test "times have milliseconds" {
+    assert iso_time(std.time.Timestamp { ns: 1_700_000_000_007_900_000 }) == "2023-11-14T22:13:20.007Z"
+}
+
+test "times keep milliseconds, also before 1970 and at the ends of the range" {
+    assert iso_time(std.time.Timestamp { ns: 1_500_000 }) == "1970-01-01T00:00:00.001Z"
+    assert iso_time(std.time.Timestamp { ns: -1_000_000 }) == "1969-12-31T23:59:59.999Z"
+    assert iso_time(std.time.Timestamp { ns: std.i64.MIN }).starts_with("1677-09-21")
+    assert iso_time(std.time.Timestamp { ns: std.i64.MAX }).starts_with("2262-04-11")
+}

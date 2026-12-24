@@ -1,0 +1,130 @@
+/// Writes JSON the way JSON.stringify does: no HTML escaping, two spaces when indented.
+namespace hub
+
+const INDENT: str = "  "
+
+fn Json.stringify(value: Json) -> str {
+    let out = std.text.Builder.new()
+    write_json(mut out, value, "", "")
+    std.text.Builder.finish(move out)
+}
+
+fn Json.pretty(value: Json) -> str {
+    let out = std.text.Builder.new()
+    write_json(mut out, value, INDENT, "\n")
+    std.text.Builder.finish(move out)
+}
+
+fn Object.stringify(o: Object) -> str {
+    let out = std.text.Builder.new()
+    write_object(mut out, o, "", "")
+    std.text.Builder.finish(move out)
+}
+
+fn Object.pretty(o: Object) -> str {
+    let out = std.text.Builder.new()
+    write_object(mut out, o, INDENT, "\n")
+    std.text.Builder.finish(move out)
+}
+
+fn quoted(text: str) -> str {
+    let out = std.text.Builder.new()
+    write_quoted(mut out, text)
+    std.text.Builder.finish(move out)
+}
+
+/// `line` starts each new line with the indentation of the enclosing value.
+fn write_json(mut out: std.text.Builder, value: Json, indent: str, line: str) {
+    match value {
+        .Null => out.push_str("null")
+        .Bool(flag) => out.push_bool(flag)
+        .Int(number) => out.push_i64(number)
+        .Float(number) => out.push_str(json_number(number))
+        .Str(text) | .Time(text) => write_quoted(mut out, text)
+        .List(items) => write_list(mut out, items, indent, line)
+        .Map(object) => write_object(mut out, object, indent, line)
+    }
+}
+
+fn write_list(mut out: std.text.Builder, items: Vec<Json>, indent: str, line: str) {
+    if items.is_empty() {
+        out.push_str("[]")
+        return
+    }
+    let inner = "$line$indent"
+    out.push_str("[")
+    for i in 0..items.len() {
+        if i > 0 {
+            out.push_str(",")
+        }
+        out.push_str(inner)
+        write_json(mut out, items[i], indent, inner)
+    }
+    out.push_str(line)
+    out.push_str("]")
+}
+
+fn write_object(mut out: std.text.Builder, object: Object, indent: str, line: str) {
+    if object.len() == 0 {
+        out.push_str("{}")
+        return
+    }
+    let inner = "$line$indent"
+    let colon = if indent.is_empty() { ":" } else { ": " }
+    out.push_str("{")
+    for i in 0..object.len() {
+        if i > 0 {
+            out.push_str(",")
+        }
+        out.push_str(inner)
+        write_quoted(mut out, object.keys[i])
+        out.push_str(colon)
+        write_json(mut out, object.values[i], indent, inner)
+    }
+    out.push_str(line)
+    out.push_str("}")
+}
+
+fn write_quoted(mut out: std.text.Builder, text: str) {
+    out.push_str("\"")
+    let start: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c >= 0x20 && c != '"' && c != '\\' {
+            continue
+        }
+        out.push_str(text[start..i])
+        start = i + 1
+        write_escape(mut out, c)
+    }
+    out.push_str(text[start..])
+    out.push_str("\"")
+}
+
+fn write_escape(mut out: std.text.Builder, c: u8) {
+    match c {
+        0x22 => out.push_str("\\\"")
+        0x5c => out.push_str("\\\\")
+        0x08 => out.push_str("\\b")
+        0x0c => out.push_str("\\f")
+        0x0a => out.push_str("\\n")
+        0x0d => out.push_str("\\r")
+        0x09 => out.push_str("\\t")
+        _ => {
+            out.push_str("\\u")
+            out.push_hex(c.to_u64(), 4, .Lower)
+        }
+    }
+}
+
+test "values are written like JSON.stringify writes them" {
+    let value = Json.Map(object_of([
+        ("text", json_text("a\"b\\c\n\t\u{1}é<&>"))
+        ("empty", Json.List([]))
+        ("none", Json.Null)
+        ("list", Json.List([Json.Int(1), Json.Float(2.5), Json.Bool(true)]))
+        ("object", Json.Map(Object.new()))
+    ]))
+    assert value.stringify() == "{\"text\":\"a\\\"b\\\\c\\n\\t\\u0001é<&>\",\"empty\":[],\"none\":null,\"list\":[1,2.5,true],\"object\":{}}"
+    assert Json.List([Json.Map(object_of([("a", Json.Int(1))]))]).pretty() == "[\n  {\n    \"a\": 1\n  }\n]"
+}

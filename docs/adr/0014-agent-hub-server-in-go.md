@@ -1,5 +1,7 @@
 # Run the Agent Hub server in Go
 
+Superseded on 2026-12-24 by [the Blood server](0015-agent-hub-server-in-blood.md).
+
 Accepted on 2026-12-24. The dotfiles owner asked for the port, preferring Blood, Rust or
 Go over shell, JavaScript, TypeScript and Swift. It replaces the Node server in
 [ADR 0003](0003-local-agent-hub.md).

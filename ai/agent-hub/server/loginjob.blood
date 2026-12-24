@@ -1,0 +1,81 @@
+/// The property list of a launchd login job.
+namespace hub
+
+struct LoginJob {
+    label: str
+    arguments: Vec<str>
+    folder: str
+    environment: Vec<(str, str)>
+    logs: str
+}
+
+fn escape_xml(text: str) -> str {
+    let out = std.text.Builder.with_capacity(text.len())
+    for i in 0..text.len() {
+        match text.byte(i) {
+            0x22 => out.push_str("&#34;")
+            0x27 => out.push_str("&#39;")
+            0x26 => out.push_str("&amp;")
+            0x3c => out.push_str("&lt;")
+            0x3e => out.push_str("&gt;")
+            0x09 => out.push_str("&#x9;")
+            0x0a => out.push_str("&#xA;")
+            0x0d => out.push_str("&#xD;")
+            c => {
+                if c < 0x20 {
+                    out.push_str("\u{fffd}")
+                } else if text.is_char_boundary(i) {
+                    out.push_str(text[i..i + std.text.scalar_len(c)])
+                }
+            }
+        }
+    }
+    std.text.Builder.finish(move out)
+}
+
+fn plist_text(text: str) -> str {
+    "<string>${escape_xml(text)}</string>"
+}
+
+fn LoginJob.plist(job: LoginJob) -> str {
+    let arguments = std.text.join([plist_text(argument) for argument in job.arguments], "")
+    let variables = std.text.join(["<key>${escape_xml(v.0)}</key>${plist_text(v.1)}" for v in job.environment], "")
+    let lines: Vec<str> = [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key>${plist_text(job.label)}"
+        "<key>ProgramArguments</key><array>$arguments</array>"
+        "<key>WorkingDirectory</key>${plist_text(job.folder)}"
+        "<key>EnvironmentVariables</key><dict>$variables</dict>"
+        "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>"
+        "<key>ProcessType</key><string>Background</string>"
+        "<key>StandardOutPath</key>${plist_text(path_join(job.logs, "${job.label}.log"))}"
+        "<key>StandardErrorPath</key>${plist_text(path_join(job.logs, "${job.label}.error.log"))}"
+        "</dict></plist>"
+        ""
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// True when a proxy job keeps its state in `state_folder`.
+fn owns_proxy(content: str, state_folder: str) -> bool {
+    let key = "<key>PORTLESS_STATE_DIR</key>"
+    let at = content.find(key) ?? content.len()
+    if at == content.len() {
+        return false
+    }
+    content[at + key.len()..].trim_start().starts_with(plist_text(state_folder))
+}
+
+test "a login job is escaped and names its proxy folder" {
+    let folder = "/Users/example/Agent Hub & data/portless"
+    let job = LoginJob { label: "sh.portless.proxy", arguments: ["a & b", "<c>", "\"d\""], folder: "/tmp", environment: [("PORTLESS_STATE_DIR", folder.clone())], logs: "/tmp" }
+    let content = job.plist()
+    assert content.contains("<array><string>a &amp; b</string><string>&lt;c&gt;</string><string>&#34;d&#34;</string></array>")
+    assert content.contains("<key>StandardErrorPath</key><string>/tmp/sh.portless.proxy.error.log</string>\n</dict></plist>\n")
+    assert owns_proxy(content, folder)
+    assert !owns_proxy(content, "$folder/other")
+    assert !owns_proxy(content.replace("PORTLESS_STATE_DIR", "OTHER_STATE_DIR"), folder)
+    assert !owns_proxy("", folder)
+}

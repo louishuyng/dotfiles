@@ -1,0 +1,195 @@
+/// One all-or-nothing sync: every step is journalled, and undone when a later one fails.
+namespace hub
+
+/// Replaces one managed export, and the agent's skill folder when it is not a link yet.
+struct Move {
+    change: SyncChange
+    stage: str
+    /// Where displaced folders wait; empty when nothing was there.
+    export_previous: str = ""
+    previous: str = ""
+    preserve_export: bool = false
+    replace_root: bool = false
+}
+
+/// The crash journal that restore-skills reads.
+fn Move.record(m: Move) -> Json {
+    Json.Map(object_of([
+        ("target", json_text(m.change.target))
+        ("action", json_text(m.change.action))
+        ("path", json_text(m.change.path))
+        ("source", json_text(m.change.source))
+        ("preserveExport", Json.Bool(m.preserve_export))
+        ("stage", json_text(m.stage))
+        ("exportPrevious", or_null(m.export_previous))
+        ("previous", or_null(m.previous))
+        ("replaceRoot", Json.Bool(m.replace_root))
+    ]))
+}
+
+/// What stands at a path itself, without following a link; .None for nothing.
+fn kind_at(path: str) -> Option<std.sys.FileKind> needs { Host } fails { Failure } {
+    match try lstat_of(path) {
+        .Ok(stat) => .Some(stat.kind)
+        .Err(problem) => if problem.missing { .None } else { fail problem.clone() }
+    }
+}
+
+/// Checks every destination before any live folder changes.
+fn plan_moves(changes: Vec<SyncChange>) -> Vec<Move> needs { Host } fails { Failure } {
+    let suffix = new_id()?
+    let moves: Vec<Move> = []
+    for change in changes {
+        let m = Move { change: change.clone(), stage: "${change.source}.stage-$suffix" }
+        if kind_at(change.source)? is .Some(kind) {
+            if !(kind is .Dir) {
+                fail refusal("Managed export must be a directory.")
+            }
+            m.export_previous = "${change.source}.before-$suffix"
+            m.preserve_export = has_real_files(change.source)
+        }
+        m.replace_root = !links_to(change.path, change.source)
+        if kind_at(change.path)? is .Some(_) && m.replace_root {
+            m.previous = "${change.path}.before-agent-hub-$suffix"
+        }
+        moves.push(move m)
+    }
+    move moves
+}
+
+/// True when someone added files to an export that should hold only links.
+fn has_real_files(folder: str) -> bool needs { Host } {
+    match try list_folder(folder) {
+        .Ok(entries) => entries.any({ entry => !(entry.kind is .Symlink) })
+        .Err(_) => true
+    }
+}
+
+struct Snapshot {
+    path: str
+    content: Option<str>
+}
+
+enum Undo {
+    Rename { from: str, to: str }
+    Unlink { path: str }
+}
+
+/// What a sync has changed so far.
+struct Swap {
+    moves: Vec<Move>
+    undo: Vec<Undo> = []
+    native: Vec<Snapshot> = []
+}
+
+fn Config.swap_skills(mut c: Config, plan: SyncPlan, exported: Vec<ExportedSkill>, moves: Vec<Move>) needs { Host } fails { Failure } {
+    let swap = Swap { moves: moves.clone() }
+    defer remove_stages(moves)
+    let backups = c.backup_native(mut swap)?
+    let preserved = c.read_state()?
+    c.commit_swap(mut swap, plan, exported, preserved, backups) catch {
+        problem => {
+            c.roll_back(swap, preserved) catch {
+                Failure { .. } => fail refusal("Sync recovery could not finish. Backups are preserved; run $RESTORE_HINT.")
+            }
+            fail problem
+        }
+    }
+    for m in moves {
+        if !m.export_previous.is_empty() && !m.preserve_export {
+            remove_tree(m.export_previous)?
+        }
+    }
+}
+
+fn Config.backup_native(c: Config, mut swap: Swap) -> Vec<Json> needs { Host } fails { Failure } {
+    let backups: Vec<Json> = []
+    for (id, _) in native_files() {
+        let (document, target) = c.resolve_document(id)?
+        let copies: Vec<(str, str)> = [(move target, id.clone()), (document.source.clone(), "source:$id")]
+        for (path, copy_id) in copies {
+            let content = read_optional(path)?
+            backups.push(json_text(c.backup(path, copy_id)?))
+            swap.native.push(Snapshot { path: path.clone(), content: move content })
+        }
+    }
+    move backups
+}
+
+fn Config.commit_swap(mut c: Config, mut swap: Swap, plan: SyncPlan, exported: Vec<ExportedSkill>, preserved: Object, backups: Vec<Json>) needs { Host } fails { Failure } {
+    let moves = swap.moves.clone()
+    for m in moves {
+        m.prepare(exported)?
+    }
+    let pending = preserved.clone()
+    pending.set("syncPending", Json.List([m.record() for m in moves]))
+    pending.set("nativePending", Json.List(backups.clone()))
+    c.save_state(pending)?
+    let library = c.library()?
+    c.enforce_native_skills(library, plan.audit)?
+    for m in moves {
+        swap.apply(m)?
+    }
+    let next = preserved.clone()
+    next.set("sync", Json.Map(sync_record(plan, preserved, moves)))
+    c.save_state(next)?
+}
+
+fn Move.prepare(m: Move, exported: Vec<ExportedSkill>) needs { Host } fails { Failure } {
+    make_folders(m.stage, PRIVATE_FOLDER)?
+    for skill in exported {
+        make_link(skill.source, path_join(m.stage, skill.name))?
+    }
+    make_folders(parent(m.change.path), PRIVATE_FOLDER)?
+}
+
+fn Swap.rename(mut swap: Swap, from: str, to: str) needs { Host } fails { Failure } {
+    rename_path(from, to)?
+    swap.undo.push(.Rename { from: to.clone(), to: from.clone() })
+}
+
+fn Swap.apply(mut swap: Swap, m: Move) needs { Host } fails { Failure } {
+    if !m.export_previous.is_empty() {
+        swap.rename(m.change.source, m.export_previous)?
+    }
+    swap.rename(m.stage, m.change.source)?
+    if !m.replace_root {
+        return
+    }
+    if !m.previous.is_empty() {
+        swap.rename(m.change.path, m.previous)?
+    }
+    make_link(m.change.source, m.change.path)?
+    swap.undo.push(.Unlink { path: m.change.path.clone() })
+}
+
+/// Puts back every folder and native file, and goes on after a failure. Restoring unchanged
+/// files is harmless.
+fn Config.roll_back(mut c: Config, swap: Swap, preserved: Object) needs { Host } fails { Failure } {
+    let is_undone = true
+    let steps = swap.undo.clone()
+    steps.reverse()
+    for step in steps {
+        let result = match step {
+            .Rename { from, to } => try rename_path(from, to)
+            .Unlink { path } => try remove_file(path)
+        }
+        is_undone = is_undone && result is .Ok(_)
+    }
+    for file in swap.native {
+        let result = if file.content is .Some(content) { try write_atomic(file.path, content) } else { try remove_file(file.path) }
+        is_undone = is_undone && result is .Ok(_)
+    }
+    c.codex.close()
+    c.forget_native()
+    if !is_undone {
+        fail refusal("Not every file could be put back.")
+    }
+    c.save_state(preserved)?
+}
+
+fn remove_stages(moves: Vec<Move>) needs { Host } {
+    for m in moves {
+        let _ = try remove_tree(m.stage)
+    }
+}

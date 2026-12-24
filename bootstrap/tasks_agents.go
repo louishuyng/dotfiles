@@ -49,7 +49,11 @@ func agentHubTask(s *setup) {
 	hub := s.inHome(".local/bin/agent-hub")
 	s.run("npm", "--prefix", folder, "ci", "--no-audit", "--no-fund")
 	s.run("npm", "--prefix", folder, "run", "build")
-	s.run("go", "-C", folder, "build", "-trimpath", "-ldflags", "-s -w", "-o", hub, ".")
+	server := folder + "/server"
+	compiler := s.bloodCompiler(server)
+	s.runIn(server, compiler, "pkg", "fetch")
+	s.run("mkdir", "-p", s.inHome(".local/bin"))
+	s.bloodBuild(compiler, server, "hub.main", hub, "--release")
 	s.run(hub, "-root", s.repo, "setup")
 	s.run(hub, "-root", s.repo, "service", "install")
 	if !exists("/Applications/CuaDriver.app/Contents/MacOS/cua-driver") {
@@ -58,7 +62,7 @@ func agentHubTask(s *setup) {
 }
 
 func (s *setup) needForAgentHub() {
-	for _, need := range [][2]string{{"node", "Node 24+"}, {"go", "Go"}, {"portless", "Portless"}} {
+	for _, need := range [][2]string{{"node", "Node 24+"}, {"portless", "Portless"}} {
 		if !installed(need[0]) {
 			s.fail("Install %s before setting up Agent Hub.", need[1])
 		}

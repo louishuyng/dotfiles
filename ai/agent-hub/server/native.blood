@@ -1,0 +1,99 @@
+/// Turns off every skill source that competes with the shared library.
+namespace hub
+
+fn Config.enforce_native_skills(mut c: Config, library: Library, audit: SkillAudit) needs { Host } fails { Failure } {
+    c.codex.set_library_skills(codex_preferences(library, audit.native))?
+    c.enforce_claude(library, audit)?
+    c.enforce_open_code()?
+    c.enforce_pi(library)?
+    for (id, _) in native_files() {
+        c.capture_source(id)?
+    }
+    c.forget_native()
+}
+
+fn set_preference(mut preferences: Vec<SkillPreference>, path: str, enabled: bool) {
+    if preferences.find_index({ known => known.path == path }) is .Some(at) {
+        preferences[at].enabled = enabled
+        return
+    }
+    preferences.push(SkillPreference { path: path.clone(), enabled })
+}
+
+fn codex_preferences(library: Library, native: Catalogue) -> Vec<SkillPreference> needs { Host } {
+    let preferences: Vec<SkillPreference> = []
+    for skill in library.skills {
+        set_preference(mut preferences, skill.path, skill.enabled)
+    }
+    for skill in native.skills {
+        let file = real_or(skill.path, skill.path)
+        set_preference(mut preferences, skill.path, library.skills.any({ known => known.path == file && known.enabled }))
+    }
+    move preferences
+}
+
+fn Config.enforce_claude(c: Config, library: Library, audit: SkillAudit) needs { Host } fails { Failure } {
+    let changes: Vec<(Vec<str>, Json)> = [
+        (["disableBundledSkills"], Json.Bool(true))
+        (["skillOverrides", "doctor"], json_text("off"))
+        (["syncClaudeAiSkills"], Json.Bool(false))
+    ]
+    for skill in library.skills {
+        changes.push((["skillOverrides", skill.name.clone()], json_text(if skill.enabled { "on" } else { "off" })))
+    }
+    for name in command_names(c.in_home(".claude/commands"), "") {
+        changes.push((["skillOverrides", name.clone()], json_text("off")))
+    }
+    // Disabling a plugin also removes its hooks, so it needs the owner's recorded consent.
+    if c.read_state()?.is_true("strictPluginConsent") {
+        for id in audit.plugins {
+            changes.push((["enabledPlugins", id.clone()], Json.Bool(false)))
+        }
+    }
+    let (file, raw) = c.read_native(CLAUDE_SETTINGS)?
+    let next = raw.clone()
+    for (path, value) in changes {
+        next = edit_json(next, path, value)?
+    }
+    write_changed(file, raw, next)?
+}
+
+fn Config.enforce_open_code(c: Config) needs { Host } fails { Failure } {
+    let (file, raw) = c.read_native(OPENCODE_SETTINGS)?
+    if !parse_object(raw)?.items("skills").is_empty() {
+        write_changed(file, raw, edit_json(raw, ["skills"], Json.List([]))?)?
+    }
+}
+
+fn Config.enforce_pi(c: Config, library: Library) needs { Host } fails { Failure } {
+    if !exists(c.in_home(PI_SETTINGS)) {
+        return
+    }
+    let (file, raw) = c.read_native(PI_SETTINGS)?
+    let settings = parse_object(raw)?
+    let before = settings.stringify()
+    let packages: Vec<Json> = []
+    for entry in settings.items("packages") {
+        let registration = if entry is .Map(object) { object.clone() } else { object_of([("source", entry.clone())]) }
+        registration.set("skills", Json.List([]))
+        packages.push(Json.Map(registration))
+    }
+    settings.set("packages", Json.List(packages))
+    settings.set("skills", Json.List(pi_filters(library.enabled())))
+    if settings.stringify() != before {
+        write_changed(file, raw, "${settings.pretty()}\n")?
+    }
+}
+
+/// The real file behind a settings path, and its text.
+fn Config.read_native(c: Config, relative: str) -> (str, str) needs { Host } fails { Failure } {
+    let file = resolve_target(c.in_home(relative))?
+    let raw = read_or(file, "{}")?
+    (move file, move raw)
+}
+
+fn write_changed(file: str, before: str, next: str) needs { Host } fails { Failure } {
+    if next != before {
+        write_atomic(file, next)?
+    }
+}

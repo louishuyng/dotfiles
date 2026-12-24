@@ -1,0 +1,171 @@
+/// How each agent stores MCP servers and hooks, and how to translate them.
+namespace hub
+
+/// Where this program is installed, relative to the home folder.
+const BINARY_PATH: str = ".local/bin/agent-hub"
+
+/// Where an agent keeps its MCP servers.
+struct Adapter {
+    tool: str
+    path: str
+    section: Vec<str>
+}
+
+fn adapters() -> Vec<Adapter> {
+    [
+        Adapter { tool: "codex", path: ".codex/config.toml", section: [MCP_TABLE] }
+        Adapter { tool: "claude", path: ".claude.json", section: ["mcpServers"] }
+        Adapter { tool: "opencode", path: OPENCODE_SETTINGS, section: ["mcp", "servers"] }
+        Adapter { tool: "gemini", path: ".gemini/settings.json", section: ["mcpServers"] }
+        Adapter { tool: "cursor", path: ".cursor/mcp.json", section: ["mcpServers"] }
+        Adapter { tool: "copilot", path: ".copilot/mcp-config.json", section: ["mcpServers"] }
+        Adapter { tool: "pi", path: ".pi/agent/mcp.json", section: ["mcpServers"] }
+        Adapter { tool: "grok-build", path: ".grok/config.toml", section: [MCP_TABLE] }
+    ]
+}
+
+fn adapter_for(tool: str) -> Option<Adapter> {
+    adapters().find({ adapter => adapter.tool == tool })
+}
+
+fn Adapter.is_toml(adapter: Adapter) -> bool {
+    adapter.path.ends_with(".toml")
+}
+
+/// True for agents that receive session-start context, through hooks or an extension.
+fn takes_context(tool: str) -> bool {
+    has_hook_events(tool) || tool == "opencode" || tool == "pi"
+}
+
+/// Writes a shared server in one agent's own format.
+fn export_server(tool: str, server: Object) -> Object {
+    if server.text("type") == "stdio" {
+        return export_process(tool, server)
+    }
+    let address = server.value("url")
+    let headers = server.child("headers")
+    let every_tool = json_texts(["*"])
+    match tool {
+        "codex" => object_of([("url", move address), ("http_headers", Json.Map(headers))])
+        "opencode" => {
+            let native = object_of([("type", json_text("remote")), ("url", move address), ("headers", Json.Map(headers.clone()))])
+            if headers.len() > 0 {
+                native.set("oauth", Json.Bool(false))
+            }
+            native
+        }
+        "gemini" => object_of([("httpUrl", move address), ("headers", Json.Map(headers))])
+        "claude" => object_of([("type", json_text("http")), ("url", move address), ("headers", Json.Map(headers))])
+        "copilot" => object_of([("type", json_text("http")), ("url", move address), ("headers", Json.Map(headers)), ("tools", move every_tool)])
+        _ => object_of([("url", move address), ("headers", Json.Map(headers))])
+    }
+}
+
+fn export_process(tool: str, server: Object) -> Object {
+    let env = Json.Map(server.child("env"))
+    if tool == "opencode" {
+        let command: Vec<Json> = [server.value("command")]
+        command.append_move(server.items("args"))
+        return object_of([("type", json_text("local")), ("command", Json.List(command)), ("environment", move env)])
+    }
+    let native = Object.new()
+    if tool == "claude" {
+        native.set("type", json_text("stdio"))
+    }
+    if tool == "copilot" {
+        native.set("type", json_text("local"))
+        native.set("tools", json_texts(["*"]))
+    }
+    native.set("command", server.value("command"))
+    native.set("args", Json.List(server.items("args")))
+    native.set("env", move env)
+    move native
+}
+
+/// Turns a native server into a shared one, and refuses options it would lose.
+fn import_server(tool: str, value: Json) -> Object fails { Failure } {
+    let .Map(native) = value else { fail refusal("Invalid native server.") }
+    for flag in ["enabled", "disabled"] {
+        require(!native.has(flag) || native.value(flag).is_flag(), "Native enablement must be boolean.")?
+    }
+    let command = native.value("command")
+    let is_process = !(command is .Null) && !command.is_text("")
+    if is_process {
+        native.only_keys(["type", "command", "args", "env", "environment", "enabled", "disabled", "tools"])?
+    } else {
+        native.only_keys(["type", "url", "httpUrl", "headers", "http_headers", "enabled", "disabled", "tools", "oauth"])?
+    }
+    let tools = native.value("tools")
+    require(tools is .Null || tools.same(json_texts(["*"])), "Native tool filters cannot be shared safely.")?
+    require(!native.has("oauth") || native.is_false("oauth"), "Native OAuth options cannot be shared safely.")?
+    let has_headers = native.child("headers").len() > 0
+    require(!native.is_false("oauth") || has_headers, "Native OAuth disablement without static headers cannot be shared safely.")?
+    let transports: Vec<str> = if is_process { ["local", "stdio"] } else { ["remote", "http"] }
+    let kind = native.value("type")
+    require(kind is .Null || kind.is_text("") || (kind.is_str() && transports.contains(kind.as_text())), "Native transport is not supported.")?
+    let enabled = Json.Bool(!native.is_false("enabled") && !native.is_true("disabled"))
+    let server = if is_process { import_process(tool, native, enabled)? } else { import_address(native, enabled) }
+    validate_server(server)?
+    move server
+}
+
+fn import_address(native: Object, enabled: Json) -> Object {
+    object_of([
+        ("type", json_text("http"))
+        ("url", native.first_set(["httpUrl", "url"]))
+        ("headers", Json.Map(native.first_set(["http_headers", "headers"]).as_object()))
+        ("enabled", enabled.clone())
+    ])
+}
+
+fn import_process(tool: str, native: Object, enabled: Json) -> Object fails { Failure } {
+    let command = native.value("command")
+    let args = native.value("args")
+    if tool == "opencode" {
+        let parts: Vec<Json> = if command is .List(found) { found.clone() } else { [] }
+        require(!parts.is_empty(), "OpenCode commands must be nonempty arrays.")?
+        command = parts[0].clone()
+        args = Json.List([parts[i].clone() for i in 1..parts.len()])
+    }
+    object_of([
+        ("type", json_text("stdio"))
+        ("command", move command)
+        ("args", if args is .Null { Json.List([]) } else { move args })
+        ("env", Json.Map(native.first_set(["environment", "env"]).as_object()))
+        ("enabled", enabled.clone())
+    ])
+}
+
+fn Object.first_set(o: Object, keys: Vec<str>) -> Json {
+    for key in keys {
+        if o.get(key) is .Some(_) {
+            return o.value(key)
+        }
+    }
+    Json.Null
+}
+
+fn shell_quote(text: str) -> str {
+    "'${text.replace("'", "'\\''")}'"
+}
+
+/// Registers a shared hook in one agent's own format.
+fn Config.hook_entry(c: Config, tool: str, hook: Object) -> Json {
+    let text = hook.text("command")
+    let event = hook.text("event")
+    if is_context_hook(hook) {
+        let words: Vec<str> = [c.in_home(BINARY_PATH), "-root", c.root.clone(), "hook", tool.clone(), hook.text("id"), hook_event(tool, event) ?? ""]
+        text = std.text.join([shell_quote(word) for word in words], " ")
+    }
+    if tool == "cursor" {
+        return Json.Map(object_of([("command", json_text(text))]))
+    }
+    let entry = Object.new()
+    let has_matcher = event != "stop" && event != "sessionStart" && event != "promptSubmit"
+    // Grok's matcher is a regular expression, and leaving it out matches every tool.
+    if has_matcher && tool != "grok-build" {
+        entry.set("matcher", json_text(if tool == "gemini" { ".*" } else { "*" }))
+    }
+    entry.set("hooks", Json.List([Json.Map(object_of([("type", json_text("command")), ("command", json_text(text))]))]))
+    Json.Map(entry)
+}

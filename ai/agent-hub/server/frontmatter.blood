@@ -1,0 +1,112 @@
+/// Reads the YAML header every skill file starts with.
+namespace hub
+
+struct SkillMeta {
+    name: str
+    description: str
+}
+
+/// The header of a file and where its body starts, or .None without a header.
+fn frontmatter(content: str) -> Option<(str, u64)> {
+    let start: u64 = if content.starts_with("---\n") { 4 } else { 5 }
+    if start == 5 && !content.starts_with("---\r\n") {
+        return .None
+    }
+    let from = start
+    loop {
+        let line = content.find_from("\n---", from) catch { std.NotFound { .. } => return .None }
+        let end = line + 4
+        if line_ending(content, end) is .Some(body) {
+            let stop = if line > start && content.byte(line - 1) == '\r' { line - 1 } else { line }
+            return .Some((content[start..stop].clone(), body))
+        }
+        from = line + 1
+    }
+}
+
+/// Where the next line starts when the line ends at `at`.
+fn line_ending(content: str, at: u64) -> Option<u64> {
+    if at == content.len() {
+        return .Some(at)
+    }
+    if content.matches_at(at, "\n") {
+        return .Some(at + 1)
+    }
+    if content.matches_at(at, "\r\n") { .Some(at + 2) } else { .None }
+}
+
+fn without_frontmatter(content: str) -> str {
+    if frontmatter(content) is .Some((_, body)) { content[body..].clone() } else { content.clone() }
+}
+
+fn parse_skill(content: str) -> SkillMeta fails { Failure } {
+    let .Some((header, _)) = frontmatter(content) else {
+        fail refusal("Add YAML frontmatter with name and description.")
+    }
+    let options = yaml.Options.default()
+    options.allow_duplicate_keys = false
+    options.validate_aliases = true
+    let doc = yaml.parse_with("$header\n", options) catch { yaml.Error { line, msg, .. } => fail refusal("yaml: line $line: $msg") }
+    let meta = SkillMeta { name: yaml_text(doc, "name")?, description: yaml_text(doc, "description")? }
+    if is_blank_text(meta.name) || is_blank_text(meta.description) {
+        fail refusal("Skill name and description must be non-empty text.")
+    }
+    move meta
+}
+
+/// The text at a key of the header, or "" when it holds something else.
+fn yaml_text(doc: yaml.Doc, key: str) -> str fails { Failure } {
+    let .Some(root) = doc.root_id() else { return "" }
+    if !(doc.kind(root) is .Map) {
+        if doc.is_null(root) {
+            return ""
+        }
+        fail refusal("yaml: the header must map names to values.")
+    }
+    let .Some(found) = doc.get(root, key) else { return "" }
+    let .Some(node) = doc.resolve(found) else { return "" }
+    if !(doc.kind(node) is .Scalar) || !is_yaml_text(doc, node) {
+        return ""
+    }
+    doc.as_str(node) ?? ""
+}
+
+const TEXT_TAG: str = "tag:yaml.org,2002:str"
+
+fn is_yaml_text(doc: yaml.Doc, node: yaml.NodeId) -> bool {
+    if doc.tag(node) is .Some(tag) {
+        let name = std.text.from_utf8_lossy(tag)
+        return name == "!!str" || name == TEXT_TAG || !(name.starts_with("!!") || name.starts_with("tag:yaml.org,2002:"))
+    }
+    if !(doc.scalar_style(node) is .Plain) {
+        return true
+    }
+    let text = doc.as_str(node) ?? ""
+    let is_number = doc.as_f64(node) is .Some(_) || doc.as_i64(node) is .Some(_)
+    !doc.is_null(node) && !(doc.as_bool(node) is .Some(_)) && !is_number && !is_yaml_date(text)
+}
+
+/// Dates such as 2024-01-31 are times, not text.
+fn is_yaml_date(text: str) -> bool {
+    if text.len() < 8 || text.skip_bytes(0, { c => is_digit(c) }) != 4 || text.byte(4) != '-' {
+        return false
+    }
+    text.skip_bytes(5, { c => is_digit(c) || c == '-' || c == ':' || c == '.' || c == 'T' || c == 't' || c == 'Z' || c == ' ' || c == '+' }) == text.len()
+}
+
+test "skill headers" {
+    let meta = parse_skill("---\nname: a\ndescription: 'It''s'\n---\nBody")?
+    assert meta.name == "a" && meta.description == "It's"
+    assert parse_skill("---\r\nname: a\r\ndescription: Windows\r\n---\r\nBody")?.description == "Windows"
+    assert parse_skill("---\nname: &n a\ndescription: *n\n---")?.description == "a"
+    assert parse_skill("---\nname: a\ndescription: yes\n---\n")?.description == "yes"
+    assert parse_skill("---\nname: a\ndescription: !!str 12\n---\n")?.description == "12"
+    for value in ["12", "true", "~", "[a]", "", "'  '", "2024-01-31", "0x1f", "1.5", ".inf"] {
+        assert (try parse_skill("---\nname: a\ndescription: $value\n---\n")) is .Err(problem) && problem.message.starts_with("Skill name")
+    }
+    for text in ["", "plain", "---\nname: a", "---\n---\n", "---\n- a\n---\n", "---\nname: a\nname: b\ndescription: c\n---\n"] {
+        assert (try parse_skill(text)) is .Err(_)
+    }
+    assert without_frontmatter("---\na: 1\n---\n\nBody\n---\n") == "\nBody\n---\n"
+    assert without_frontmatter("---\na: 1\n----\nBody") == "---\na: 1\n----\nBody"
+}

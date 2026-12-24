@@ -1,0 +1,113 @@
+/// The coding agents Agent Hub knows.
+namespace hub
+
+struct Agent {
+    id: str
+    name: str
+    icon: str
+    color: str
+    command: str
+    config: str
+    url: str
+    capabilities: Vec<str>
+    note: str
+}
+
+const CATALOGUE_ONLY: str = "Catalogue entry; configuration and usage integration unavailable."
+const EXTENSION_ONLY: str = "IDE extension; configure in its native application."
+
+fn managed() -> Vec<str> {
+    ["skills", "plugins", "hooks", "instructions", "usage"]
+}
+
+fn agent(id: str, name: str, icon: str, color: str, command: str, config: str, url: str, move capabilities: Vec<str>, note: str) -> Agent {
+    Agent {
+        id: id.clone()
+        name: name.clone()
+        icon: icon.clone()
+        color: color.clone()
+        command: command.clone()
+        config: config.clone()
+        url: url.clone()
+        capabilities: move capabilities
+        note: note.clone()
+    }
+}
+
+fn agents() -> Vec<Agent> {
+    [
+        agent("codex", "Codex Desktop", "openai", "#222222", "codex", ".codex", "https://learn.chatgpt.com/docs/codex", managed(), "Desktop and CLI share the local Codex configuration.")
+        agent("claude", "Claude Code", "claude", "#D97757", "claude", ".claude", "https://code.claude.com/docs", managed(), "Native configuration and local session history.")
+        agent("opencode", "OpenCode", "opencode", "#595959", "opencode", ".config/opencode", "https://opencode.ai/v2/docs", managed(), "OpenCode v2 plugins and recorded session usage.")
+        agent("grok", "Grok", "grok", "#222222", "grok", ".grok", "https://grok.com", [], "SuperGrok web account. Web conversation usage is not exposed in local logs.")
+        agent("grok-build", "Grok Build", "grok", "#222222", "grok", ".grok", "https://docs.x.ai/build", ["skills", "hooks", "instructions"], "Local coding CLI. Agent Hub syncs skills, instructions, MCP, and hooks. Context policies also go to ~/.grok/rules because Grok ignores hook stdout.")
+        agent("gemini", "Gemini CLI", "gemini", "#4285F4", "gemini", ".gemini", "https://geminicli.com/docs", ["skills", "hooks", "instructions"], "Shares Agent Skills; Gemini settings hooks remain native.")
+        agent("copilot", "GitHub Copilot", "githubcopilot", "#6F42C1", "copilot", ".copilot", "https://docs.github.com/en/copilot", ["skills", "instructions"], "Personal skills, global instructions, and explicitly selected project instructions.")
+        agent("cursor", "Cursor", "cursor", "#222222", "cursor-agent", ".cursor", "https://cursor.com/docs", ["skills", "hooks", "instructions"], "Skill and hook files; IDE billing/usage requires a supported export.")
+        agent("pi", "Pi", "pi", "#E8A338", "pi", ".pi/agent", "https://github.com/earendil-works/pi", ["skills", "instructions", "usage"], "Native Agent Skills and JSONL session usage.")
+        agent("goose", "Goose", "goose", "#D8A128", "goose", ".config/goose", "https://block.github.io/goose/docs", [], "Detected local tool; native configuration adapter is not available yet.")
+        agent("amp", "Amp", "amp", "#E65039", "amp", ".config/amp", "https://ampcode.com/manual", [], CATALOGUE_ONLY)
+        agent("windsurf", "Windsurf", "windsurf", "#00B9A4", "windsurf", ".codeium/windsurf", "https://docs.windsurf.com", [], CATALOGUE_ONLY)
+        agent("antigravity", "Antigravity", "antigravity", "#4285F4", "agy", ".gemini/antigravity", "https://antigravity.google", [], CATALOGUE_ONLY)
+        agent("cline", "Cline", "cline", "#5666FF", "", ".cline", "https://docs.cline.bot", [], EXTENSION_ONLY)
+        agent("roo", "Roo Code", "roocode", "#B08CFA", "", ".roo", "https://docs.roocode.com", [], EXTENSION_ONLY)
+        agent("kilo", "Kilo Code", "kilocode", "#F7D046", "kilo", ".kilocode", "https://kilo.ai/docs", [], CATALOGUE_ONLY)
+        agent("qwen", "Qwen Code", "qwen", "#615CED", "qwen", ".qwen", "https://qwenlm.github.io/qwen-code-docs", [], CATALOGUE_ONLY)
+        agent("kiro", "Kiro", "kiro", "#8C5CFF", "kiro-cli", ".kiro", "https://kiro.dev/docs", [], CATALOGUE_ONLY)
+        agent("droid", "Factory Droid", "factory", "#E96B35", "droid", ".factory", "https://docs.factory.ai", ["instructions"], "Shared global instructions; native hooks and usage integration remain unavailable.")
+        agent("aider", "Aider", "aider", "#00A67E", "aider", ".aider.conf.yml", "https://aider.chat/docs", [], CATALOGUE_ONLY)
+        agent("continue", "Continue", "continue", "#383838", "cn", ".continue", "https://docs.continue.dev", [], "IDE/CLI catalogue entry; native adapter unavailable.")
+    ]
+}
+
+fn editors() -> Vec<str> {
+    ["cursor", "windsurf", "antigravity", "cline", "roo", "continue"]
+}
+
+/// One agent as the page lists it.
+@derive(std.Json)
+struct Tool {
+    id: str
+    name: str
+    icon: str
+    color: str
+    installed: bool
+    configured: bool
+    kind: str
+    url: str
+    capabilities: Vec<str>
+    note: str
+    @std.Json(omit_empty: true) subscription: str
+}
+
+fn is_known_agent(id: str) -> bool {
+    agents().any({ agent => agent.id == id })
+}
+
+/// True for an agent with a command on PATH or a configuration folder.
+fn is_available(id: str, home: str) -> bool needs { Host } {
+    let .Some(agent) = agents().find({ agent => agent.id == id }) else { return false }
+    !executable(agent.command).is_empty() || exists(path_join(home, agent.config))
+}
+
+fn list_tools(home: str) -> Vec<Tool> needs { Host } {
+    [agent.tool(home) for agent in agents()]
+}
+
+fn Agent.tool(agent: Agent, home: str) -> Tool needs { Host } {
+    let is_web = agent.id == "grok"
+    let kind = if editors().contains(agent.id) { "Editor" } else { "Agent" }
+    Tool {
+        id: agent.id.clone()
+        name: agent.name.clone()
+        icon: "/icons/${agent.icon}.svg"
+        color: agent.color.clone()
+        installed: !executable(agent.command).is_empty()
+        configured: is_web || agent.id == "grok-build" || exists(path_join(home, agent.config))
+        kind: if is_web { "Web account" } else { move kind }
+        url: agent.url.clone()
+        capabilities: agent.capabilities.clone()
+        note: agent.note.clone()
+        subscription: if is_web { "SuperGrok" } else { "" }
+    }
+}

@@ -1,0 +1,274 @@
+/// The fields Agent Hub reads from session logs. Their shape changes between agent versions,
+/// so a value of an unexpected kind is skipped instead of refusing the whole record.
+namespace hub
+
+struct TokenUsage {
+    cached_input: Option<f64> = .None
+    cache_read_input: Option<f64> = .None
+    cache_write_input: Option<f64> = .None
+    cache_creation: Option<f64> = .None
+    nested_cache_read: Option<f64> = .None
+    nested_cache_write: Option<f64> = .None
+    cache_read: Option<f64> = .None
+    cache_write: Option<f64> = .None
+    input_tokens: Option<f64> = .None
+    input: Option<f64> = .None
+    output_tokens: Option<f64> = .None
+    output: Option<f64> = .None
+    reasoning_output: Option<f64> = .None
+    reasoning: Option<f64> = .None
+    detailed_reasoning: Option<f64> = .None
+    total_cost: Option<f64> = .None
+}
+
+struct Block {
+    kind: str = ""
+    id: str = ""
+    call_id: str = ""
+    tool_use_id: str = ""
+    is_error: bool = false
+    status: str = ""
+}
+
+struct MessageContent {
+    is_text: bool = false
+    blocks: Vec<Block> = []
+}
+
+struct Message {
+    id: str = ""
+    role: str = ""
+    model: str = ""
+    is_error: bool = false
+    usage: Option<TokenUsage> = .None
+    content: MessageContent = MessageContent {}
+}
+
+struct CodexPayload {
+    kind: str = ""
+    id: str = ""
+    cwd: str = ""
+    context_window: Option<f64> = .None
+    has_subagent: bool = false
+    thread_source: str = ""
+    originator: str = ""
+    model: str = ""
+    turn_id: str = ""
+    response_id: str = ""
+    call_id: str = ""
+    usage: Option<TokenUsage> = .None
+    total: Option<TokenUsage> = .None
+    last_input: Option<f64> = .None
+    model_window: Option<f64> = .None
+}
+
+struct HistoryRecord {
+    kind: str = ""
+    subtype: str = ""
+    timestamp: str = ""
+    ordinal: Option<f64> = .None
+    id: str = ""
+    uuid: str = ""
+    cwd: str = ""
+    model_id: str = ""
+    is_sidechain: bool = false
+    is_meta: bool = false
+    agent_id: str = ""
+    session_id: str = ""
+    snake_session_id: str = ""
+    message: Message = Message {}
+    payload: CodexPayload = CodexPayload {}
+}
+
+/// Reads one line. Bytes that are not UTF-8 become replacement characters.
+fn parse_record(line: [u8]) -> HistoryRecord fails { std.json.Bad } {
+    read_record(line) catch {
+        problem => {
+            if (try std.text.from_utf8_slice(line)) is .Ok(_) {
+                fail problem
+            }
+            read_record(std.bytes.of_str(std.text.from_utf8_lossy(line)))?
+        }
+    }
+}
+
+fn read_record(line: [u8]) -> HistoryRecord fails { std.json.Bad } {
+    let p = std.json.Pull.with_surrogates(line, .Replace)
+    let record = HistoryRecord {}
+    if p.next_doc()? != .Some(.Null) {
+        record.fill(mut p)?
+    } else {
+        p.read_null()?
+    }
+    if p.next_doc()? is .Some(_) {
+        fail unreadable(p.offset())
+    }
+    record
+}
+
+fn HistoryRecord.fill(mut r: HistoryRecord, mut p: std.json.Pull) fails { std.json.Bad } {
+    p.enter_object()?
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "type" => r.kind = loose_text(mut p)?
+            "subtype" => r.subtype = loose_text(mut p)?
+            "timestamp" => r.timestamp = loose_time(mut p)?
+            "ordinal" => r.ordinal = loose_number(mut p)?
+            "id" => r.id = loose_text(mut p)?
+            "uuid" => r.uuid = loose_text(mut p)?
+            "cwd" => r.cwd = loose_text(mut p)?
+            "modelId" => r.model_id = loose_text(mut p)?
+            "isSidechain" => r.is_sidechain = loose_flag(mut p)?
+            "isMeta" => r.is_meta = loose_flag(mut p)?
+            "agentId" => r.agent_id = loose_text(mut p)?
+            "sessionId" => r.session_id = loose_text(mut p)?
+            "session_id" => r.snake_session_id = loose_text(mut p)?
+            "message" => r.message.fill(mut p)?
+            "payload" => r.payload.fill(mut p)?
+            _ => p.skip_value()?
+        }
+    }
+}
+
+fn Message.fill(mut m: Message, mut p: std.json.Pull) fails { std.json.Bad } {
+    if !enters(mut p)? {
+        return
+    }
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "id" => m.id = loose_text(mut p)?
+            "role" => m.role = loose_text(mut p)?
+            "model" => m.model = loose_text(mut p)?
+            "isError" => m.is_error = loose_flag(mut p)?
+            "usage" => m.usage = token_usage(mut p, m.usage)?
+            "content" => m.content = message_content(mut p)?
+            _ => p.skip_value()?
+        }
+    }
+}
+
+fn CodexPayload.fill(mut c: CodexPayload, mut p: std.json.Pull) fails { std.json.Bad } {
+    if !enters(mut p)? {
+        return
+    }
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "type" => c.kind = loose_text(mut p)?
+            "id" => c.id = loose_text(mut p)?
+            "cwd" => c.cwd = loose_text(mut p)?
+            "context_window" => c.context_window = loose_number(mut p)?
+            "source" => c.has_subagent = nested_flag(mut p, "subagent")?
+            "thread_source" => c.thread_source = loose_text(mut p)?
+            "originator" => c.originator = loose_text(mut p)?
+            "model" => c.model = loose_text(mut p)?
+            "turn_id" => c.turn_id = loose_text(mut p)?
+            "response_id" => c.response_id = loose_text(mut p)?
+            "call_id" => c.call_id = loose_text(mut p)?
+            "usage" => c.usage = token_usage(mut p, c.usage)?
+            "info" => c.fill_info(mut p)?
+            _ => p.skip_value()?
+        }
+    }
+}
+
+fn CodexPayload.fill_info(mut c: CodexPayload, mut p: std.json.Pull) fails { std.json.Bad } {
+    if !enters(mut p)? {
+        return
+    }
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "total_token_usage" => c.total = token_usage(mut p, c.total)?
+            "last_token_usage" => {
+                let last = token_usage(mut p, .None)?
+                c.last_input = if last is .Some(usage) { usage.input_tokens } else { .None }
+            }
+            "model_context_window" => c.model_window = loose_number(mut p)?
+            _ => p.skip_value()?
+        }
+    }
+}
+
+fn token_usage(mut p: std.json.Pull, before: Option<TokenUsage>) -> Option<TokenUsage> fails { std.json.Bad } {
+    if !enters(mut p)? {
+        return before.clone()
+    }
+    let u = before.clone() ?? TokenUsage {}
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "cached_input_tokens" => u.cached_input = loose_number(mut p)?
+            "cache_read_input_tokens" => u.cache_read_input = loose_number(mut p)?
+            "cache_write_input_tokens" => u.cache_write_input = loose_number(mut p)?
+            "cache_creation_input_tokens" => u.cache_creation = loose_number(mut p)?
+            "cache" => {
+                if enters(mut p)? {
+                    while next_name(mut p)? is .Some(part) {
+                        match part {
+                            "read" => u.nested_cache_read = loose_number(mut p)?
+                            "write" => u.nested_cache_write = loose_number(mut p)?
+                            _ => p.skip_value()?
+                        }
+                    }
+                }
+            }
+            "cacheRead" => u.cache_read = loose_number(mut p)?
+            "cacheWrite" => u.cache_write = loose_number(mut p)?
+            "input_tokens" => u.input_tokens = loose_number(mut p)?
+            "input" => u.input = loose_number(mut p)?
+            "output_tokens" => u.output_tokens = loose_number(mut p)?
+            "output" => u.output = loose_number(mut p)?
+            "reasoning_output_tokens" => u.reasoning_output = loose_number(mut p)?
+            "reasoning" => u.reasoning = loose_number(mut p)?
+            "output_tokens_details" => u.detailed_reasoning = nested_number(mut p, "reasoning_tokens")?
+            "cost" => u.total_cost = nested_number(mut p, "total")?
+            _ => p.skip_value()?
+        }
+    }
+    .Some(move u)
+}
+
+fn message_content(mut p: std.json.Pull) -> MessageContent fails { std.json.Bad } {
+    let content = MessageContent {}
+    match p.peek_kind()? {
+        .Str => {
+            content.is_text = true
+            p.skip_value()?
+        }
+        .Array => {
+            p.enter_array()?
+            while p.next_elem_kind()? is .Some(_) {
+                content.blocks.push(message_block(mut p)?)
+            }
+        }
+        _ => p.skip_value()?
+    }
+    content
+}
+
+fn message_block(mut p: std.json.Pull) -> Block fails { std.json.Bad } {
+    let block = Block {}
+    if !enters(mut p)? {
+        return block
+    }
+    while next_name(mut p)? is .Some(name) {
+        match name {
+            "type" => block.kind = loose_text(mut p)?
+            "id" => block.id = loose_text(mut p)?
+            "callID" => block.call_id = loose_text(mut p)?
+            "tool_use_id" => block.tool_use_id = loose_text(mut p)?
+            "is_error" => block.is_error = loose_flag(mut p)?
+            "state" => {
+                if enters(mut p)? {
+                    while next_name(mut p)? is .Some(part) {
+                        if part == "status" {
+                            block.status = loose_text(mut p)?
+                        } else {
+                            p.skip_value()?
+                        }
+                    }
+                }
+            }
+            _ => p.skip_value()?
+        }
+    }
+    block
+}

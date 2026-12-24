@@ -1,0 +1,219 @@
+/// Works out what each native file must hold, without writing it.
+namespace hub
+
+struct FileChange {
+    file: str
+    /// .None when the file does not exist yet.
+    before: Option<str>
+    after: str
+}
+
+struct NativePlan {
+    changes: Vec<FileChange> = []
+    /// What Agent Hub wrote, so later syncs touch nothing else.
+    receipt: Object = Object.new()
+    issues: Vec<str> = []
+    matched: u64 = 0
+}
+
+fn holds(content: Option<str>, text: str) -> bool {
+    content is .Some(found) && found == text
+}
+
+fn same_content(a: Option<str>, b: Option<str>) -> bool {
+    if b is .Some(text) { holds(a, text) } else { a is .None }
+}
+
+fn Config.plan_native(mut c: Config, tool: str, setup: Object, previous: Object) -> NativePlan needs { Host } fails { Failure } {
+    let plan = NativePlan {}
+    let servers = c.plan_servers(mut plan, tool, setup, previous.child("servers"))?
+    let hooks = Object.new()
+    if has_hook_events(tool) && (!setup.items("hooks").is_empty() || previous.child("hooks").len() > 0) {
+        hooks = c.plan_hooks(mut plan, tool, setup, previous.child("hooks"))?
+    }
+    plan.receipt = object_of([("servers", Json.Map(servers)), ("hooks", Json.Map(hooks))])
+    move plan
+}
+
+/// Returns the servers that Agent Hub owns in this agent.
+fn Config.plan_servers(c: Config, mut plan: NativePlan, tool: str, setup: Object, previous: Object) -> Object needs { Host } fails { Failure } {
+    let native = c.native_setup(tool)?
+    let shared = setup.child("servers")
+    let servers = native.servers.clone()
+    for i in 0..previous.len() {
+        let name = previous.keys[i].clone()
+        if shared.child(name).is_true("enabled") {
+            continue
+        }
+        if servers.has(name) && !servers.value(name).same(previous.values[i]) {
+            fail refusal("$name: managed server changed outside Agent Hub. Resolve it before removal.")
+        }
+        servers.delete(name)
+    }
+    let owned = Object.new()
+    for name in shared.keys {
+        let server = shared.child(name)
+        let is_foreign = servers.has(name) && !previous.has(name)
+        if !server.is_true("enabled") {
+            if is_foreign {
+                plan.issues.push("$name: disabled shared server still exists in native settings")
+            }
+            continue
+        }
+        let wanted = Json.Map(export_server(tool, server))
+        if is_foreign && !is_same_server(tool, servers.value(name), wanted) {
+            fail refusal("$name: conflicting native server. Import or rename it before sync.")
+        }
+        if servers.has(name) && servers.value(name).same(wanted) {
+            plan.matched += 1
+        }
+        servers.set(name, wanted.clone())
+        owned.set(name, move wanted)
+    }
+    if native.servers.same(servers) {
+        return move owned
+    }
+    let next = if native.adapter.is_toml() {
+        replace_mcp_servers(or_else(native.raw, ""), servers)?
+    } else {
+        edit_json(or_else(native.raw, "{}"), native.adapter.section, Json.Map(servers))?
+    }
+    plan.changes.push(FileChange { file: native.file.clone(), before: native.raw.clone(), after: move next })
+    move owned
+}
+
+fn is_same_server(tool: str, native: Json, wanted: Json) -> bool {
+    let current = import_server(tool, native) catch { Failure { .. } => return false }
+    let shared = import_server(tool, wanted) catch { Failure { .. } => return false }
+    current.same(shared)
+}
+
+/// Returns the hook entries that Agent Hub owns in this agent.
+fn Config.plan_hooks(mut c: Config, mut plan: NativePlan, tool: str, setup: Object, previous: Object) -> Object needs { Host } fails { Failure } {
+    let (document, target) = c.resolve_hook_document(tool)?
+    let raw = read_optional(target)?
+    let settings = parse_object(or_else(raw, "{}"))?
+    let next = section_of(settings, ["hooks"]) catch { Failure { .. } => fail refusal("Native hooks must be an event object.") }
+    let owned = c.replace_hooks(tool, setup, previous, mut next)?
+    let after = with_hooks(or_else(raw, "{}"), tool, next)?
+    if !holds(raw, after) {
+        // Gemini keeps servers and hooks in one file.
+        if plan.changes.find_index({ change => change.file == target }) is .Some(at) {
+            plan.changes[at].after = with_hooks(plan.changes[at].after, tool, next)?
+        } else {
+            plan.changes.push(FileChange { file: target.clone(), before: raw.clone(), after: after.clone() })
+        }
+    }
+    if document.source == target {
+        return move owned
+    }
+    let source = read_optional(document.source)?
+    if !document.section.is_empty() {
+        after = "${next.pretty()}\n"
+    }
+    if !holds(source, after) {
+        plan.changes.push(FileChange { file: document.source.clone(), before: move source, after: move after })
+    }
+    move owned
+}
+
+fn Config.resolve_hook_document(mut c: Config, tool: str) -> (Document, str) needs { Host } fails { Failure } {
+    let .Some(document) = c.hook_document(tool) else { fail refusal("This agent has no hook file.") }
+    let _ = c.register(document)
+    c.resolve_document(document.info.id)?
+}
+
+fn with_hooks(text: str, tool: str, hooks: Object) -> str fails { Failure } {
+    let edited = edit_json(text, ["hooks"], Json.Map(hooks.clone()))?
+    if tool == "cursor" { edit_json(edited, ["version"], Json.Int(1))? } else { move edited }
+}
+
+fn event_entries(events: Object, event: str) -> Vec<Json> fails { Failure } {
+    match events.value(event) {
+        .Null => []
+        .List(entries) => entries.clone()
+        _ => fail refusal("Native hook event must contain an array.")
+    }
+}
+
+/// Removes the entries of the last sync from `events` and adds the current ones.
+fn Config.replace_hooks(c: Config, tool: str, setup: Object, previous: Object, mut events: Object) -> Object fails { Failure } {
+    for event in previous.keys {
+        let entries = event_entries(events, event)?
+        for written in previous.items(event) {
+            if entries.find_index({ entry => entry.same(written) }) is .Some(at) {
+                let _ = try entries.remove(at)
+                events.set(event, Json.List(entries.clone()))
+            }
+        }
+    }
+    let owned = Object.new()
+    for hook in hooks_of(setup) {
+        let .Some(event) = hook_event(tool, hook.text("event")) else { continue }
+        if !is_enabled_for(hook, tool) {
+            continue
+        }
+        let entry = c.hook_entry(tool, hook)
+        let entries = event_entries(events, event)?
+        entries.push(entry.clone())
+        events.set(event, Json.List(entries))
+        let mine = owned.items(event)
+        mine.push(move entry)
+        owned.set(event, Json.List(mine))
+    }
+    move owned
+}
+
+/// Writes the shared setup to every agent whose native file allows it.
+fn Config.reconcile(mut c: Config) -> SharedState needs { Host } fails { Failure } {
+    c.recover_shared()?
+    if !exists(c.shared_file()) {
+        return c.shared_state()?
+    }
+    let (setup, _) = c.shared_source()?
+    let receipt_text = read_optional(c.receipt_file())?
+    let previous = parse_object(or_else(receipt_text, "{}"))?
+    let receipt = previous.clone()
+    let changes: Vec<FileChange> = []
+    for target in c.shared_targets() {
+        if !target.available || !target.mcp {
+            continue
+        }
+        // The state reports an agent that refuses its plan; the others still get their update.
+        if (try c.plan_native(target.id, setup, receipt.child(target.id))) is .Ok(plan) {
+            changes.append_cloned(plan.changes)
+            receipt.set(target.id, Json.Map(plan.receipt.clone()))
+        }
+    }
+    if !previous.same(receipt) {
+        changes.push(FileChange { file: c.receipt_file(), before: move receipt_text, after: "${receipt.pretty()}\n" })
+    }
+    if !changes.is_empty() {
+        c.write_together(changes)?
+        c.forget_native()
+    }
+    c.write_grok_rules(setup)?
+    c.shared_state()?
+}
+
+/// Copies context hooks to a rules file, because Grok ignores hook output.
+fn Config.write_grok_rules(c: Config, setup: Object) needs { Host } fails { Failure } {
+    if !is_available("grok-build", c.home) {
+        return
+    }
+    let file = c.in_home(".grok/rules/agent-hub.md")
+    let parts: Vec<str> = []
+    for hook in hooks_of(setup) {
+        if is_context_hook(hook) && is_enabled_for(hook, "grok-build") {
+            parts.push(read_context(c.in_ai(""), hook)?.content.clone())
+        }
+    }
+    if parts.is_empty() {
+        remove_file(file)?
+        return
+    }
+    let body = "${std.text.join(parts, "\n\n")}\n"
+    if !holds(read_optional(file)?, body) {
+        write_atomic(file, body)?
+    }
+}

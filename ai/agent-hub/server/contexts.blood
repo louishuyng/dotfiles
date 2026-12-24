@@ -1,0 +1,146 @@
+/// The shared texts an agent receives when a session starts.
+namespace hub
+
+struct HookContext {
+    path: str
+    content: str
+}
+
+/// The shared file a hook can name instead of a skill.
+fn context_file(name: str) -> Option<str> {
+    match name {
+        "adhd" => .Some("skills/i-have-adhd/SKILL.md")
+        "ponytail" => .Some("skills/ponytail/SKILL.md")
+        "instructions" => .Some("AGENTS.md")
+        _ => .None
+    }
+}
+
+/// The agent's own name for a shared event, or .None when it has none.
+fn hook_event(tool: str, event: str) -> Option<str> {
+    let name = match event {
+        "sessionStart" => "SessionStart"
+        "promptSubmit" => "UserPromptSubmit"
+        "beforeTool" => "PreToolUse"
+        "permissionRequest" => "PermissionRequest"
+        "afterTool" => "PostToolUse"
+        "stop" => "Stop"
+        _ => return .None
+    }
+    match tool {
+        "codex" | "claude" => .Some(name)
+        "grok-build" => if event == "permissionRequest" { .None } else { .Some(name) }
+        "gemini" => match event {
+            "sessionStart" => .Some("SessionStart")
+            "beforeTool" => .Some("BeforeTool")
+            "afterTool" => .Some("AfterTool")
+            _ => .None
+        }
+        "cursor" => match event {
+            "sessionStart" => .Some("sessionStart")
+            "beforeTool" => .Some("preToolUse")
+            "afterTool" => .Some("postToolUse")
+            "stop" => .Some("stop")
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+fn has_hook_events(tool: str) -> bool {
+    hook_event(tool, "sessionStart") is .Some(_)
+}
+
+fn is_context_hook(hook: Object) -> bool {
+    hook.has("context") || hook.has("text") || hook.has("skill")
+}
+
+fn is_enabled_for(hook: Object, tool: str) -> bool {
+    hook.is_true("enabled") && !holds_text(hook.items("disabledAgents"), tool)
+}
+
+fn hooks_of(setup: Object) -> Vec<Object> {
+    let hooks: Vec<Object> = []
+    for item in setup.items("hooks") {
+        if item is .Map(hook) {
+            hooks.push(hook.clone())
+        }
+    }
+    move hooks
+}
+
+/// Loads the text a context hook adds to a session. `folder` is the ai folder.
+fn read_context(folder: str, hook: Object) -> HookContext needs { Host } fails { Failure } {
+    let (path, body) = context_body(folder, hook)?
+    if body.len() > MAX_DOCUMENT {
+        fail refusal("Hook context exceeds 2 MB.")
+    }
+    let text = if hook.has("text") { move body } else { trim_space(without_frontmatter(body)) }
+    let intro = "Shared ${hook.text("id")} hook is active. Apply these instructions for this session:"
+    HookContext { path: move path, content: "$intro\n\n$text" }
+}
+
+fn context_body(folder: str, hook: Object) -> (str, str) needs { Host } fails { Failure } {
+    if hook.has("text") {
+        let text = hook.text("text")
+        if is_blank_text(text) {
+            fail refusal("Context text must not be empty.")
+        }
+        return (path_join(folder, "config/shared-setup.json"), move text)
+    }
+    let path = if hook.has("skill") { skill_context_path(folder, hook.text("skill"))? } else { named_context_path(folder, hook)? }
+    let content = read_file(path)?
+    (move path, move content)
+}
+
+fn named_context_path(folder: str, hook: Object) -> str fails { Failure } {
+    let .Some(name) = context_file(hook.text("context")) else { fail refusal("Unknown shared hook context.") }
+    path_join(folder, name)
+}
+
+fn skill_context_path(folder: str, skill: str) -> str needs { Host } fails { Failure } {
+    if !is_skill_name(skill) {
+        fail refusal("Choose a shared skill name.")
+    }
+    let skills = real_path(path_join(folder, "skills"))?
+    let path = path_join(folder, "skills/$skill/SKILL.md")
+    if !is_inside(skills, real_path(path)?) {
+        fail refusal("Skill context must resolve inside ai/skills.")
+    }
+    move path
+}
+
+fn shared_setup_path(root: str) -> str {
+    path_join(root, "ai/config/shared-setup.json")
+}
+
+/// The texts one agent should receive; an empty id selects every hook.
+fn hook_contexts(root: str, tool: str, id: str) -> Vec<str> needs { Host } fails { Failure } {
+    let setup = read_object(shared_setup_path(root))?
+    let contexts: Vec<str> = []
+    for hook in hooks_of(setup) {
+        if is_context_hook(hook) && (id.is_empty() || hook.text("id") == id) && is_enabled_for(hook, tool) {
+            contexts.push(read_context(path_join(root, "ai"), hook)?.content.clone())
+        }
+    }
+    move contexts
+}
+
+/// The JSON a native session-start hook prints.
+fn hook_output(root: str, tool: str, id: str, event: str) -> Object needs { Host } fails { Failure } {
+    if id.is_empty() || event.is_empty() || !has_hook_events(tool) {
+        fail refusal("Use hook <agent> <hook-id> <event>.")
+    }
+    let contexts = hook_contexts(root, tool, id) catch {
+        Failure { .. } => fail refusal("Shared hook configuration could not be loaded. Check dotfiles/ai.")
+    }
+    if contexts.is_empty() {
+        return Object.new()
+    }
+    let content = json_text(std.text.join(contexts, "\n\n"))
+    if tool == "cursor" {
+        return object_of([("additional_context", move content)])
+    }
+    let output = object_of([("hookEventName", json_text(event)), ("additionalContext", move content)])
+    object_of([("hookSpecificOutput", Json.Map(output))])
+}

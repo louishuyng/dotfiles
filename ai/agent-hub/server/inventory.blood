@@ -1,0 +1,186 @@
+/// Everything the page shows about configuration.
+namespace hub
+
+const CLAUDE_SETTINGS: str = ".claude/settings.json"
+const OPENCODE_SETTINGS: str = ".config/opencode/opencode.jsonc"
+const PI_SETTINGS: str = ".pi/agent/settings.json"
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct State {
+    library: LibraryInfo
+    tools: Vec<Tool>
+    skills: Vec<Skill>
+    plugins: Vec<Plugin>
+    documents: Vec<DocumentInfo>
+    hooks: Vec<Hook>
+    warnings: Vec<str>
+    refreshed_at: str
+    sync: SyncState
+    backups: Vec<Json>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct SyncState {
+    /// The number of shared skills, as the state file holds it.
+    managed: Json
+    targets: Vec<Json>
+    checks: Vec<Check>
+    warnings: Vec<str>
+    verified_at: str
+}
+
+fn Config.inventory(mut c: Config) -> State needs { Host } fails { Failure } {
+    let saved = c.read_state()?
+    let library = c.library()?
+    let native = c.plugins()
+    let tools = list_tools(c.home)
+    let documents = c.list_documents(saved, library, tools)
+    let (plugins, sources) = c.list_plugins(saved, native)?
+    documents.append_move(move sources)
+    let warnings = native.warnings.clone()
+    let hooks = c.list_hooks(documents, plugins, mut warnings)
+    let checks = c.sync_checks(saved, library)?
+    let now = now_iso()
+    let sync = saved.child("sync")
+    State {
+        library: library.info.clone()
+        tools: move tools
+        skills: library.skills.clone()
+        plugins: move plugins
+        documents: [document.listed() for document in documents]
+        hooks: move hooks
+        warnings: move warnings
+        refreshed_at: now.clone()
+        sync: SyncState {
+            managed: if sync.value("count") is .Null { Json.Int(0) } else { sync.value("count") }
+            targets: sync.items("targets")
+            checks: move checks
+            warnings: ["Verification covers global skills. Existing sessions must restart; project-level skill sources can add skills."]
+            verified_at: move now
+        }
+        backups: saved.items("backups")
+    }
+}
+
+fn Config.instructions(c: Config, tool: str, path: str) -> Document {
+    let info = DocumentInfo { id: "instructions:$tool", name: "Global instructions", tool: tool.clone(), path: c.in_home(path), kind: "instruction" }
+    Document { info: move info }
+}
+
+fn Config.settings(c: Config, id: str, name: str, tool: str, path: str, section: str) -> Document {
+    let info = DocumentInfo { id: "native:$id", name: name.clone(), tool: tool.clone(), path: c.in_home(path), kind: "config" }
+    Document { info: move info, section: section.clone(), format: .Json }
+}
+
+/// An agent's hook file, and the section when other settings share it.
+fn hook_file(tool: str) -> Option<(str, str)> {
+    match tool {
+        "codex" => .Some((".codex/hooks.json", ""))
+        "claude" => .Some((CLAUDE_SETTINGS, "hooks"))
+        "gemini" => .Some((".gemini/settings.json", "hooks"))
+        "cursor" => .Some((".cursor/hooks.json", ""))
+        "grok-build" => .Some((".grok/hooks/agent-hub.json", "hooks"))
+        _ => .None
+    }
+}
+
+fn Config.hook_document(c: Config, tool: str) -> Option<Document> {
+    let .Some((path, section)) = hook_file(tool) else { return .None }
+    let name = match tool {
+        "codex" => "Codex lifecycle hooks"
+        "claude" => "Claude lifecycle hooks"
+        _ => "Lifecycle hooks"
+    }
+    let info = DocumentInfo { id: "hooks:$tool", name: move name, tool: tool.clone(), path: c.in_home(path), kind: "hook" }
+    .Some(Document { info: move info, section: section.clone(), format: .Json })
+}
+
+fn Config.global_documents(c: Config, tools: Vec<Tool>) -> Vec<Document> {
+    let open_code = c.settings("opencode", "OpenCode plugin registrations", "opencode", OPENCODE_SETTINGS, "plugins")
+    open_code.info.id = "plugins:opencode"
+    open_code.info.kind = "plugin"
+    let codex = c.settings("codex", "Codex plugin settings", "codex", ".codex/config.toml", "plugins")
+    codex.is_toml = true
+    codex.toggle_only = true
+    let documents: Vec<Document> = [
+        c.instructions("codex", ".codex/AGENTS.md")
+        c.instructions("claude", ".claude/CLAUDE.md")
+        c.instructions("opencode", ".config/opencode/AGENTS.md")
+    ]
+    for tool in ["codex", "claude"] {
+        if c.hook_document(tool) is .Some(hooks) {
+            documents.push(hooks.clone())
+        }
+    }
+    documents.push(move open_code)
+    documents.push(c.settings("opencode-skills", "OpenCode additional skill roots", "opencode", OPENCODE_SETTINGS, "skills"))
+    documents.push(move codex)
+    documents.push(c.settings("pi", "Pi skill discovery", "pi", PI_SETTINGS, "skills"))
+    documents.push(c.settings("pi-extensions", "Pi shared hook extension", "pi", PI_SETTINGS, "extensions"))
+    documents.push(c.settings("pi-packages", "Pi package registrations", "pi", PI_SETTINGS, "packages"))
+    documents.push(c.settings("omp-plugins", "OMP plugin dependencies", "omp", ".omp/plugins/package.json", "dependencies"))
+    documents.push(c.settings("claude", "Claude plugin settings", "claude", CLAUDE_SETTINGS, "enabledPlugins"))
+    // Cursor has no verified global AGENTS.md; use the instructions of a selected project.
+    let optional: Vec<(str, str)> = [
+        ("gemini", ".gemini/GEMINI.md")
+        ("cursor", "")
+        ("pi", ".pi/agent/AGENTS.md")
+        ("grok-build", ".grok/AGENTS.md")
+        ("copilot", ".copilot/copilot-instructions.md")
+        ("droid", ".factory/AGENTS.md")
+    ]
+    for (tool, path) in optional {
+        if !tools.any({ known => known.id == tool && known.configured }) {
+            continue
+        }
+        if !path.is_empty() {
+            documents.push(c.instructions(tool, path))
+        }
+        if c.hook_document(tool) is .Some(hooks) {
+            documents.push(hooks.clone())
+        }
+    }
+    move documents
+}
+
+fn project_documents(project: str) -> Vec<Document> {
+    let files: Vec<(str, str, str)> = [
+        ("AGENTS.md", "AGENTS.md", "shared")
+        ("CLAUDE.md", "CLAUDE.md", "claude")
+        ("GEMINI.md", "GEMINI.md", "gemini")
+        ("Copilot instructions", ".github/copilot-instructions.md", "copilot")
+    ]
+    let id = sha256_hex(project)[..12].clone()
+    let documents: Vec<Document> = []
+    for (name, path, tool) in files {
+        let info = DocumentInfo {
+            id: "project:$id:$tool"
+            name: "${base_name(project)} · $name"
+            tool: tool.clone()
+            path: path_join(project, path)
+            kind: "instruction"
+        }
+        documents.push(Document { info: move info, project: project.clone() })
+    }
+    move documents
+}
+
+fn Config.list_documents(mut c: Config, saved: Object, library: Library, tools: Vec<Tool>) -> Vec<Document> needs { Host } {
+    let documents = c.global_documents(tools)
+    for project in saved.items("projects") {
+        documents.append_move(project_documents(project.as_text()))
+    }
+    let listed: Vec<Document> = []
+    for document in documents {
+        listed.push(c.register(document))
+    }
+    let manifest = DocumentInfo { id: "library:manifest", name: "Library manifest", tool: "shared", path: path_join(library.info.path, "manifest.json"), kind: "config" }
+    let _ = c.register(Document { info: move manifest, format: .Json })
+    for skill in library.skills {
+        let info = DocumentInfo { id: skill.document_id.clone(), name: skill.name.clone(), tool: "shared", path: skill.path.clone(), kind: "skill" }
+        listed.push(c.register(Document { info: move info, format: .Skill }))
+    }
+    move listed
+}

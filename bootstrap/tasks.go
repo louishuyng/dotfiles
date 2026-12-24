@@ -33,7 +33,7 @@ var allTasks = []task{
 	{"yazi", "Yazi file manager + previews + config", macAndArch, yaziTask},
 	{"devops", "Docker (OrbStack on macOS) + Kubernetes + Terraform + Azure CLI", macAndArch, devopsTask},
 	{"editors", "Cursor + Zed + config + VSCodeVim", macAndArch, editorsTask},
-	{"agent_hub", "Agent Hub web dashboard + background login service (requires Node 24, Go and Portless)", macOnly, agentHubTask},
+	{"agent_hub", "Agent Hub web dashboard + background login service (requires Node 24 and Portless)", macOnly, agentHubTask},
 	{"desktop", "Spaceman + SketchyBar + Raycast config + bar font", macOnly, desktopTask},
 	{"karabiner", "Karabiner Elements + config", macOnly, karabinerTask},
 	{"extras", "GoTiengViet + Superfile + configs", macOnly, extrasTask},

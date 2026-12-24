@@ -1,0 +1,86 @@
+/// Writes several files or none. The journal lets the next start undo a crash.
+namespace hub
+
+fn FileChange.record(change: FileChange) -> Json {
+    let before = if change.before is .Some(text) { json_text(text) } else { Json.Null }
+    Json.Map(object_of([("file", json_text(change.file)), ("before", move before), ("after", json_text(change.after))]))
+}
+
+fn Config.write_together(mut c: Config, changes: Vec<FileChange>) needs { Host } fails { Failure } {
+    if exists(c.journal_file()) {
+        fail refusal("An interrupted shared sync needs recovery before saving.")
+    }
+    let records = Json.List([change.record() for change in changes])
+    let journal = "${object_of([("changes", move records)]).pretty()}\n"
+    let time = std.sys.Clock.wall().ns / 1_000_000
+    write_atomic(c.in_data("shared-backups/$time-${new_id()?}.json"), journal)?
+    write_atomic(c.journal_file(), journal)?
+    c.write_changes(changes) catch {
+        problem => {
+            c.recover_shared() catch { second => fail joined(problem, second) }
+            fail problem
+        }
+    }
+    remove_file(c.journal_file())?
+}
+
+fn Config.write_changes(c: Config, changes: Vec<FileChange>) needs { Host } fails { Failure } {
+    let shared = c.shared_file()
+    for change in changes {
+        if !same_content(read_optional(change.file)?, change.before) {
+            fail refusal("Configuration changed during sync. Refresh and retry.")
+        }
+        if change.file == shared {
+            // Servers can hold credentials.
+            write_atomic_as(change.file, change.after, PRIVATE_FILE)?
+        } else {
+            write_atomic(change.file, change.after)?
+        }
+    }
+}
+
+/// Undoes an interrupted sync, unless a file changed since.
+fn Config.recover_shared(mut c: Config) needs { Host } fails { Failure } {
+    let raw = read_or(c.journal_file(), "")?
+    if raw.is_empty() {
+        return
+    }
+    let journal = parse_object(raw)?
+    let allowed = c.recoverable_files()?
+    let changes: Vec<FileChange> = []
+    for item in journal.items("changes") {
+        let record = item.as_object()
+        let before: Option<str> = if record.value("before") is .Str(text) { .Some(text.clone()) } else { .None }
+        let change = FileChange { file: record.text("file"), before: move before, after: record.text("after") }
+        if !allowed.contains(change.file) {
+            fail refusal("Invalid shared sync recovery target.")
+        }
+        let current = read_optional(change.file)?
+        if !same_content(current, change.before) && !holds(current, change.after) {
+            fail refusal("Recovery stopped: a configuration changed after interrupted sync. Preserve the private journal and repair it manually.")
+        }
+        changes.push(move change)
+    }
+    changes.reverse()
+    for change in changes {
+        if change.before is .Some(text) {
+            write_atomic(change.file, text)?
+        } else {
+            remove_file(change.file)?
+        }
+    }
+    remove_file(c.journal_file())?
+}
+
+fn Config.recoverable_files(mut c: Config) -> Vec<str> needs { Host } fails { Failure } {
+    let allowed: Vec<str> = [c.shared_file(), c.receipt_file()]
+    for adapter in adapters() {
+        allowed.push(c.shared_target(adapter.path)?)
+        if has_hook_events(adapter.tool) {
+            let (document, target) = c.resolve_hook_document(adapter.tool)?
+            allowed.push(move target)
+            allowed.push(document.source.clone())
+        }
+    }
+    move allowed
+}

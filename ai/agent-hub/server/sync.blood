@@ -1,0 +1,209 @@
+/// Gives every agent the enabled skills of the shared library.
+namespace hub
+
+const REFRESH_ACTION: str = "Refresh shared catalogue"
+const RESTORE_HINT: str = "agent-hub service restore-skills"
+
+struct SyncTarget {
+    target: str
+    path: str
+    source: str
+}
+
+@derive(std.Json)
+struct SyncChange {
+    target: str
+    action: str
+    path: str
+    source: str
+}
+
+@derive(std.Json)
+struct SyncPreview {
+    revision: str
+    changes: Vec<SyncChange>
+    warnings: Vec<str>
+    count: u64
+}
+
+/// A preview with what it needs to be applied.
+struct SyncPlan {
+    preview: SyncPreview
+    entries: Vec<Skill>
+    audit: SkillAudit
+}
+
+/// The skill folder of each agent on this Mac.
+fn Config.sync_targets(c: Config) -> Vec<SyncTarget> needs { Host } {
+    let folders: Vec<(str, str)> = [("codex", ".agents/skills"), ("claude", ".claude/skills"), ("opencode", ".config/opencode/skills")]
+    let optional: Vec<(str, str)> = [
+        ("pi", ".pi/agent/skills/$LIBRARY_NAME")
+        ("gemini", ".gemini/skills")
+        ("copilot", ".copilot/skills")
+        ("cursor", ".cursor/skills")
+        ("grok-build", ".grok/skills")
+    ]
+    for (tool, folder) in optional {
+        if is_available(tool, c.home) {
+            folders.push((tool.clone(), folder.clone()))
+        }
+    }
+    // omp has no catalogue entry, so its config directory alone marks it installed.
+    if exists(c.in_home(".omp/agent")) {
+        folders.push(("omp", ".omp/agent/skills"))
+    }
+    let targets: Vec<SyncTarget> = []
+    for (tool, folder) in folders {
+        targets.push(SyncTarget { target: tool.clone(), path: c.in_home(folder), source: c.in_data("skills/$tool") })
+    }
+    move targets
+}
+
+fn Config.sync_preview(mut c: Config) -> SyncPreview needs { Host } fails { Failure } {
+    let library = c.library()?
+    let audit = c.audit_skills(library, true)?
+    let codex = audit.of("codex")
+    if codex.any({ issue => is_codex_failure(issue) }) {
+        fail refusal("Cannot safely reconcile Codex: ${std.text.join(codex, "; ")}")
+    }
+    let entries = library.enabled()
+    let changes = [planned_change(target) for target in c.sync_targets()]
+    let preview = SyncPreview {
+        revision: c.plan_revision(entries, audit, changes)?
+        changes: move changes
+        warnings: c.sync_warnings(audit)?
+        count: entries.len()
+    }
+    c.plan = .Some(SyncPlan { preview: preview.clone(), entries: move entries, audit: move audit })
+    move preview
+}
+
+fn planned_change(target: SyncTarget) -> SyncChange needs { Host } {
+    let action = if links_to(target.path, target.source) {
+        REFRESH_ACTION
+    } else if exists(target.path) {
+        "Back up existing skills and link shared catalogue"
+    } else {
+        "Link shared catalogue"
+    }
+    SyncChange { target: target.target.clone(), action: move action, path: target.path.clone(), source: target.source.clone() }
+}
+
+fn Config.sync_warnings(c: Config, audit: SkillAudit) -> Vec<str> needs { Host } fails { Failure } {
+    let warnings: Vec<str> = []
+    let count = audit.plugins.len()
+    if count > 0 {
+        let names = std.text.join(audit.plugins, ", ")
+        warnings.push("$count Claude plugins contribute extra skills. Exact counts require disabling these plugins and their hooks: $names")
+    }
+    if !read_object(c.in_home(OPENCODE_SETTINGS))?.items("skills").is_empty() {
+        warnings.push("OpenCode has additional explicit skill sources. These can override shared files; remove them for strict shared-library precedence.")
+    }
+    warnings.push("Sync enforces the enabled LX14-AI-Skills set, including Codex. Native skill sources must be disabled for exact global parity. Restart agents after sync; project-scoped skills require a separate project audit.")
+    move warnings
+}
+
+fn is_codex_failure(issue: str) -> bool {
+    !issue.contains("extra native skill") && !issue.contains("duplicate native skill") && !issue.contains("not enabled in Codex")
+}
+
+/// The native settings a sync changes: the document that shows each one, and its file.
+fn native_files() -> Vec<(str, str)> {
+    [
+        ("native:codex", ".codex/config.toml")
+        ("native:claude", CLAUDE_SETTINGS)
+        ("native:opencode-skills", OPENCODE_SETTINGS)
+        ("native:pi", PI_SETTINGS)
+    ]
+}
+
+/// Covers everything a sync replaces, so a stale preview cannot be applied.
+fn Config.plan_revision(c: Config, entries: Vec<Skill>, audit: SkillAudit, changes: Vec<SyncChange>) -> str needs { Host } fails { Failure } {
+    let snapshot = std.text.Builder.new()
+    for (_, path) in native_files() {
+        snapshot.push_str("${sha256_hex(read_or(c.in_home(path), "")?)}\n")
+    }
+    for skill in audit.native.skills {
+        snapshot.push_str("${quoted(skill.path)} ${skill.enabled}\n")
+    }
+    let parts = ["{${quoted(x.target)} ${quoted(x.action)} ${quoted(x.path)} ${quoted(x.source)}}" for x in changes]
+    snapshot.push_str("${fingerprint(entries)}\n[${std.text.join(parts, " ")}]")
+    sha256_hex(std.text.Builder.finish(move snapshot))
+}
+
+struct ExportedSkill {
+    name: str
+    source: str
+}
+
+fn export_skills(entries: Vec<Skill>) -> Vec<ExportedSkill> needs { Host } fails { Failure } {
+    let exported: Vec<ExportedSkill> = []
+    for skill in entries {
+        let name = export_name(skill.name)
+        if exported.any({ known => known.name == name }) {
+            fail refusal("Duplicate exported skill name: $name")
+        }
+        exported.push(ExportedSkill { name: move name, source: real_path(skill.folder())? })
+    }
+    move exported
+}
+
+/// Applies the last preview and returns the number of shared skills.
+fn Config.sync_apply(mut c: Config, revision: str) -> u64 needs { Host } fails { Failure } {
+    if !(c.plan is .Some(known) && known.preview.revision == revision) {
+        fail refusal("Preview skill sharing before applying it.")
+    }
+    if c.sync_preview()?.revision != revision {
+        fail refusal("The catalogue changed. Review a fresh preview.")
+    }
+    let .Some(plan) = c.plan.clone() else { fail refusal("Preview skill sharing before applying it.") }
+    let saved = c.read_state()?
+    if saved.has("syncPending") || saved.has("nativePending") {
+        fail refusal("An interrupted sync needs recovery. Run $RESTORE_HINT first.")
+    }
+    let exported = export_skills(plan.entries)?
+    let moves = plan_moves(plan.preview.changes)?
+    let _ = c.inventory()?
+    c.swap_skills(plan, exported, moves)?
+    plan.entries.len()
+}
+
+/// Repeats an accepted sync when the library or the set of agents changed.
+fn Config.maintain_sync(mut c: Config, activate: bool) needs { Host } fails { Failure } {
+    let saved = c.read_state()?
+    if saved.object("sync") is .None && !activate {
+        return
+    }
+    let sync = saved.child("sync")
+    let library = c.library()?
+    let synced = sync.items("targets")
+    let has_new = c.sync_targets().any({ target => !holds_text(synced, target.target) })
+    if fingerprint(library.enabled()) == sync.text("fingerprint") && !has_new {
+        return
+    }
+    let preview = c.sync_preview()?
+    if preview.changes.any({ change => change.action != REFRESH_ACTION && holds_text(synced, change.target) }) {
+        fail refusal("A shared skill root changed outside Agent Hub. Review sync before replacing it.")
+    }
+    let _ = c.sync_apply(preview.revision)?
+}
+
+fn sync_record(plan: SyncPlan, saved: Object, moves: Vec<Move>) -> Object needs { Host } {
+    let rollback = saved.child("sync").items("rollback")
+    for m in moves {
+        if m.replace_root {
+            rollback.push(Json.Map(object_of([("path", json_text(m.change.path)), ("previous", or_null(m.previous))])))
+        }
+    }
+    object_of([
+        ("count", Json.Int(plan.entries.len().to_i64()))
+        ("targets", Json.List([json_text(change.target) for change in plan.preview.changes]))
+        ("fingerprint", json_text(fingerprint(plan.entries)))
+        ("updatedAt", json_text(now_iso()))
+        ("rollback", Json.List(rollback))
+    ])
+}
+
+fn or_null(text: str) -> Json {
+    if text.is_empty() { Json.Null } else { json_text(text) }
+}

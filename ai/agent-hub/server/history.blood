@@ -1,0 +1,206 @@
+/// Turns the records of each agent into counted events.
+namespace hub
+
+const SIDECHAIN: str = "subagent:"
+
+/// The first count that is set, never below zero.
+fn count_of(numbers: [Option<f64>]) -> f64 {
+    for number in numbers {
+        if number is .Some(value) {
+            return larger(0.0, value)
+        }
+    }
+    0.0
+}
+
+/// The counts under one set of names. Only Codex includes cached tokens in its input.
+fn TokenUsage.tokens(u: TokenUsage, agent: str) -> Tokens {
+    let used = Tokens {
+        input: count_of([u.input_tokens, u.input])
+        output: count_of([u.output_tokens, u.output])
+        cache_read: count_of([u.cached_input, u.cache_read_input, u.nested_cache_read, u.cache_read])
+        cache_write: count_of([u.cache_write_input, u.cache_creation, u.nested_cache_write, u.cache_write])
+        reasoning: count_of([u.reasoning_output, u.reasoning, u.detailed_reasoning])
+    }
+    if agent != "codex" {
+        used.input += used.cache_read + used.cache_write
+    }
+    used
+}
+
+fn turns(count: f64) -> Totals {
+    Totals { tokens: Tokens {}, turns: count }
+}
+
+fn tool_calls(count: f64) -> Totals {
+    Totals { tokens: Tokens {}, tool_calls: count }
+}
+
+fn errors(count: f64) -> Totals {
+    Totals { tokens: Tokens {}, errors: count }
+}
+
+fn compactions(count: f64) -> Totals {
+    Totals { tokens: Tokens {}, compactions: count }
+}
+
+/// The first set text, for use in an event ID.
+fn id_part(texts: Vec<str>) -> str {
+    texts.find({ text => !text.is_empty() }) ?? "undefined"
+}
+
+fn number_text(number: Option<f64>) -> str {
+    if number is .Some(value) { decimal_of(value).plain() } else { "" }
+}
+
+fn unless_zero(number: Option<f64>) -> Option<f64> {
+    if number == .Some(0.0) { .None } else { number }
+}
+
+/// Reads one line and counts what it reports.
+fn SessionReader.consume(mut r: SessionReader, line: [u8]) fails { std.json.Bad } {
+    let record = parse_record(line)?
+    let at = record.timestamp.clone()
+    if is_timestamp(at) {
+        if r.session.started_at.is_empty() {
+            r.session.started_at = at.clone()
+        }
+        if at > r.session.updated_at {
+            r.session.updated_at = at.clone()
+        }
+    }
+    match r.session.agent.clone() {
+        "codex" => r.consume_codex(record, at)
+        "claude" => r.consume_claude(record, at)
+        "pi" => r.consume_pi(record, at)
+        _ => ()
+    }
+}
+
+fn SessionReader.keep_model(mut r: SessionReader, model: str) {
+    if !model.is_empty() {
+        r.session.model = model.clone()
+    }
+}
+
+fn SessionReader.consume_codex(mut r: SessionReader, record: HistoryRecord, at: str) {
+    let p = record.payload.clone()
+    let ordinal = number_text(record.ordinal)
+    match record.kind {
+        "session_meta" => {
+            r.session.id = first_text(p.id, r.session.id)
+            r.session.project = p.cwd.clone()
+            r.session.context_limit = unless_zero(p.context_window)
+            r.session.subagent = p.has_subagent || p.thread_source == "subagent"
+            let originator = p.originator.lower()
+            r.session.imported = originator.contains("claude") || originator.contains("import")
+        }
+        "turn_context" => {
+            r.keep_model(p.model)
+            r.event("turn:${id_part([p.turn_id.clone()])}", at, turns(1.0))
+        }
+        "token_usage_record" => {
+            if p.usage is .Some(usage) {
+                r.response("response:${id_part([p.response_id.clone(), ordinal.clone()])}", at, usage.tokens("codex"), .None, true)
+                r.observe_context(usage.input_tokens)
+            }
+        }
+        "response_item" => {
+            if p.kind == "function_call" || p.kind == "custom_tool_call" {
+                r.event("tool:${id_part([p.call_id.clone(), ordinal.clone(), at.clone()])}", at, tool_calls(1.0))
+            }
+        }
+        "compacted" => r.event("compact:$at", at, compactions(1.0))
+        "event_msg" => r.consume_codex_event(p, ordinal, at)
+        _ => ()
+    }
+}
+
+fn SessionReader.consume_codex_event(mut r: SessionReader, p: CodexPayload, ordinal: str, at: str) {
+    match p.kind {
+        "context_compacted" => r.event("compact:$at", at, compactions(1.0))
+        "error" => r.event("error:$at", at, errors(1.0))
+        "token_count" => {
+            let .Some(usage) = p.total else { return }
+            let total = usage.tokens("codex")
+            r.response("fallback:${id_part([ordinal.clone(), at.clone()])}", at, total.since(r.session.previous), .None, false)
+            r.session.previous = move total
+            r.observe_context(p.last_input)
+            if unless_zero(p.model_window) is .Some(limit) {
+                r.session.context_limit = .Some(limit)
+            }
+        }
+        _ => ()
+    }
+}
+
+fn SessionReader.consume_claude(mut r: SessionReader, record: HistoryRecord, at: str) {
+    r.session.subagent = r.session.subagent || record.is_sidechain
+    let current = r.session.id.clone()
+    if r.session.subagent {
+        let known = if current.starts_with(SIDECHAIN) { current[SIDECHAIN.len()..].clone() } else { current.clone() }
+        r.session.id = "$SIDECHAIN${first_text(record.agent_id, known)}"
+    } else {
+        r.session.id = first_text(record.session_id, first_text(record.snake_session_id, current))
+    }
+    r.session.project = first_text(record.cwd, r.session.project)
+    let message = record.message.clone()
+    r.keep_model(message.model)
+    if message.usage is .Some(usage) && !message.id.is_empty() {
+        let used = usage.tokens("claude")
+        r.observe_context(.Some(used.input))
+        r.response("response:${message.id}", at, used, .None, true)
+    }
+    if record.kind == "user" && !record.is_meta && message.content.is_prompt() {
+        r.event("turn:${id_part([record.uuid.clone(), at.clone()])}", at, turns(1.0))
+    }
+    for block in message.content.blocks {
+        if block.kind == "tool_use" {
+            r.event("tool:${id_part([block.id.clone()])}", at, tool_calls(1.0))
+        }
+        if block.kind == "tool_result" && block.is_error {
+            r.event("error:${id_part([block.tool_use_id.clone()])}", at, errors(1.0))
+        }
+    }
+    if record.kind == "system" && record.subtype == "compact_boundary" {
+        r.event("compact:${id_part([record.uuid.clone(), at.clone()])}", at, compactions(1.0))
+    }
+}
+
+/// Tells what a person wrote from the results of tools, which share the user role.
+fn MessageContent.is_prompt(content: MessageContent) -> bool {
+    let has_text = content.blocks.any({ block => block.kind == "text" })
+    let has_result = content.blocks.any({ block => block.kind == "tool_result" })
+    content.is_text || has_text && !has_result
+}
+
+fn SessionReader.consume_pi(mut r: SessionReader, record: HistoryRecord, at: str) {
+    let id = id_part([record.id.clone()])
+    match record.kind {
+        "session" => {
+            r.session.id = first_text(record.id, r.session.id)
+            r.session.project = record.cwd.clone()
+        }
+        "model_change" => r.keep_model(record.model_id)
+        "compaction" => r.event("compact:$id", at, compactions(1.0))
+        _ => ()
+    }
+    let message = record.message.clone()
+    r.keep_model(message.model)
+    if message.role == "assistant" && message.usage is .Some(usage) {
+        let used = usage.tokens("pi")
+        r.observe_context(.Some(used.input))
+        r.response("response:$id", at, used, usage.total_cost, true)
+    }
+    if message.role == "user" {
+        r.event("turn:$id", at, turns(1.0))
+    }
+    for block in message.content.blocks {
+        if block.kind == "toolCall" {
+            r.event("tool:${id_part([block.id.clone()])}", at, tool_calls(1.0))
+        }
+    }
+    if message.role == "toolResult" && message.is_error {
+        r.event("error:$id", at, errors(1.0))
+    }
+}

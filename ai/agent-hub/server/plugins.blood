@@ -1,0 +1,175 @@
+/// Native plugins and lifecycle hooks of Codex, Claude and OpenCode.
+namespace hub
+
+@derive(std.Json)
+struct Plugin {
+    id: str
+    tool: str
+    name: str
+    enabled: bool
+    @std.Json(omit_empty: true) version: str = ""
+    @std.Json(omit_empty: true) path: str = ""
+    manageable: bool
+    @std.Json(omit_empty: true) note: str = ""
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Hook {
+    tool: str
+    event: str
+    count: u64
+    document_id: str
+    description: str
+}
+
+struct InstalledPlugin {
+    entry: Object
+    is_user_wide: bool
+}
+
+/// The user-wide entry of a Claude plugin that has one entry per scope.
+fn installed_plugin(value: Json) -> InstalledPlugin {
+    let .List(entries) = value else { return InstalledPlugin { entry: value.as_object(), is_user_wide: false } }
+    for entry in entries {
+        if entry.as_object().text("scope") == "user" {
+            return InstalledPlugin { entry: entry.as_object(), is_user_wide: true }
+        }
+    }
+    let first = if entries.is_empty() { Object.new() } else { entries[0].as_object() }
+    InstalledPlugin { entry: move first, is_user_wide: false }
+}
+
+fn Config.claude_plugins(c: Config) -> Object needs { Host } fails { Failure } {
+    read_object(c.in_home(".claude/plugins/installed_plugins.json"))?.child("plugins")
+}
+
+/// An OpenCode registration is a package name or an object with one.
+fn package_of(value: Json) -> str {
+    if value is .Str(name) { name.clone() } else { value.as_object().text("package") }
+}
+
+/// Also returns the source files of plugins that live in this repository.
+fn Config.list_plugins(mut c: Config, saved: Object, native: Catalogue) -> (Vec<Plugin>, Vec<Document>) needs { Host } fails { Failure } {
+    let plugins: Vec<Plugin> = []
+    for p in native.plugins {
+        plugins.push(Plugin {
+            id: p.id.clone()
+            tool: "codex"
+            name: p.name.clone()
+            enabled: p.enabled
+            version: p.version.clone()
+            path: p.path.clone()
+            manageable: true
+        })
+    }
+    plugins.append_move(c.list_claude_plugins()?)
+    let sources: Vec<Document> = []
+    for value in read_object(c.in_home(OPENCODE_SETTINGS))?.items("plugins") {
+        let id = package_of(value)
+        plugins.push(open_code_plugin(id, true))
+        sources.append_move(c.plugin_sources(id))
+    }
+    for id in saved.child("disabledOpenCode").keys {
+        plugins.push(open_code_plugin(id, false))
+    }
+    (move plugins, move sources)
+}
+
+fn open_code_plugin(id: str, enabled: bool) -> Plugin {
+    let note = if enabled { "Restart OpenCode to reload plugin registrations." } else { "" }
+    Plugin { id: id.clone(), tool: "opencode", name: base_name(id), enabled, path: id.clone(), manageable: true, note: move note }
+}
+
+fn Config.list_claude_plugins(c: Config) -> Vec<Plugin> needs { Host } fails { Failure } {
+    let enabled = read_object(c.in_home(CLAUDE_SETTINGS))?.child("enabledPlugins")
+    let installed = c.claude_plugins()?
+    let plugins: Vec<Plugin> = []
+    for i in 0..installed.len() {
+        let id = installed.keys[i].clone()
+        let found = installed_plugin(installed.values[i])
+        plugins.push(Plugin {
+            tool: "claude"
+            name: id[..id.find("@") ?? id.len()].clone()
+            enabled: !enabled.is_false(id)
+            version: found.entry.text("version")
+            path: found.entry.text("installPath")
+            manageable: found.is_user_wide
+            note: "Restart Claude Code after changing plugin state."
+            id: move id
+        })
+    }
+    move plugins
+}
+
+fn Config.plugin_sources(mut c: Config, path: str) -> Vec<Document> needs { Host } {
+    let documents: Vec<Document> = []
+    if !is_absolute(path) || !is_inside_any([c.in_ai("opencode/plugins"), c.in_ai("plugins")], std.path.normalize(path)) {
+        return move documents
+    }
+    let folder = real_path(path) catch { Failure { .. } => return move documents }
+    for name in ["index.ts", "index.js", "index.mjs", "src/index.ts"] {
+        let file = path_join(folder, name)
+        if exists(file) {
+            let info = DocumentInfo {
+                id: "source:${sha256_hex(file)[..12]}"
+                name: "${base_name(folder)} · $name"
+                tool: "opencode"
+                path: move file
+                kind: "hook-source"
+            }
+            documents.push(c.register(Document { info: move info }))
+        }
+    }
+    move documents
+}
+
+fn Config.list_hooks(c: Config, documents: Vec<Document>, plugins: Vec<Plugin>, mut warnings: Vec<str>) -> Vec<Hook> needs { Host } {
+    let hooks: Vec<Hook> = []
+    for document in documents {
+        if document.info.kind != "hook" {
+            continue
+        }
+        let events = c.read_hook_events(document.info.id) catch {
+            problem => {
+                warnings.push("${document.info.tool} hooks: ${problem.message}")
+                continue
+            }
+        }
+        for i in 0..events.len() {
+            if events.values[i] is .List(entries) {
+                hooks.push(Hook {
+                    tool: document.info.tool.clone()
+                    event: events.keys[i].clone()
+                    count: count_actions(entries)
+                    document_id: document.info.id.clone()
+                    description: "Configured lifecycle actions"
+                })
+            }
+        }
+    }
+    for plugin in plugins {
+        if plugin.tool == "opencode" && plugin.enabled {
+            hooks.push(Hook {
+                tool: "opencode"
+                event: plugin.name.clone()
+                count: 1
+                document_id: "plugins:opencode"
+                description: "Native v2 plugin lifecycle hooks"
+            })
+        }
+    }
+    move hooks
+}
+
+fn Config.read_hook_events(c: Config, id: str) -> Object needs { Host } fails { Failure } {
+    hook_events(parse_object(c.read_document(id)?.content)?)
+}
+
+fn count_actions(entries: Vec<Json>) -> u64 {
+    let count: u64 = 0
+    for entry in entries {
+        count += if entry.as_object().value("hooks") is .List(actions) { actions.len() } else { 1 }
+    }
+    count
+}

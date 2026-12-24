@@ -1,0 +1,138 @@
+/// The period and the filters of a usage report.
+namespace hub
+
+const MAX_DAYS: i64 = 366
+const DAY_SECONDS: i64 = 86400
+const DATE_RANGE: str = "Choose a valid date range of at most 366 days."
+
+/// Days are counted from 1 January 1970.
+struct UsageQuery {
+    agent: str
+    project: str
+    model: str
+    start: i64
+    end: i64
+}
+
+fn matches(wanted: str, value: str) -> bool {
+    wanted.is_empty() || wanted == "all" || wanted == value
+}
+
+fn UsageQuery.includes(q: UsageQuery, day: i64) -> bool {
+    day >= q.start && day <= q.end
+}
+
+/// Reads the names `agent`, `project`, `model`, `days`, `from` and `to`.
+fn usage_query(pairs: Vec<(str, str)>, today: i64) -> UsageQuery fails { Failure } {
+    let end = day_named(query_text(pairs, "to"), today)?
+    let start = day_named(query_text(pairs, "from"), end + 1 - days_wanted(query_text(pairs, "days")))?
+    if start > end || end - start >= MAX_DAYS {
+        fail refusal(DATE_RANGE)
+    }
+    UsageQuery { agent: query_text(pairs, "agent"), project: query_text(pairs, "project"), model: query_text(pairs, "model"), start, end }
+}
+
+fn day_named(text: str, fallback: i64) -> i64 fails { Failure } {
+    if text.is_empty() {
+        return fallback
+    }
+    let date = std.time.parse_date(text) catch { std.Malformed { .. } => fail refusal(DATE_RANGE) }
+    std.time.days_from_civil(date)
+}
+
+fn days_wanted(text: str) -> i64 {
+    let wanted = std.num.parse_f64(text) ?? 0.0
+    if wanted >= MAX_DAYS.to_f64() {
+        return MAX_DAYS
+    }
+    // Less than one whole day, or no number at all, asks for the usual week.
+    if !(wanted >= 1.0 || wanted <= -1.0) {
+        return 7
+    }
+    if wanted < 1.0 { 1 } else { wanted.to_i64() }
+}
+
+fn date_text(day: i64) -> str {
+    if day < std.time.CIVIL_MIN_DAY || day > std.time.CIVIL_MAX_DAY {
+        return ""
+    }
+    std.time.format_date(std.time.civil_from_days(day))
+}
+
+/// The Monday that starts the week. 1 January 1970 was a Thursday.
+fn week_of(day: i64) -> i64 {
+    (day + 3).div_floor(7) * 7 - 3
+}
+
+/// The local day of a moment.
+fn local_day(time: std.time.Timestamp) -> i64 needs { std.sys.Clock } {
+    (time.ns.div_floor(1_000_000_000) + offset_at(time.ns.div_floor(1_000_000_000))).div_floor(DAY_SECONDS)
+}
+
+/// The seconds local time is ahead of UTC.
+fn offset_at(second: i64) -> i64 needs { std.sys.Clock } {
+    let ns = second.checked_mul(1_000_000_000) catch { std.Overflow { .. } => return 0 }
+    std.sys.Clock.zone_offset(std.time.Timestamp { ns }) ?? 0
+}
+
+/// Remembers time zone offsets, because the system answers one thread at a time.
+struct ZoneDays {
+    known: Vec<ZoneDay> = []
+}
+
+struct ZoneDay {
+    utc_day: i64
+    /// .None on a day when the clocks change.
+    offset: Option<i64>
+}
+
+fn ZoneDays.local_day(mut z: ZoneDays, time: std.time.Timestamp) -> i64 needs { std.sys.Clock } {
+    let second = time.ns.div_floor(1_000_000_000)
+    let utc_day = second.div_floor(DAY_SECONDS)
+    let found = z.known.find({ day => day.utc_day == utc_day })
+    let .Some(day) = found else {
+        let first = offset_at(utc_day * DAY_SECONDS)
+        let last = offset_at((utc_day + 1) * DAY_SECONDS - 1)
+        z.known.push(ZoneDay { utc_day, offset: if first == last { .Some(first) } else { .None } })
+        return local_day(time)
+    }
+    let offset = day.offset ?? offset_at(second)
+    (second + offset).div_floor(DAY_SECONDS)
+}
+
+/// The IANA name of the time zone of this Mac.
+fn zone_name() -> str needs { Host } {
+    let named = variable("TZ")
+    if !named.is_empty() {
+        return named
+    }
+    let target = link_target("/etc/localtime") ?? ""
+    let start = target.find("zoneinfo/") ?? target.len()
+    if start == target.len() { "UTC" } else { target[start + 9..].clone() }
+}
+
+test "days and weeks" {
+    assert days_wanted("") == 7 && days_wanted("0") == 7 && days_wanted("x") == 7 && days_wanted("NaN") == 7
+    assert days_wanted("-4") == 1 && days_wanted("2.9") == 2 && days_wanted("1e1") == 10 && days_wanted("1e300") == 366
+    assert date_text(0) == "1970-01-01" && date_text(week_of(0)) == "1969-12-29"
+    assert week_of(4) == 4 && week_of(10) == 4 && week_of(11) == 11
+}
+
+test "a range has at most 366 days" {
+    for (from, to, is_valid) in [
+        ("2025-01-01", "2026-01-01", true), ("2025-01-01", "2026-01-02", false)
+        ("2026-01-02", "2026-01-01", false), ("2026-02-30", "2026-03-01", false)
+    ] {
+        assert (try usage_query([("from", from.clone()), ("to", to.clone())], 0)) is .Ok(_) == is_valid
+    }
+}
+
+test "remembered offsets give the same days" {
+    provide { std.sys.Clock.Live } {
+        let zone = ZoneDays {}
+        for hour in 0i64..9600 {
+            let time = std.time.Timestamp { ns: 1_790_000_000_000_000_000 + hour * 3_600_000_000_000 }
+            assert zone.local_day(time) == local_day(time)
+        }
+    }
+}

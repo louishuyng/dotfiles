@@ -1,0 +1,20 @@
+namespace hub
+
+/// Why an operation was refused, in words the page shows. `missing` marks a file that does
+/// not exist, which the page treats as "not found".
+struct Failure {
+    message: str
+    missing: bool = false
+}
+
+fn refusal(message: str) -> Failure {
+    Failure { message: message.clone() }
+}
+
+/// The first failure and what went wrong while undoing its work.
+fn joined(first: Failure, second: Failure) -> Failure {
+    Failure {
+        message: "${first.message}\n${second.message}"
+        missing: first.missing || second.missing
+    }
+}

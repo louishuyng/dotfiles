@@ -142,8 +142,8 @@ func (s *setup) bloodCompiler(folder string) string {
 }
 
 // bloodBuild renames the new binary into place: macOS kills a running one whose file is rewritten.
-func (s *setup) bloodBuild(compiler, folder, entry, binary string) {
-	s.runIn(folder, compiler, "build", entry, "-o", binary+".new")
+func (s *setup) bloodBuild(compiler, folder, entry, binary string, flags ...string) {
+	s.runIn(folder, append([]string{compiler, "build", entry, "-o", binary + ".new"}, flags...)...)
 	s.run("mv", "-f", binary+".new", binary)
 }
 

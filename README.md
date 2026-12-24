@@ -66,7 +66,8 @@ program. Its task list got slower, because each run first checks that the build 
 ## Agent Hub, Node to Go
 
 [Agent Hub](ai/agent-hub/README.md), the local dashboard for coding agents, runs on a
-Go server.
+server in Blood. The step from Node to Go brought the gains below. The step from Go to Blood halved
+the wait for shared setup data and left reports as fast as they were.
 
 [![Agent Hub as a login service, Node against Go: a 7-day usage report drops from 1,722 to 313 ms, the first index of 2 GB of history from 33 to 4 seconds, and memory from 884 to 220 MiB](docs/images/agent-hub-benchmark.svg)](docs/performance/agent-hub-2026-12-24.md)
 

@@ -1,0 +1,265 @@
+/// Talks JSON-RPC to one `codex app-server` process, started on first use.
+namespace hub
+
+const CODEX_TIMEOUT_NS: u64 = 15_000_000_000
+/// Calls that may wait for an answer at the same time.
+const CODEX_PARALLEL: u64 = 6
+const NEWLINE: u8 = 0x0a
+
+struct CodexClient {
+    home: str
+    /// Holds one process at most; a list, because an Option cannot be changed in place.
+    links: Vec<CodexLink> = []
+}
+
+struct CodexLink {
+    child: std.sys.IoChild
+    next_id: i64 = 1
+    received: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Bytes of `received` that are known to hold no line end.
+    scanned: u64 = 0
+}
+
+struct CodexCall {
+    method: str
+    params: Json
+}
+
+struct WaitingCall {
+    id: i64
+    call: u64
+    deadline: u64
+}
+
+fn CodexClient.call(mut c: CodexClient, method: str, params: Json) -> Json needs { Host } fails { Failure } {
+    let answers = c.call_all([CodexCall { method: method.clone(), params: params.clone() }])
+    for answer in answers {
+        match answer {
+            .Ok(value) => return value.clone()
+            .Err(problem) => fail problem.clone()
+        }
+    }
+    fail refusal("Codex gave no answer.")
+}
+
+/// Runs every call, a few at a time, and returns the answers in the same order.
+fn CodexClient.call_all(mut c: CodexClient, calls: Vec<CodexCall>) -> Vec<Result<Json, Failure>> needs { Host } {
+    let answers: Vec<Result<Json, Failure>> = [Result.Ok(Json.Null) for _ in calls]
+    let waiting: Vec<WaitingCall> = []
+    let next: u64 = 0
+    while next < calls.len() || !waiting.is_empty() {
+        while next < calls.len() && waiting.len() < CODEX_PARALLEL {
+            match try c.send(calls[next], next) {
+                .Ok(sent) => waiting.push(sent.clone())
+                .Err(problem) => answers[next] = Result.Err(problem.clone())
+            }
+            next += 1
+        }
+        if waiting.is_empty() {
+            continue
+        }
+        match try c.receive(waiting[0].deadline, calls[waiting[0].call].method) {
+            .Ok(reply) => settle(mut answers, mut waiting, calls, reply)
+            .Err(problem) => {
+                for lost in waiting {
+                    answers[lost.call] = Result.Err(problem.clone())
+                }
+                waiting.clear()
+                c.close()
+            }
+        }
+    }
+    move answers
+}
+
+fn settle(mut answers: Vec<Result<Json, Failure>>, mut waiting: Vec<WaitingCall>, calls: Vec<CodexCall>, reply: Object) {
+    let .Some(.Float(id)) = reply.get("id") else { return }
+    let .Some(at) = waiting.find_index({ call => call.id.to_f64() == id }) else { return }
+    let call = waiting[at].call
+    let _ = try waiting.remove(at)
+    if reply.object("error") is .Some(problem) {
+        answers[call] = Result.Err(refusal("Codex ${calls[call].method} failed: ${problem.text("message")}"))
+        return
+    }
+    answers[call] = Result.Ok(reply.value("result"))
+}
+
+fn CodexClient.send(mut c: CodexClient, call: CodexCall, index: u64) -> WaitingCall needs { Host } fails { Failure } {
+    c.connect()?
+    let id = c.post(call.method, call.params)?
+    WaitingCall { id, call: index, deadline: std.sys.Clock.now() + CODEX_TIMEOUT_NS }
+}
+
+fn CodexClient.post(mut c: CodexClient, method: str, params: Json) -> i64 needs { Host } fails { Failure } {
+    if c.links.is_empty() {
+        fail closed_link()
+    }
+    let id = c.links[0].next_id
+    c.links[0].next_id += 1
+    let request = object_of([("id", Json.Int(id)), ("method", json_text(method)), ("params", params.clone())])
+    c.links[0].write(request) catch {
+        problem => {
+            c.close()
+            fail problem
+        }
+    }
+    id
+}
+
+fn closed_link() -> Failure {
+    refusal("Codex app-server connection closed. Refresh to reconnect.")
+}
+
+fn CodexLink.write(mut link: CodexLink, request: Object) fails { Failure } {
+    link.child.write_all("${request.stringify()}\n") catch {
+        std.sys.IoError { .. } => fail refusal("Codex app-server input closed. Refresh to reconnect.")
+    }
+}
+
+fn CodexClient.connect(mut c: CodexClient) needs { Host } fails { Failure } {
+    if !c.links.is_empty() {
+        return
+    }
+    c.links.push(CodexLink { child: start_codex(c.home)? })
+    let client = object_of([("name", json_text("agent_hub")), ("version", json_text("1.0.0"))])
+    let abilities = object_of([("experimentalApi", Json.Bool(true)), ("requestAttestation", Json.Bool(false))])
+    let id = c.post("initialize", Json.Map(object_of([("capabilities", Json.Map(abilities)), ("clientInfo", Json.Map(client))])))?
+    let deadline = std.sys.Clock.now() + CODEX_TIMEOUT_NS
+    try {
+        c.greet(id, deadline)?
+    } catch {
+        problem => {
+            c.close()
+            fail problem
+        }
+    }
+}
+
+fn CodexClient.greet(mut c: CodexClient, id: i64, deadline: u64) needs { Host } fails { Failure } {
+    loop {
+        let reply = c.receive(deadline, "initialize")?
+        if !(reply.get("id") is .Some(.Float(found))) || found != id.to_f64() {
+            continue
+        }
+        if reply.object("error") is .Some(problem) {
+            fail refusal("Codex initialize failed: ${problem.text("message")}")
+        }
+        break
+    }
+    c.links[0].write(object_of([("method", json_text("initialized"))]))?
+}
+
+fn start_codex(home: str) -> std.sys.IoChild needs { Host } fails { Failure } {
+    let program = executable("codex")
+    if program.is_empty() {
+        fail refusal("Codex executable was not found. Install Codex CLI or correct its executable path.")
+    }
+    let command = std.sys.command(program)
+    command.args = ["app-server", "--stdio"]
+    command.cwd = home.clone()
+    command.env = .Some(environment_with([("CODEX_HOME", path_join(home, ".codex"))]))
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true }
+    std.sys.spawn_io(command, options) catch {
+        std.sys.IoError { kind, .. } => fail refusal("Codex app-server could not start (${kind.message().lower()}).")
+    }
+}
+
+/// This process's environment with some variables replaced.
+fn environment_with(changes: Vec<(str, str)>) -> Vec<str> needs { Host } {
+    let lines: Vec<str> = []
+    for (name, value) in Surroundings.variables() {
+        if !changes.any({ change => change.0 == name }) {
+            lines.push("$name=$value")
+        }
+    }
+    for change in changes {
+        lines.push("${change.0}=${change.1}")
+    }
+    move lines
+}
+
+/// The next message, which may answer any of the waiting calls.
+fn CodexClient.receive(mut c: CodexClient, deadline: u64, method: str) -> Object needs { Host } fails { Failure } {
+    if c.links.is_empty() {
+        fail closed_link()
+    }
+    loop {
+        if c.links[0].next_line() is .Some(line) {
+            return read_reply(line)?
+        }
+        if !c.links[0].read_until(deadline, method)? {
+            fail c.links[0].exit_failure()
+        }
+    }
+}
+
+/// False at the end of the output.
+fn CodexLink.read_until(mut link: CodexLink, deadline: u64, method: str) -> bool needs { Host } fails { Failure } {
+    let now = std.sys.Clock.now()
+    let left: u64 = if now < deadline { deadline - now } else { 0 }
+    let more = std.bytes.Bytes.new()
+    let count = link.child.read_stdout_within(mut more, left) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .TimedOut {
+                fail refusal("Codex $method timed out after 15 seconds. Refresh to check whether the operation completed.")
+            }
+            0
+        }
+    }
+    link.received.push_bytes(more.view_of())
+    count > 0
+}
+
+fn CodexLink.next_line(mut link: CodexLink) -> Option<str> {
+    while link.scanned < link.received.len() {
+        let at = link.scanned
+        link.scanned += 1
+        if link.received.byte(at) == NEWLINE {
+            let line = std.text.from_utf8_lossy(link.received.view_range(0, at))
+            link.received.consume(at + 1)
+            link.scanned = 0
+            return .Some(line)
+        }
+    }
+    .None
+}
+
+const EXIT_GRACE_NS: u64 = 5_000_000_000
+
+fn CodexLink.exit_failure(mut link: CodexLink) -> Failure needs { Host } {
+    let exit = link.child.wait_within(EXIT_GRACE_NS) ?? .None
+    let code = if exit is .Some(.Code { code }) { "$code" } else { "-1" }
+    refusal("Codex app-server exited ($code). Check Codex CLI startup and access to ~/.codex.")
+}
+
+/// A message without an id, such as a notification, answers no call.
+fn read_reply(line: str) -> Object fails { Failure } {
+    let invalid = refusal("Codex app-server returned invalid JSON.")
+    let value = parse_json(line) catch { BadSyntax {} => fail invalid.clone() }
+    if value is .Null {
+        return Object.new()
+    }
+    let .Map(reply) = value else { fail move invalid }
+    let has_good_id = match reply.get("id") {
+        .Some(.Float(id)) => id == id.trunc()
+        .Some(_) => false
+        .None => true
+    }
+    let has_good_error = !reply.has("error") || reply.get("error") is .None | .Some(.Map(_))
+    if !has_good_id || !has_good_error {
+        fail move invalid
+    }
+    reply.clone()
+}
+
+/// Ends the process; the next call starts a new one that sees written settings.
+fn CodexClient.close(mut c: CodexClient) needs { Host } {
+    end_links(std.mem.take(mut c.links))
+}
+
+fn end_links(move links: Vec<CodexLink>) needs { Host } {
+    for link in move links {
+        let CodexLink { child, .. } = move link
+        std.sys.IoChild.abort(move child)
+    }
+}

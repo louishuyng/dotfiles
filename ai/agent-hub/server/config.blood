@@ -1,0 +1,132 @@
+/// Owns the native settings, the shared skill library and the private state file. One lock
+/// guards it, because its operations read, check and then write.
+namespace hub
+
+const CACHE_NS: u64 = 60_000_000_000
+
+struct Config {
+    home: str
+    root: str
+    data: str
+    codex: CodexClient
+    documents: Vec<Document> = []
+    catalogue: Option<Catalogue> = .None
+    catalogue_time: u64 = 0
+    audit: Option<SkillAudit> = .None
+    audit_time: u64 = 0
+    plan: Option<SyncPlan> = .None
+}
+
+/// Creates the private data folder and resolves every root to its real path.
+fn open_config(home: str, root: str, data: str) -> Config needs { Host } fails { Failure } {
+    make_folders(path_join(data, "backups"), PRIVATE_FOLDER)?
+    let real_home = real_path(home)?
+    Config {
+        codex: CodexClient { home: home.clone() }
+        home: move real_home
+        root: real_path(root)?
+        data: real_path(data)?
+    }
+}
+
+fn Config.in_home(c: Config, relative: str) -> str {
+    path_join(c.home, relative)
+}
+
+fn Config.in_ai(c: Config, relative: str) -> str {
+    path_join(c.root, "ai/$relative")
+}
+
+fn Config.in_data(c: Config, relative: str) -> str {
+    path_join(c.data, relative)
+}
+
+fn Config.read_state(c: Config) -> Object needs { Host } fails { Failure } {
+    read_object(c.in_data("state.json"))?
+}
+
+fn Config.save_state(c: Config, state: Object) needs { Host } fails { Failure } {
+    write_atomic(c.in_data("state.json"), state.pretty())?
+}
+
+/// Reads JSONC; a missing or empty file is an empty object.
+fn read_object(path: str) -> Object needs { Host } fails { Failure } {
+    parse_object(read_or(path, "{}")?)?
+}
+
+fn is_fresh(time: u64) -> bool needs { Host } {
+    time != 0 && std.sys.Clock.now() < time + CACHE_NS
+}
+
+fn Config.forget_native(mut c: Config) {
+    c.catalogue_time = 0
+    c.audit_time = 0
+}
+
+fn Config.plugins(mut c: Config) -> Catalogue needs { Host } {
+    if is_fresh(c.catalogue_time) && c.catalogue is .Some(catalogue) {
+        return catalogue.clone()
+    }
+    let catalogue = c.codex.catalogue(false) catch { problem => failed_catalogue(problem) }
+    c.catalogue = .Some(catalogue.clone())
+    c.catalogue_time = std.sys.Clock.now()
+    move catalogue
+}
+
+/// Stores the current content privately and lists it in the state file.
+fn Config.backup(c: Config, path: str, document_id: str) -> str needs { Host } fails { Failure } {
+    let content = read_optional(path)?
+    let id = new_id()?
+    let record = object_of([
+        ("path", json_text(path))
+        ("content", json_text(or_else(content, "")))
+        ("existed", Json.Bool(content is .Some(_)))
+        ("documentId", json_text(document_id))
+    ])
+    create_file(c.backup_file(id), record.stringify(), PRIVATE_FILE)?
+    let state = c.read_state()?
+    let entries: Vec<Json> = [Json.Map(object_of([
+        ("id", json_text(id))
+        ("name", json_text(base_name(path)))
+        ("createdAt", json_text(now_iso()))
+        ("documentId", json_text(document_id))
+    ]))]
+    entries.append_cloned(state.items("backups"))
+    state.set("backups", Json.List(entries))
+    c.save_state(state)?
+    move id
+}
+
+fn Config.backup_file(c: Config, id: str) -> str {
+    c.in_data("backups/$id.json")
+}
+
+fn is_private_folder(path: str) -> bool {
+    let names: Vec<str> = [".ssh", ".aws", ".codex", ".claude", "Library"]
+    path.split("/").any({ part => names.contains(part) })
+}
+
+/// Adds the instruction files of one project to the editable documents.
+fn Config.select_project(c: Config, selected: str) needs { Host } fails { Failure } {
+    if !is_absolute(selected) {
+        fail refusal("Enter an absolute local project directory.")
+    }
+    let project = real_path(selected)?
+    if !is_folder(project) || !is_inside(c.home, project) || is_private_folder(project) {
+        fail refusal("Choose a project directory inside your home folder.")
+    }
+    let state = c.read_state()?
+    let projects = state.items("projects")
+    if holds_text(projects, project) {
+        return
+    }
+    projects.push(json_text(project))
+    state.set("projects", Json.List(projects))
+    c.save_state(state)?
+}
+
+fn close_config(move c: Config) needs { Host } {
+    let Config { codex, .. } = move c
+    let CodexClient { links, .. } = move codex
+    end_links(move links)
+}

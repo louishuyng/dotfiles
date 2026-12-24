@@ -1,0 +1,244 @@
+/// The files, and sections of native settings files, that the page can edit.
+namespace hub
+
+/// A document as the page lists it.
+@derive(std.Json)
+struct DocumentInfo {
+    id: str
+    name: str
+    tool: str
+    path: str
+    kind: str
+    exists: bool = false
+    editable: bool = true
+}
+
+enum Format { Text, Skill, Json }
+
+struct Document {
+    info: DocumentInfo
+    /// The repository copy of a global setting; empty when there is none.
+    source: str = ""
+    project: str = ""
+    /// The only part of a private settings file that may leave it.
+    section: str = ""
+    is_toml: bool = false
+    format: Format = .Text
+    toggle_only: bool = false
+}
+
+/// A document as the editor receives it.
+@derive(std.Json)
+struct Content {
+    id: str
+    content: str
+    revision: str
+    path: str
+    editable: bool
+}
+
+fn is_list_section(section: str) -> bool {
+    let sections: Vec<str> = ["plugins", "skills", "extensions", "packages"]
+    sections.contains(section)
+}
+
+/// Adds or refreshes a document and derives its repository copy.
+fn Config.register(mut c: Config, document: Document) -> Document needs { Host } {
+    let added = document.clone()
+    let id = added.info.id.clone()
+    let is_native = added.info.kind == "config" && id.starts_with("native:")
+    if added.info.kind == "instruction" && added.project.is_empty() {
+        added.source = c.in_ai("AGENTS.md")
+    } else if added.info.kind == "hook" {
+        added.source = c.in_ai("hooks/${added.info.tool}.json")
+    } else if is_native || id == "plugins:opencode" {
+        added.source = c.in_ai("config/${file_id(id)}.json")
+    }
+    added.info.editable = true
+    added.info.exists = exists(added.location())
+    if c.documents.find_index({ known => known.info.id == id }) is .Some(at) {
+        c.documents[at] = added.clone()
+    } else {
+        c.documents.push(added.clone())
+    }
+    move added
+}
+
+/// A document id as part of a file name.
+fn file_id(id: str) -> str {
+    let .Some(at) = id.find_byte_from(0, { c => c == ':' }) else { return id.clone() }
+    "${id[..at]}-${id[at + 1..]}"
+}
+
+fn Document.location(d: Document) -> str {
+    first_text(d.source, d.info.path)
+}
+
+/// The document as the page shows it, at its repository copy.
+fn Document.listed(d: Document) -> DocumentInfo {
+    let info = d.info.clone()
+    info.path = d.location()
+    info.editable = info.editable && !d.toggle_only
+    move info
+}
+
+/// Finds a document and the real file behind it, which must stay inside a managed folder.
+fn Config.resolve_document(c: Config, id: str) -> (Document, str) needs { Host } fails { Failure } {
+    let .Some(document) = c.documents.find({ known => known.info.id == id }) else {
+        fail refusal("Unknown document. Refresh the inventory first.")
+    }
+    let target = resolve_target(document.info.path)?
+    if !document.source.is_empty() {
+        let real = resolve_target(document.source) ?? ""
+        if real != document.source {
+            fail refusal("Global configuration sources must be real files inside dotfiles/ai.")
+        }
+    }
+    if !document.project.is_empty() {
+        if !is_inside(real_path(document.project)?, target) {
+            fail refusal("This project file links outside the selected project. Edit its source directly.")
+        }
+        return (move document, move target)
+    }
+    if !is_inside_any(c.managed_folders(), target) {
+        fail refusal("The symlink target is outside managed configuration roots.")
+    }
+    (move document, move target)
+}
+
+fn Config.managed_folders(c: Config) -> Vec<str> {
+    let folders: Vec<str> = [c.root.clone()]
+    for relative in [".codex", ".claude", ".config/opencode", ".gemini", ".cursor", ".pi/agent", ".omp/plugins", ".grok", ".copilot", ".factory"] {
+        folders.push(c.in_home(relative))
+    }
+    move folders
+}
+
+/// The part of a native file that the page may see.
+fn Document.projected(d: Document, raw: str) -> str fails { Failure } {
+    if d.section.is_empty() {
+        return if raw.is_empty() && d.info.kind == "hook" { empty_hooks(d.info.tool) } else { raw.clone() }
+    }
+    let settings = if d.is_toml { parse_toml(raw)? } else { parse_object(or_else(.Some(raw.clone()), "{}"))? }
+    let value = settings.value(d.section)
+    if value is .Null {
+        return if is_list_section(d.section) && !d.is_toml { "[]" } else { "{}" }
+    }
+    value.pretty()
+}
+
+fn empty_hooks(tool: str) -> str {
+    let empty = Object.new()
+    if tool == "cursor" {
+        empty.set("version", Json.Int(1))
+    }
+    empty.set("hooks", Json.Map(Object.new()))
+    "${empty.pretty()}\n"
+}
+
+fn Config.read_document(c: Config, id: str) -> Content needs { Host } fails { Failure } {
+    let (document, target) = c.resolve_document(id)?
+    let raw = read_or(target, "")?
+    if raw.len() > MAX_DOCUMENT {
+        fail refusal("Document exceeds the 2 MB editing limit.")
+    }
+    // The parser's own message could quote a credential.
+    let content = document.projected(raw) catch {
+        Failure { .. } => fail refusal("Configuration syntax is invalid. Repair it in the native tool before editing.")
+    }
+    let editable = document.info.editable && !document.toggle_only
+    if document.source.is_empty() {
+        return Content { id: id.clone(), content: move content, revision: sha256_hex(raw), path: move target, editable }
+    }
+    if !exists(document.source) {
+        write_atomic(document.source, content)?
+    }
+    let source = read_file(document.source)?
+    Content {
+        id: id.clone()
+        revision: sha256_hex("$raw$source")
+        content: move source
+        path: document.source.clone()
+        editable
+    }
+}
+
+/// Reads a document's native file and refuses an edit based on an older revision.
+fn check_revision(document: Document, target: str, revision: str, stale: str) -> str needs { Host } fails { Failure } {
+    let raw = read_or(target, "")?
+    let source = if document.source.is_empty() { "" } else { read_or(document.source, "")? }
+    if sha256_hex("$raw$source") != revision {
+        fail refusal(stale)
+    }
+    move raw
+}
+
+fn Config.save_document(mut c: Config, id: str, content: str, revision: str) -> Content needs { Host } fails { Failure } {
+    let (document, target) = c.resolve_document(id)?
+    if !document.info.editable {
+        fail refusal("This managed plugin content is read-only.")
+    }
+    document.validate(content)?
+    let raw = check_revision(document, target, revision, "This file changed outside Agent Hub. Reload it before saving.")?
+    if document.toggle_only || document.is_toml {
+        fail refusal("Manage Codex enablement using its native toggles.")
+    }
+    let next = content.clone()
+    if !document.section.is_empty() {
+        let value = parse_json(content) catch { BadSyntax {} => fail refusal("Fix the JSON syntax before saving.") }
+        next = edit_json(or_else(.Some(raw.clone()), "{}"), [document.section.clone()], value)?
+    }
+    let _ = c.backup(target, id)?
+    write_atomic(target, next)?
+    if !document.source.is_empty() && document.source != target {
+        write_atomic(document.source, content) catch {
+            problem => {
+                write_atomic(target, raw) catch { second => fail joined(problem, second) }
+                fail problem
+            }
+        }
+    }
+    c.forget_native()
+    c.read_document(id)?
+}
+
+fn is_backup_id(id: str) -> bool {
+    id.len() == 36 && id.skip_bytes(0, { c => is_digit(c) || (c >= 'a' && c <= 'f') || c == '-' }) == 36
+}
+
+fn Config.restore(mut c: Config, id: str, revision: str) -> Content needs { Host } fails { Failure } {
+    if !is_backup_id(id) {
+        fail refusal("Unknown backup.")
+    }
+    let backup = parse_object(read_file(c.backup_file(id))?)?
+    let document_id = backup.text("documentId")
+    let (document, target) = c.resolve_document(document_id)?
+    if target != backup.text("path") || !document.info.editable {
+        fail refusal("The backup belongs to a different file target.")
+    }
+    let _ = check_revision(document, target, revision, "Reload the current file before restoring its backup.")?
+    let _ = c.backup(target, document_id)?
+    if backup.is_true("existed") {
+        write_atomic(target, backup.text("content"))?
+    } else {
+        remove_file(target)?
+    }
+    c.capture_source(document_id)?
+    c.forget_native()
+    c.read_document(document_id)?
+}
+
+/// Copies a native setting back into the repository.
+fn Config.capture_source(c: Config, id: str) needs { Host } fails { Failure } {
+    let (document, target) = c.resolve_document(id)?
+    if document.source.is_empty() || document.source == target {
+        return
+    }
+    let content = read_or(target, "")?
+    if !document.section.is_empty() {
+        content = document.projected(content) catch {
+            Failure { .. } => fail refusal("Native configuration syntax is invalid. Repair it before exporting settings.")
+        }
+    }
+    write_atomic(document.source, content)?
+}

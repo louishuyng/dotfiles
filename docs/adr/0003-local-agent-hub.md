@@ -6,7 +6,8 @@ The Crit-specific review policy and skill set below are superseded by
 [Plannotator replaces Difit globally](0006-shared-agent-setup.md#accepted-update-plannotator-replaces-difit-globally).
 
 The Node server, its commands and its SQLite module are superseded by
-[the Go server](0014-agent-hub-server-in-go.md). The React UI stays.
+[the Go server](0014-agent-hub-server-in-go.md), and that one by
+[the Blood server](0015-agent-hub-server-in-blood.md). The React UI stays.
 
 This proposal is for the dotfiles owner. It defines the first complete version of
 a web application for managing Codex Desktop, Claude Code, and OpenCode on this Mac.
@@ -137,10 +138,10 @@ are outside this version.
 
 ## Implementation evidence
 
-- [Repository manifest](../../ai/skills/manifest.json) and [shared configuration/sync](../../ai/agent-hub/internal/hub/sync.go)
-- [Native Codex operations](../../ai/agent-hub/internal/hub/codex.go)
-- [Usage indexing](../../ai/agent-hub/internal/hub/usageindex.go)
-- [Setup and pruning](../../ai/agent-hub/internal/hub/setup.go), [service installation/rollback](../../ai/agent-hub/internal/hub/service.go), and [bootstrap task](../../bootstrap/tasks_agents.go)
+- [Repository manifest](../../ai/skills/manifest.json) and [shared configuration/sync](../../ai/agent-hub/server/sync.blood)
+- [Native Codex operations](../../ai/agent-hub/server/codexlink.blood)
+- [Usage indexing](../../ai/agent-hub/server/usageindex.blood)
+- [Setup and pruning](../../ai/agent-hub/server/setup.blood), [service installation/rollback](../../ai/agent-hub/server/service.blood), and [bootstrap task](../../bootstrap/tasks_agents.go)
 - [Runbook and recovery commands](../../ai/agent-hub/README.md)
 
 ## Accepted update: repository-owned hooks and pre-PR review

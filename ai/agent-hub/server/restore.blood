@@ -1,0 +1,165 @@
+/// Undoes skill sharing step by step. It saves after each step, so a crash or a refused step
+/// can be continued by running it again.
+namespace hub
+
+struct Restorer {
+    home: str
+    root: str
+    data: str
+    state: Object
+}
+
+/// Recovers an interrupted sync and gives every agent its own skill folder back.
+fn restore_skills(home: str, root: str, data: str) needs { Host } fails { Failure } {
+    let state = parse_object(read_file(path_join(data, "state.json"))?)?
+    let r = Restorer { home: home.clone(), root: root.clone(), data: data.clone(), state: move state }
+    while r.last("syncPending") is .Some(item) {
+        undo_move(item.as_object())?
+        r.drop_last("syncPending")?
+    }
+    r.state.delete("syncPending")
+    while r.last("nativePending") is .Some(item) {
+        r.undo_native(item.as_text())?
+        r.drop_last("nativePending")?
+    }
+    r.state.delete("nativePending")
+    while r.last("prunePending") is .Some(item) {
+        r.undo_prune(item.as_object())?
+        r.drop_last("prunePending")?
+    }
+    r.state.delete("prunePending")
+    r.restore_roots()?
+    r.state.delete("sync")
+    r.save()?
+}
+
+fn Restorer.save(r: Restorer) needs { Host } fails { Failure } {
+    write_atomic(path_join(r.data, "state.json"), r.state.pretty())?
+}
+
+fn Restorer.last(r: Restorer, key: str) -> Option<Json> {
+    let items = r.state.items(key)
+    if items.is_empty() { .None } else { .Some(items[items.len() - 1].clone()) }
+}
+
+fn Restorer.drop_last(mut r: Restorer, key: str) needs { Host } fails { Failure } {
+    let items = r.state.items(key)
+    let _ = try items.pop()
+    r.state.set(key, Json.List(items))
+    r.save()?
+}
+
+fn undo_move(entry: Object) needs { Host } fails { Failure } {
+    let path = entry.text("path")
+    let source = entry.text("source")
+    let previous = entry.text("previous")
+    if entry.is_true("replaceRoot") {
+        let is_managed = links_to(path, source)
+        if !previous.is_empty() && exists(previous) {
+            replace_root(path, previous, is_managed)?
+        } else if previous.is_empty() && is_managed {
+            remove_file(path)?
+        }
+    }
+    let displaced = entry.text("exportPrevious")
+    if !displaced.is_empty() && exists(displaced) {
+        if exists(source) && has_real_files(source) {
+            fail refusal("Refusing to delete changed export: $source")
+        }
+        remove_tree(source)?
+        rename_path(displaced, source)?
+    }
+    remove_tree(entry.text("stage"))?
+}
+
+/// Puts an agent's own folder back in place of the managed link.
+fn replace_root(path: str, previous: str, is_managed: bool) needs { Host } fails { Failure } {
+    if kind_at(path)? is .Some(_) && !is_managed {
+        fail refusal("Refusing to replace changed skill root: $path")
+    }
+    remove_file(path)?
+    rename_path(previous, path)?
+}
+
+fn Restorer.undo_native(r: Restorer, id: str) needs { Host } fails { Failure } {
+    if !is_backup_id(id) {
+        fail refusal("Invalid native recovery backup.")
+    }
+    let backup = parse_object(read_file(path_join(r.data, "backups/$id.json"))?)?
+    let allowed: Vec<str> = [real_path(r.root)?]
+    for relative in [".codex", ".claude", ".config/opencode", ".pi/agent"] {
+        allowed.push(path_join(r.home, relative))
+    }
+    let path = backup.text("path")
+    if !is_inside_any(allowed, std.path.normalize(path)) {
+        fail refusal("Native recovery target is outside managed roots.")
+    }
+    if !backup.is_true("existed") {
+        remove_file(path)?
+        return
+    }
+    write_atomic(path, backup.text("content"))?
+}
+
+fn Restorer.undo_prune(r: Restorer, entry: Object) needs { Host } fails { Failure } {
+    let source = std.path.normalize(entry.text("source"))
+    let backup = std.path.normalize(entry.text("backup"))
+    let skills = real_path(path_join(r.root, "ai/skills"))?
+    if !is_inside(skills, source) || !is_inside(path_join(r.data, "disabled-skills"), backup) {
+        fail refusal("Invalid skill prune recovery paths.")
+    }
+    if !exists(backup) {
+        return
+    }
+    if exists(source) {
+        fail refusal("Refusing to replace changed skill source: $source")
+    }
+    rename_path(backup, source)?
+}
+
+fn Restorer.is_managed(r: Restorer, path: str) -> bool needs { Host } {
+    let link = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => return false }
+    is_inside(path_join(r.data, "skills"), link)
+}
+
+fn Restorer.restore_roots(mut r: Restorer) needs { Host } fails { Failure } {
+    let rollback = r.state.child("sync").items("rollback")
+    let resuming = r.state.child("restorePending").text("path")
+    // Check every root first, so a refusal leaves all of them shared.
+    for item in rollback {
+        let path = item.as_object().text("path")
+        let previous = item.as_object().text("previous")
+        if path == resuming {
+            continue
+        }
+        if !r.is_managed(path) {
+            fail refusal("Refusing to replace changed skill root: $path")
+        }
+        if !previous.is_empty() && !exists(previous) {
+            fail refusal("Original skill root is missing: $previous")
+        }
+    }
+    while !rollback.is_empty() {
+        let entry = rollback[rollback.len() - 1].as_object()
+        r.state.set("restorePending", Json.Map(entry.clone()))
+        r.save()?
+        r.restore_root(entry)?
+        let _ = try rollback.pop()
+        let sync = r.state.child("sync")
+        sync.set("rollback", Json.List(rollback.clone()))
+        r.state.set("sync", Json.Map(sync))
+        r.state.delete("restorePending")
+        r.save()?
+    }
+}
+
+fn Restorer.restore_root(r: Restorer, entry: Object) needs { Host } fails { Failure } {
+    let path = entry.text("path")
+    let previous = entry.text("previous")
+    let is_managed = r.is_managed(path)
+    if !previous.is_empty() && exists(previous) {
+        replace_root(path, previous, is_managed)?
+    } else if is_managed {
+        remove_file(path)?
+    }
+}

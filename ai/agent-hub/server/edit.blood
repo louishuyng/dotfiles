@@ -1,0 +1,239 @@
+/// Changes one value of a JSON or JSONC file and keeps the comments, key order and layout of
+/// everything else. The result matches the jsonc-parser package, so a sync leaves no stray diffs.
+namespace hub
+
+/// Edits reach at most this deep, so deeper members need no positions.
+const MAX_EDIT_DEPTH: u64 = 4
+
+struct TextChange {
+    start: u64
+    end: u64
+    text: str
+}
+
+fn TextChange.apply(change: TextChange, text: str) -> str {
+    let out = std.text.Builder.with_capacity(text.len() + change.text.len())
+    out.push_str(text[..change.start])
+    out.push_str(change.text)
+    out.push_str(text[change.end..])
+    std.text.Builder.finish(move out)
+}
+
+/// Sets the value at `path` and reformats only the lines it touched.
+fn edit_json(text: str, path: Vec<str>, value: Json) -> str fails { Failure } {
+    let parsed = parse_tree(text, true) catch { BadSyntax {} => fail not_an_object() }
+    let change = change_at(parsed.1, path[..], value)?
+    reformat(text, change)
+}
+
+fn change_at(node: Node, path: [str], value: Json) -> TextChange fails { Failure } {
+    if path.len() == 0 {
+        return TextChange { start: node.start, end: node.end, text: value.stringify() }
+    }
+    if !node.is_object {
+        fail not_an_object()
+    }
+    for member in node.members {
+        if member.key == path[0] {
+            return change_at(member.node, path[1..], value)?
+        }
+    }
+    let inserted = value.clone()
+    for i in 1..path.len() {
+        inserted = Json.Map(object_of([(path[path.len() - i].clone(), inserted.clone())]))
+    }
+    let property = "${quoted(path[0])}: ${inserted.stringify()}"
+    if node.members.is_empty() {
+        return TextChange { start: node.start + 1, end: node.start + 1, text: property }
+    }
+    let last = node.members[node.members.len() - 1].node.end
+    TextChange { start: last, end: last, text: ",$property" }
+}
+
+fn reformat(text: str, change: TextChange) -> str {
+    let result = change.apply(text)
+    let written = (change.start, change.start + change.text.len())
+    let (begin, stop) = if change.start == change.end { line_bounds(result, written.0, written.1) } else { written }
+    let changes = format_lines(result, begin, stop)
+    while (try changes.pop()).ok() is .Some(gap) {
+        result = gap.apply(result)
+    }
+    result
+}
+
+fn line_bounds(text: str, from: u64, to: u64) -> (u64, u64) {
+    let begin = from
+    let stop = to
+    while begin > 0 && !is_eol(text.byte(begin - 1)) {
+        begin -= 1
+    }
+    while stop < text.len() && !is_eol(text.byte(stop)) {
+        stop += 1
+    }
+    (begin, stop)
+}
+
+/// Walks token pairs and rewrites the white space between them.
+struct Formatter {
+    document: str
+    scanner: Scanner
+    /// Where the scanned lines start in the document.
+    base: u64
+    begin: u64
+    stop: u64
+    eol: str
+    base_indent: i64
+    indent: i64 = 0
+    broke: bool = false
+    malformed: bool = false
+    changes: Vec<TextChange> = []
+}
+
+fn format_lines(document: str, begin: u64, stop: u64) -> Vec<TextChange> {
+    let (from, to) = line_bounds(document, begin, stop)
+    let lines = document[from..to].clone()
+    let f = Formatter {
+        document: document.clone()
+        base_indent: indent_level(lines)
+        scanner: Scanner.new(lines)
+        base: from
+        begin
+        stop
+        eol: eol_of(document)
+    }
+    let first = f.scan()
+    if first.kind != .End {
+        f.replace(indentation(f.base_indent), 0, first.start)
+    }
+    while first.kind != .End {
+        first = f.pair(first)
+    }
+    f.changes.clone()
+}
+
+/// Formats the space after `first` and returns the token that follows it.
+fn Formatter.pair(mut f: Formatter, first: Token) -> Token {
+    let gap_start = first.end
+    let second = f.scan()
+    let gap = ""
+    let comment_break = false
+    while !f.broke && second.kind.is_comment() {
+        f.replace(" ", gap_start, second.start)
+        gap_start = second.end
+        comment_break = second.kind == .LineComment
+        gap = if comment_break { f.new_line() } else { "" }
+        second = f.scan()
+    }
+    gap = f.gap(first.kind, second.kind, gap, comment_break)
+    f.replace(gap, gap_start, second.start)
+    second
+}
+
+fn Formatter.scan(mut f: Formatter) -> Token {
+    let token = f.scanner.next()
+    f.broke = false
+    while token.kind.is_gap() {
+        f.broke = f.broke || token.kind == .LineBreak
+        token = f.scanner.next()
+    }
+    f.malformed = token.kind == .Unknown || token.bad
+    token
+}
+
+fn indentation(level: i64) -> str {
+    std.text.repeat(INDENT, if level > 0 { level.to_u64() } else { 0 })
+}
+
+fn Formatter.new_line(f: Formatter) -> str {
+    "${f.eol}${indentation(f.base_indent + f.indent)}"
+}
+
+fn Formatter.replace(mut f: Formatter, gap: str, from: u64, to: u64) {
+    let start = from + f.base
+    let end = to + f.base
+    if f.malformed || start >= f.stop || end <= f.begin || f.document[start..end] == gap {
+        return
+    }
+    f.changes.push(TextChange { start, end, text: gap.clone() })
+}
+
+fn Formatter.gap(mut f: Formatter, first: TokenKind, second: TokenKind, current: str, comment_break: bool) -> str {
+    if second is .CloseBrace | .CloseBracket {
+        let is_empty = (first == .OpenBrace && second == .CloseBrace) || (first == .OpenBracket && second == .CloseBracket)
+        if is_empty {
+            return current.clone()
+        }
+        f.indent -= 1
+        return f.new_line()
+    }
+    let gap = f.gap_after(first, second, current, comment_break)
+    if f.broke && second.is_comment() {
+        gap = f.new_line()
+    }
+    if second == .End { "" } else { gap }
+}
+
+fn Formatter.gap_after(mut f: Formatter, first: TokenKind, second: TokenKind, current: str, comment_break: bool) -> str {
+    match first {
+        .OpenBrace | .OpenBracket => {
+            f.indent += 1
+            return f.new_line()
+        }
+        .Comma | .LineComment => return f.new_line()
+        .BlockComment if f.broke => return f.new_line()
+        .BlockComment | .Colon if !comment_break => return " "
+        .StringLiteral if second == .Colon && !comment_break => return ""
+        .NullWord | .TrueWord | .FalseWord | .NumberLiteral | .CloseBrace | .CloseBracket => {
+            if second.is_comment() && !comment_break {
+                return " "
+            }
+            if second != .Comma && second != .End {
+                f.malformed = true
+            }
+        }
+        .Unknown => f.malformed = true
+        _ => ()
+    }
+    current.clone()
+}
+
+fn indent_level(line: str) -> i64 {
+    let width: i64 = 0
+    let unit = INDENT.len().to_i64()
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == ' ' {
+            width += 1
+        } else if c == '\t' {
+            width += unit
+        } else {
+            break
+        }
+    }
+    width / unit
+}
+
+fn eol_of(text: str) -> str {
+    let .Some(at) = text.find_byte_from(0, { c => is_eol(c) }) else { return "\n" }
+    if text.byte(at) == '\n' {
+        return "\n"
+    }
+    if text.matches_at(at, "\r\n") { "\r\n" } else { "\r" }
+}
+
+test "edits keep comments and order" {
+    let cases: Vec<(str, Vec<str>, Json, str)> = [
+        ("{\n  // keep\n  \"b\": 1,\n  \"a\": 2\n}\n", ["b"], Json.Bool(true), "{\n  // keep\n  \"b\": true,\n  \"a\": 2\n}\n")
+        ("{\n  \"b\": 1 // keep\n}\n", ["a"], json_text("x"), "{\n  \"b\": 1,\n  \"a\": \"x\" // keep\n}\n")
+        ("{\n  \"b\": {\n    \"c\": 1\n  }\n}\n", ["b", "c"], json_text("x"), "{\n  \"b\": {\n    \"c\": \"x\"\n  }\n}\n")
+        ("{}", ["b", "c"], Json.Bool(true), "{\n  \"b\": {\n    \"c\": true\n  }\n}")
+    ]
+    for case in cases {
+        assert edit_json(case.0, case.1, case.2)? == case.3
+    }
+}
+
+test "only objects can be edited" {
+    assert (try edit_json("[]", ["a"], Json.Null)) is .Err(_)
+    assert (try edit_json("{\"a\":1}", ["a", "b"], Json.Null)) is .Err(_)
+}

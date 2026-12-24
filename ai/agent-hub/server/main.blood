@@ -1,0 +1,145 @@
+/// Shows and synchronises the configuration, skills, MCP servers and usage of the coding
+/// agents on this Mac.
+namespace hub
+
+const USAGE: str = "Usage: agent-hub [-root <dotfiles>] <command>
+
+  serve                          run the web application on 127.0.0.1 (PORT, default 4310)
+  setup [--strict-plugins]       apply the global settings and the shared skill library
+  service <action>               install, clean-url, status, restart, uninstall, restore-skills
+  vendor update <name> [ref]     update a plugin copied into ai/vendor
+  hook <agent> <id> <event>      print one shared context as a native hook result
+  context <agent>                print every shared context of an agent as a JSON array"
+
+const DEFAULT_PORT: u16 = 4310
+
+struct Command {
+    home: str
+    root: str
+    data: str
+    words: Vec<str>
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Signals } {
+    std.sys.Process.ignore_sigpipe()
+    provide {
+        Surroundings.Of(std.sys.Env.vars()), std.tasks.PoolTasks, std.os.Libc,
+        Closed, http.WorkerHandler.None, http.WorkerLane.None, http.SseHub.None, http.PipeLane.None, http.Ticker.None,
+    } {
+        run_main(std.os.args()) catch {
+            problem => {
+                std.sys.Stdio.eprintln(problem.message)
+                1
+            }
+        }
+    }
+}
+
+fn show_usage(problem: str) -> u8 needs { std.sys.Stdio } {
+    if !problem.is_empty() {
+        std.sys.Stdio.eprintln(problem)
+    }
+    std.sys.Stdio.eprintln(USAGE)
+    2
+}
+
+fn run_main(args: Vec<str>) -> u8 needs { Host, Web } fails { Failure } {
+    let home = variable("HOME")
+    if home.is_empty() {
+        fail refusal("$$HOME is not defined")
+    }
+    let root = path_join(home, ".dotfiles")
+    let words = args.clone()
+    while words.len() > 0 && words[0].starts_with("-") && words[0] != "-" {
+        let word = words[0].clone()
+        let _ = try words.remove(0)
+        if word == "--" {
+            break
+        }
+        let flag = if word.starts_with("--") { word[2..].clone() } else { word[1..].clone() }
+        let name = flag[..flag.skip_bytes(0, { c => c != '=' })].clone()
+        if name.is_empty() || name.starts_with("-") {
+            return show_usage("bad flag syntax: $word")
+        }
+        if name == "h" || name == "help" {
+            let _ = show_usage("")
+            return 0
+        }
+        if name != "root" {
+            return show_usage("flag provided but not defined: -$name")
+        }
+        if name.len() < flag.len() {
+            root = flag[name.len() + 1..].clone()
+        } else if words.is_empty() {
+            return show_usage("flag needs an argument: -root")
+        } else {
+            root = words[0].clone()
+            let _ = try words.remove(0)
+        }
+    }
+    // The root ends up in hook commands and login services, which run from other folders.
+    if !is_absolute(root) {
+        root = path_join(real_path(".")?, root)
+    }
+    let command = Command { data: path_join(home, ".local/share/agent-hub"), home: move home, root: std.path.normalize(root), words: move words }
+    command.run()?
+}
+
+fn Command.word(command: Command, at: u64) -> str {
+    command.words.get_cloned(at) ?? ""
+}
+
+fn Command.run(command: Command) -> u8 needs { Host, Web } fails { Failure } {
+    match command.word(0) {
+        "serve" => serve(command.home, command.root, command.data, chosen_port()?)?
+        "setup" => command.set_up()?
+        "service" => {
+            let service = Service { home: command.home.clone(), root: command.root.clone(), data: command.data.clone() }
+            service.run(command.word(1))?
+        }
+        "vendor" => command.update_vendor()?
+        "hook" => say(hook_output(command.root, command.word(1), command.word(2), command.word(3))?.stringify())
+        "context" => say(json_texts(hook_contexts(command.root, command.word(1), "")?).stringify())
+        _ => return show_usage("")
+    }
+    0
+}
+
+fn chosen_port() -> u16 needs { Host } fails { Failure } {
+    let text = variable("PORT")
+    if text.is_empty() {
+        return DEFAULT_PORT
+    }
+    let number = std.num.parse_u64(text) ?? 65536
+    if number > 65535 {
+        fail refusal("listen tcp: invalid port $text")
+    }
+    number.to_u16()
+}
+
+fn Command.set_up(command: Command) needs { Host, std.sys.Stdio } fails { Failure } {
+    let config = open_config(command.home, command.root, command.data)?
+    defer close_config(move config)
+    let result = config.set_up(command.words.contains("--strict-plugins"))?
+    let shown = parse_json(std.json.encode(result)) catch { BadSyntax {} => fail refusal("The result could not be shown.") }
+    say(shown.pretty())
+}
+
+fn Command.update_vendor(command: Command) needs { Host, std.sys.Stdio } fails { Failure } {
+    let name = command.word(2)
+    if command.word(1) != "update" || name.is_empty() {
+        fail refusal("Use: agent-hub vendor update <name> [ref]")
+    }
+    let vendors = open_vendors(command.home, command.root, command.data)
+    let stages: Vec<VendorStage> = []
+    let plan = vendors.preview(mut stages, name, command.word(3))?
+    let before = "${plan.from.version} (${short_commit(plan.from.commit, 7)})"
+    say("$name: $before -> ${plan.version} (${short_commit(plan.commit, 7)}), ${plan.changes.len()} file(s) changed")
+    for change in plan.changes {
+        let gap = std.text.repeat(" ", 7u64.saturating_sub(change.status.len()))
+        say("  ${change.status}$gap ${change.path}")
+    }
+    let _ = vendors.apply(mut stages, name, plan.id)?
+    say("Review the vendor diff before committing: vendored prompts run in every agent.")
+    say("Native plugins were not touched; they install upstream latest, so sync them from Agent Hub after review.")
+}

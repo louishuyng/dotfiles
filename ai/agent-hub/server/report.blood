@@ -1,0 +1,228 @@
+/// Adds up the usage of every session in a period.
+namespace hub
+
+/// One session's share of the period.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct SessionRow {
+    @std.Json(flatten: true) totals: Totals
+    id: str
+    agent: str
+    model: str
+    project: str
+    started_at: str
+    updated_at: str
+    context: Option<f64>
+    peak_context: Option<f64>
+    context_limit: Option<f64>
+    subagent: bool
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct UsageSummary {
+    @std.Json(flatten: true) totals: Totals
+    sessions: u64 = 0
+    tokens: f64 = 0.0
+    active_days: u64 = 0
+    /// How many sessions report what they cost.
+    cost_coverage: u64 = 0
+}
+
+/// Input and output tokens per agent.
+@derive(std.Json)
+struct DayRow {
+    date: str
+    codex: f64 = 0.0
+    claude: f64 = 0.0
+    opencode: f64 = 0.0
+    pi: f64 = 0.0
+    total: f64 = 0.0
+    sessions: u64 = 0
+}
+
+@derive(std.Json)
+struct WeekRow {
+    date: str
+    total: f64 = 0.0
+    sessions: u64 = 0
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct UsageReport {
+    summary: UsageSummary
+    daily: Vec<DayRow>
+    weekly: Vec<WeekRow>
+    sessions: Vec<SessionRow> = []
+    models: Vec<str>
+    projects: Vec<str>
+    warnings: Vec<str>
+    timezone: str
+    refreshed_at: str
+}
+
+/// The days and weeks of the period. `marks` hold the last session that was counted there.
+struct Calendar {
+    query: UsageQuery
+    days: Vec<DayRow> = []
+    weeks: Vec<WeekRow> = []
+    day_marks: Vec<u64> = []
+    week_marks: Vec<u64> = []
+}
+
+fn Calendar.of(query: UsageQuery) -> Calendar {
+    let calendar = Calendar { query: query.clone() }
+    for day in query.start..query.end + 1 {
+        calendar.days.push(DayRow { date: date_text(day) })
+        calendar.day_marks.push(0)
+        let week = date_text(week_of(day))
+        if calendar.weeks.is_empty() || day == week_of(day) {
+            calendar.weeks.push(WeekRow { date: move week })
+            calendar.week_marks.push(0)
+        }
+    }
+    calendar
+}
+
+/// Counts tokens on a day of the period. `mark` is a number above zero for each session.
+fn Calendar.add(mut c: Calendar, agent: str, mark: u64, day: i64, tokens: f64) {
+    let at = (day - c.query.start).to_u64()
+    let week = ((week_of(day) - week_of(c.query.start)) / 7).to_u64()
+    match agent {
+        "codex" => c.days[at].codex += tokens
+        "claude" => c.days[at].claude += tokens
+        "opencode" => c.days[at].opencode += tokens
+        "pi" => c.days[at].pi += tokens
+        _ => ()
+    }
+    c.days[at].total += tokens
+    c.weeks[week].total += tokens
+    if c.day_marks[at] != mark {
+        c.day_marks[at] = mark
+        c.days[at].sessions += 1
+    }
+    if c.week_marks[week] != mark {
+        c.week_marks[week] = mark
+        c.weeks[week].sessions += 1
+    }
+}
+
+fn usage_report(query: UsageQuery, sources: Vec<Source>, warnings: Vec<str>) -> UsageReport {
+    let (models, projects) = filter_choices(sources, query.agent)
+    let calendar = Calendar.of(query)
+    let rows: Vec<SessionRow> = []
+    let summary = UsageSummary { totals: no_totals() }
+    let notes = warnings.clone()
+    let seen: std.Set<str> = std.Set.new()
+    let counted: std.Set<str> = std.Set.new()
+    // A parent session wins over a subagent that repeats its records.
+    for is_subagent in [false, true] {
+        for source in sources {
+            let session = source.session
+            if session.subagent != is_subagent || session.imported || !seen.insert("${session.agent}:${session.id}") {
+                continue
+            }
+            if !matches(query.agent, session.agent) || !matches(query.project, session.project) {
+                continue
+            }
+            let share = source.share(query, mut calendar, rows.len() + 1, mut counted)
+            let .Some(totals) = share else { continue }
+            summary.totals.add(totals)
+            if totals.cost is .Some(_) {
+                summary.cost_coverage += 1
+            }
+            if session.broken > 0 {
+                notes.push("${session.agent}: skipped ${session.broken} malformed records in a session.")
+            }
+            rows.push(session_row(session, totals))
+        }
+    }
+    summary.sessions = rows.len()
+    summary.tokens = summary.totals.tokens.input + summary.totals.tokens.output
+    summary.active_days = calendar.days.filter({ day => day.sessions > 0 }).len()
+    rows.sort_by({ a, b => b.updated_at.cmp(a.updated_at) })
+    UsageReport {
+        summary: move summary
+        daily: calendar.days.clone()
+        weekly: calendar.weeks.clone()
+        sessions: move rows
+        models: move models
+        projects: move projects
+        warnings: without_repeats(notes)
+        timezone: ""
+        refreshed_at: ""
+    }
+}
+
+fn session_row(session: Session, totals: Totals) -> SessionRow {
+    SessionRow {
+        totals: totals.clone()
+        id: session.id.clone()
+        agent: session.agent.clone()
+        model: session.model.clone()
+        project: session.project.clone()
+        started_at: session.started_at.clone()
+        updated_at: session.updated_at.clone()
+        context: session.context
+        peak_context: session.peak_context
+        context_limit: session.context_limit
+        subagent: session.subagent
+    }
+}
+
+/// What a session adds to the period, or .None when it has no part in it.
+fn Source.share(source: Source, query: UsageQuery, mut calendar: Calendar, mark: u64, mut counted: std.Set<str>) -> Option<Totals> {
+    let session = source.session
+    let totals = no_totals()
+    let is_included = query.includes(source.start) && matches(query.model, session.model)
+    for dated in source.events {
+        let event = dated.event
+        if !matches(query.model, event.model) {
+            continue
+        }
+        is_included = true
+        // A resumed or forked session copies earlier responses into its own file.
+        if event.canonical && !counted.insert("${session.agent}:${event.id}") {
+            continue
+        }
+        totals.add(event.totals)
+        calendar.add(session.agent, mark, dated.day, event.totals.tokens.input + event.totals.tokens.output)
+    }
+    if is_included { .Some(move totals) } else { .None }
+}
+
+/// The models and projects a reader can choose for an agent.
+fn filter_choices(sources: Vec<Source>, agent: str) -> (Vec<str>, Vec<str>) {
+    let models: std.Set<str> = std.Set.new()
+    let projects: std.Set<str> = std.Set.new()
+    for source in sources {
+        if !matches(agent, source.session.agent) {
+            continue
+        }
+        let _ = models.insert_str_view(source.session.model)
+        if !source.session.project.is_empty() {
+            let _ = projects.insert_str_view(source.session.project)
+        }
+        for model in source.models {
+            let _ = models.insert_str_view(model)
+        }
+    }
+    (sorted_texts(models), sorted_texts(projects))
+}
+
+fn sorted_texts(texts: std.Set<str>) -> Vec<str> {
+    let sorted = texts.items()
+    sorted.sort_by({ a, b => a.cmp(b) })
+    sorted
+}
+
+fn without_repeats(texts: Vec<str>) -> Vec<str> {
+    let kept: Vec<str> = []
+    for text in texts {
+        if !kept.contains(text) {
+            kept.push(text.clone())
+        }
+    }
+    kept
+}

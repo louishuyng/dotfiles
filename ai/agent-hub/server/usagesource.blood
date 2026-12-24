@@ -1,0 +1,107 @@
+/// Loads the sessions of every agent for a report.
+namespace hub
+
+/// A session with its countable events of one period, in a fixed order, and their local days.
+struct Source {
+    session: Session
+    events: Vec<DatedEvent>
+    start: i64
+    /// Every model of the session, also outside the period.
+    models: Vec<str>
+}
+
+struct DatedEvent {
+    event: UsageEvent
+    day: i64
+}
+
+/// No period includes this day.
+const NO_DAY: i64 = -9_000_000_000
+/// Sessions decoded together. More would hold more of the cache in memory at once.
+const DECODE_AT_ONCE: u64 = 96
+
+fn ZoneDays.day_of(mut z: ZoneDays, text: str) -> i64 needs { std.sys.Clock } {
+    if time_of(text) is .Some(time) { z.local_day(time) } else { NO_DAY }
+}
+
+fn Source.of(move session: Session, query: UsageQuery) -> Source needs { std.sys.Clock } {
+    let first_canonical = ""
+    for event in session.responses {
+        if event.canonical && (first_canonical.is_empty() || event.timestamp < first_canonical) {
+            first_canonical = event.timestamp.clone()
+        }
+    }
+    // Codex used cumulative counters before it recorded each response.
+    let counts_all = session.agent != "codex" || first_canonical.is_empty()
+    let source = Source { start: NO_DAY, session: move session, events: [], models: [] }
+    let zone = ZoneDays {}
+    let responses = std.mem.replace(mut source.session.responses, [])
+    let others = std.mem.replace(mut source.session.events, [])
+    for event in move responses {
+        if counts_all || event.canonical || event.timestamp < first_canonical {
+            source.keep(event, zone.day_of(event.timestamp), query)
+        }
+    }
+    for event in move others {
+        source.keep(event, zone.day_of(event.timestamp), query)
+    }
+    source.start = zone.day_of(source.session.started_at)
+    source
+}
+
+fn Source.keep(mut s: Source, event: UsageEvent, day: i64, query: UsageQuery) {
+    if !s.models.contains(event.model) {
+        s.models.push(event.model.clone())
+    }
+    if query.includes(day) {
+        s.events.push(DatedEvent { event: event.clone(), day })
+    }
+}
+
+/// Every known session. A broken database of OpenCode becomes a warning.
+fn UsageIndex.sources(mut u: UsageIndex, query: UsageQuery) -> (Vec<Source>, Vec<str>) needs { Host, std.tasks.Tasks } fails { Failure } {
+    let db = u.open()?
+    defer db.close()
+    u.refresh(mut db)?
+    let sources = cached_sources(mut db, query)?
+    let warnings = u.warnings.clone()
+    let OpenCodeHistory { sessions, problem } = open_code_history(u.home)
+    if !problem.is_empty() {
+        warnings.push("opencode: unsupported or unreadable history database ($problem).")
+    }
+    for session in move sessions {
+        sources.push(Source.of(move session, query))
+    }
+    (move sources, move warnings)
+}
+
+fn cached_sources(mut db: bsqlite.Database, query: UsageQuery) -> Vec<Source> needs { Host, std.tasks.Tasks } fails { Failure } {
+    let sources: Vec<Source> = []
+    let last = bsqlite.OwnedVal.Int(0)
+    loop {
+        let stored = db.query_params("SELECT rowid, data FROM files WHERE rowid > ? ORDER BY rowid LIMIT $DECODE_AT_ONCE", [last]) catch { problem => fail cache_failure(problem) }
+        if stored.is_empty() {
+            return sources
+        }
+        last = stored.rows[stored.len() - 1].vals.get_cloned(0) ?? .Null
+        let decoded = std.tasks.par_map_dynamic(stored.rows, 2, { row => decode_source(row, query) })
+        for source in move decoded {
+            let .Some(found) = move source else { fail refusal("The usage cache holds a session that cannot be read.") }
+            sources.push(move found)
+        }
+    }
+}
+
+fn decode_source(row: bsqlite.OutRow, query: UsageQuery) -> Option<Source> needs { std.sys.Clock } {
+    let decoded = std.json.decode<Session>(text_in(row, 1)) catch { std.json.Bad { .. } => return .None }
+    .Some(Source.of(move decoded, query))
+}
+
+fn UsageIndex.report(mut u: UsageIndex, pairs: Vec<(str, str)>) -> UsageReport needs { Host, std.tasks.Tasks } fails { Failure } {
+    let query = usage_query(pairs, local_day(std.sys.Clock.wall()))?
+    let (sources, warnings) = u.sources(query)?
+    let report = usage_report(query, sources, warnings)
+    report.timezone = zone_name()
+    report.refreshed_at = iso_time(u.refreshed_at)
+    report
+}

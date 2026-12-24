@@ -1,0 +1,204 @@
+/// The application: everything a page or a request can ask for, with the locks it needs.
+/// It returns typed values; `web` turns them into JSON.
+namespace hub
+
+struct Hub {
+    /// Guards the native settings, the library and the shared setup.
+    config: std.sync.Mutex<Config>
+    /// Serialises vendor changes, which can wait minutes for the network.
+    stages: std.sync.Mutex<Vec<VendorStage>>
+    warnings: std.sync.Mutex<HubWarnings>
+    /// Waits only for other reports, so the page answers during a long first index.
+    usage: std.sync.Mutex<UsageIndex>
+    vendors: Vendors
+    service: Service
+    token: str
+    dist: str
+}
+
+/// The last failure at start and of the maintenance, shown on the page.
+struct HubWarnings {
+    startup: str = ""
+    maintenance: str = ""
+}
+
+@derive(std.Json)
+struct Page {
+    @std.Json(flatten: true) state: State
+    token: str
+    service: ServiceStatus
+}
+
+@derive(std.Json)
+struct Done {
+    ok: bool = true
+}
+
+@derive(std.Json)
+struct SyncDone {
+    count: u64
+    ok: bool = true
+}
+
+const TOKEN_BYTES: u64 = 32
+
+/// Applies the repository configuration once. A failure there becomes a warning, so the page
+/// still opens for repairs.
+fn open_hub(home: str, root: str, data: str) -> Hub needs { Host } fails { Failure } {
+    let token = random_hex(TOKEN_BYTES)?
+    let config = open_config(home, root, data)?
+    let warnings = HubWarnings {}
+    if (try config.apply_all()) is .Err(problem) {
+        warnings.startup = problem.message.clone()
+    }
+    Hub {
+        vendors: open_vendors(config.home, config.root, config.data)
+        service: Service { home: config.home.clone(), root: config.root.clone(), data: config.data.clone() }
+        dist: path_join(config.root, "ai/agent-hub/dist")
+        usage: std.sync.Mutex.new(UsageIndex { home: config.home.clone(), cache: path_join(config.data, "cache") })
+        config: std.sync.Mutex.new(move config)
+        stages: std.sync.Mutex.new([])
+        warnings: std.sync.Mutex.new(move warnings)
+        token: move token
+    }
+}
+
+fn close_hub(move hub: Hub) needs { Host } {
+    let Hub { config, stages, warnings, usage, .. } = move hub
+    close_config(std.sync.Mutex.into_inner(move config))
+    let left = std.sync.Mutex.into_inner(move stages)
+    for stage in left {
+        drop_tree(stage.folder)
+    }
+    let _ = std.sync.Mutex.into_inner(move warnings)
+    let _ = std.sync.Mutex.into_inner(move usage)
+}
+
+fn Config.apply_all(mut c: Config) needs { Host } fails { Failure } {
+    c.recover_shared()?
+    c.configure_globals()?
+    let _ = c.reconcile()?
+    c.maintain_sync(false)?
+}
+
+/// Applies outside edits. The caller repeats it every minute.
+fn Hub.maintain(hub: Hub) needs { Host } {
+    let result = try {
+        hub.config.with({ mut c => c.apply_all()? })
+        hub.stages.with({ mut _stages => hub.vendors.check_stale()? })
+    }
+    hub.warnings.with({ mut w =>
+        if result is .Err(problem) {
+            w.maintenance = problem.message.clone()
+        } else {
+            w = HubWarnings {}
+        }
+    })
+}
+
+fn Hub.page(hub: Hub) -> Page needs { Host } fails { Failure } {
+    let state = hub.config.with({ mut c => c.inventory()? })
+    let warnings = hub.warnings.with({ mut w => w.clone() })
+    if !warnings.maintenance.is_empty() {
+        state.warnings.push(warnings.maintenance.clone())
+    }
+    if !warnings.startup.is_empty() {
+        state.warnings.push("Global configuration: ${warnings.startup}")
+    }
+    Page { state: move state, token: hub.token.clone(), service: hub.service.status() }
+}
+
+fn Hub.document(hub: Hub, id: str) -> Content needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.read_document(id)? })
+}
+
+fn Hub.save_document(hub: Hub, id: str, content: str, revision: str) -> Content needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.save_document(id, content, revision)? })
+}
+
+fn Hub.restore_document(hub: Hub, backup_id: str, revision: str) -> Content needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.restore(backup_id, revision)? })
+}
+
+fn Hub.shared(hub: Hub) -> SharedState needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.shared_state()? })
+}
+
+fn Hub.save_shared(hub: Hub, value: Json, revision: str) -> SharedState needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.save_shared(value, revision)? })
+}
+
+fn Hub.import_shared(hub: Hub, tool: str, name: str, revision: str, source_revision: str) -> SharedState needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.import_shared(tool, name, revision, source_revision)? })
+}
+
+fn Hub.sync_shared(hub: Hub) -> SharedState needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.reconcile()? })
+}
+
+fn Hub.create_skill(hub: Hub, name: str, description: str, content: str) -> Done needs { Host } fails { Failure } {
+    hub.config.with({ mut c =>
+        c.create_skill(name, description, content)?
+        c.maintain_sync(true)?
+    })
+    Done {}
+}
+
+fn Hub.toggle_skill(hub: Hub, id: str, enabled: bool) -> Done needs { Host } fails { Failure } {
+    hub.config.with({ mut c =>
+        c.toggle_skill(id, enabled)?
+        c.maintain_sync(true)?
+    })
+    Done {}
+}
+
+fn Hub.toggle_plugin(hub: Hub, tool: str, id: str, enabled: bool) -> Done needs { Host } fails { Failure } {
+    hub.config.with({ mut c =>
+        c.toggle_plugin(tool, id, enabled)?
+        // A plugin can bring or remove skills, so enforce the shared set again.
+        if c.read_state()?.has("sync") {
+            let preview = c.sync_preview()?
+            let _ = c.sync_apply(preview.revision)?
+        }
+    })
+    Done {}
+}
+
+fn Hub.select_project(hub: Hub, path: str) -> Done needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.select_project(path)? })
+    Done {}
+}
+
+fn Hub.sync_preview(hub: Hub) -> SyncPreview needs { Host } fails { Failure } {
+    hub.config.with({ mut c => c.sync_preview()? })
+}
+
+fn Hub.sync_apply(hub: Hub, revision: str) -> SyncDone needs { Host } fails { Failure } {
+    SyncDone { count: hub.config.with({ mut c => c.sync_apply(revision)? }) }
+}
+
+fn Hub.check_vendor(hub: Hub, name: str) -> VendorCheck needs { Host } fails { Failure } {
+    hub.stages.with({ mut _stages => hub.vendors.check(name)? })
+}
+
+fn Hub.preview_vendor(hub: Hub, name: str, ref: str) -> VendorPlan needs { Host } fails { Failure } {
+    hub.stages.with({ mut stages => hub.vendors.preview(mut stages, name, ref)? })
+}
+
+fn Hub.apply_vendor(hub: Hub, name: str, id: str) -> VendorVersion needs { Host } fails { Failure } {
+    hub.stages.with({ mut stages => hub.vendors.apply(mut stages, name, id)? })
+}
+
+fn Hub.discard_vendor(hub: Hub, name: str) -> Done needs { Host } {
+    hub.stages.with({ mut stages => discard_stage(mut stages, name) })
+    Done {}
+}
+
+fn Hub.sync_vendor(hub: Hub, name: str) -> Vec<NativeResult> needs { Host } fails { Failure } {
+    hub.stages.with({ mut _stages => hub.vendors.sync_native(name)? })
+}
+
+/// The usage of a period. See `usage_query` for the names it reads.
+fn Hub.usage_report(hub: Hub, query: Vec<(str, str)>) -> UsageReport needs { Host, std.tasks.Tasks } fails { Failure } {
+    hub.usage.with({ mut usage => usage.report(query)? })
+}
