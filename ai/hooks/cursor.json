@@ -6,13 +6,13 @@
         "command": "/Users/louishuyng/.paradev/hooks/cursor-hook.sh SessionStart"
       },
       {
-        "command": "'/Users/louishuyng/.local/share/mise/installs/node/24.14.0/bin/node' '/Users/louishuyng/.dotfiles/ai/hooks/context.mjs' 'cursor' 'ponytail' 'sessionStart'"
+        "command": "'/Users/louishuyng/.local/bin/agent-hub' '-root' '/Users/louishuyng/.dotfiles' 'hook' 'cursor' 'ponytail' 'sessionStart'"
       },
       {
-        "command": "'/Users/louishuyng/.local/share/mise/installs/node/24.14.0/bin/node' '/Users/louishuyng/.dotfiles/ai/hooks/context.mjs' 'cursor' 'caveman' 'sessionStart'"
+        "command": "'/Users/louishuyng/.local/bin/agent-hub' '-root' '/Users/louishuyng/.dotfiles' 'hook' 'cursor' 'caveman' 'sessionStart'"
       },
       {
-        "command": "'/Users/louishuyng/.local/share/mise/installs/node/24.14.0/bin/node' '/Users/louishuyng/.dotfiles/ai/hooks/context.mjs' 'cursor' 'instructions' 'sessionStart'"
+        "command": "'/Users/louishuyng/.local/bin/agent-hub' '-root' '/Users/louishuyng/.dotfiles' 'hook' 'cursor' 'instructions' 'sessionStart'"
       }
     ],
     "beforeSubmitPrompt": [

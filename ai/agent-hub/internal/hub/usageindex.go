@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	refreshAfter  = 20 * time.Second
-	maxRecord     = 16 << 20
-	maxDepth      = 12
-	usageSchemaID = 1
+	refreshAfter = 20 * time.Second
+	maxRecord    = 16 << 20
+	maxDepth     = 12
+	// Raise it when the stored session shape changes: a cache with another number is rebuilt.
+	usageSchemaID = 2
 )
 
 var historyRoots = []struct{ agent, path string }{
@@ -188,7 +189,6 @@ func (u *Usage) warnFile(agent, path string, err error) {
 	u.warn("%s: cannot index %s (%s).", agent, filepath.Base(path), err)
 }
 
-// milliseconds matches the value Node stored, so an existing cache stays valid.
 func milliseconds(info os.FileInfo) float64 {
 	at := info.ModTime()
 	return float64(at.Unix())*1000 + float64(at.Nanosecond())/1e6

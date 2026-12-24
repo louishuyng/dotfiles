@@ -197,3 +197,21 @@ func TestOversizedHistoriesWarnUntilRepaired(t *testing.T) {
 	ok(t, usage.refresh())
 	check(t, usage.count(t, "failures") == 0 && !contains(usage.warnings, "Oversized history record"), "%v", usage.warnings)
 }
+
+func TestACacheWithAnotherSchemaIsRebuilt(t *testing.T) {
+	usage := newUsage(t)
+	path := filepath.Join(usage.home, ".codex/sessions/a.jsonl")
+	put(t, path, `{"timestamp":"`+stamp+`","type":"token_usage_record","payload":{"response_id":"r","usage":{"input_tokens":100}}}`+"\n")
+	ok(t, usage.open())
+	info := must[os.FileInfo](t)(os.Stat(path))
+	_, err := usage.db.Exec("INSERT INTO files VALUES (?, ?, ?, ?, ?)", path, info.Size(), milliseconds(info), info.Size(), `{"contextLimit":{"window_id":"w"}}`)
+	ok(t, err)
+	_, err = usage.db.Exec("PRAGMA user_version = 1")
+	ok(t, err)
+	usage.Close()
+	usage.db = nil
+
+	report := usage.report(t, "from=2026-10-13&to=2026-10-13")
+
+	check(t, report.Summary.Tokens == 100, "%+v", report.Summary)
+}
