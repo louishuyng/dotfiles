@@ -140,7 +140,7 @@ are outside this version.
 - [Repository manifest](../../ai/skills/manifest.json) and [shared configuration/sync](../../ai/agent-hub/internal/hub/sync.go)
 - [Native Codex operations](../../ai/agent-hub/internal/hub/codex.go)
 - [Usage indexing](../../ai/agent-hub/internal/hub/usageindex.go)
-- [Setup and pruning](../../ai/agent-hub/internal/hub/setup.go), [service installation/rollback](../../ai/agent-hub/internal/hub/service.go), and [bootstrap task](../../bootstrap/setup.sh)
+- [Setup and pruning](../../ai/agent-hub/internal/hub/setup.go), [service installation/rollback](../../ai/agent-hub/internal/hub/service.go), and [bootstrap task](../../bootstrap/tasks_agents.go)
 - [Runbook and recovery commands](../../ai/agent-hub/README.md)
 
 ## Accepted update: repository-owned hooks and pre-PR review

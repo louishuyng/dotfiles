@@ -79,7 +79,5 @@ ai/pi/agent/*
 
 raycast/node-compile-cache
 
-bootstrap/tui/node_modules
-
 terminals/herdr/session-snapshots/
 __pycache__/

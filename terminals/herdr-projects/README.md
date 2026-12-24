@@ -1,7 +1,7 @@
 # Herdr Projects
 
 Personal settings live in `config.json`. Link this directory to
-`~/.herdr-projects/settings`; the tmux task in `bootstrap/setup.sh` creates that
+`~/.herdr-projects/settings`; the tmux task in `bootstrap/tasks_terminal.go` creates that
 link. Linking the directory keeps settings managed here when Projects replaces
 `config.json` during a settings change. Tasks, reports, and downloaded binaries
 stay in `~/.herdr-projects/`.

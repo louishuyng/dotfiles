@@ -25,7 +25,7 @@ editors/           Editors other than Neovim (doom/, zed/, cursor/, ideavim/)
 desktop/           macOS desktop (spaceman/, sketchybar/, karabiner/, appswitcher/, wallpapers/)
 tools/             Other command-line tools (git/, gh-dash/, yazi/, k9s/, superfile/, irb/, vimium/)
 ai/                Agent instructions, skills, hooks, and per-agent config (opencode/, pi/, agent-hub/)
-bootstrap/         Machine setup: bootstrap.sh (entry), setup.sh (engine), tui/ (OpenTUI setup screen)
+bootstrap/         Machine setup: bootstrap.sh (entry), Go program (tasks, engine, setup screen)
 scripts/           Standalone scripts on PATH
 blood/dotbin/      Blood helper binary for tmux and SketchyBar
 raycast/           Raycast script commands
@@ -72,7 +72,7 @@ fish --no-execute shell/fish/config.fish
 fish_indent -w shell/fish/config.fish
 
 # Lint Bash scripts with shellcheck
-shellcheck bootstrap/bootstrap.sh bootstrap/setup.sh
+shellcheck bootstrap/bootstrap.sh
 shellcheck scripts/*.sh
 
 # Format Bash with shfmt (used by conform.nvim)
@@ -81,11 +81,8 @@ shfmt -w bootstrap/bootstrap.sh
 
 ### Bootstrap
 ```bash
-# Engine checks: every task previews on every platform, backups, failures
-bash bootstrap/tests/setup.sh
-
-# Setup screen checks (OpenTUI, runs on Bun)
-(cd bootstrap/tui && bun test)
+# Every task previews on every platform; backups, failures, and the setup screen
+(cd bootstrap && go vet . && go test .)
 
 # Preview a task without changing anything
 bash bootstrap/bootstrap.sh --tasks fish --dry-run
@@ -104,20 +101,17 @@ sketchybar --reload
 checkout. Keep it true in the same change that touches a config:
 
 - **Adding** a config directory, a tool, or a symlink target: add or extend its
-  task in `bootstrap/setup.sh` (`add_task` plus the `apply_task` branch).
+  task in `bootstrap/` (a row in `tasks.go` plus its function in `tasks_*.go`).
 - **Removing or renaming** a config directory: remove or update its task, its
   links, its mentions in `bootstrap/README.md`, and its row in the folder's
   `README.md` and in `docs/architecture.md`. Rewrite absolute `~/.dotfiles/...`
   paths that name it (`git grep`), then relink with `--links-only`. A task that links a missing
-  path fails the engine check.
+  path fails the tests.
 - **Changing** a package a config needs, or where a config is linked: update the
-  task's `packages`/`casks`/`link_file` lines.
-- Run `bash bootstrap/tests/setup.sh` after any bootstrap edit, and
-  `(cd bootstrap/tui && bun test)` after touching `bootstrap/tui` or an engine
-  output line the screen parses.
+  task's `packages`/`casks`/`link*` lines.
+- Run `(cd bootstrap && go vet . && go test .)` after any bootstrap edit.
 
-The task list lives only in `setup.sh`; the setup screen reads it from
-`setup.sh --list`. Steps and file roles are in
+The task list lives only in `bootstrap/tasks.go`. Steps and file roles are in
 [bootstrap/README.md](bootstrap/README.md#maintain-the-bootstrap).
 
 ## Code Style Guidelines
@@ -217,7 +211,7 @@ Configs are symlinked from this repo to their expected system locations:
 - `terminals/ghostty/` -> `~/.config/ghostty/`
 - `desktop/sketchybar/` -> `~/.config/sketchybar/`
 - The full map is in [docs/architecture.md](docs/architecture.md#folder-map)
-- Bootstrap tasks create symlinks with conflict backups (see `link_file()` in bootstrap/setup.sh)
+- Bootstrap tasks create symlinks with conflict backups (see `link()` in bootstrap/engine.go)
 
 ## Key Tools and Versions
 

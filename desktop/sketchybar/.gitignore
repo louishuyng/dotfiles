@@ -3,5 +3,5 @@ __pycache__/
 # built helpers
 helper/*
 !helper/*.swift
-!helper/build.sh
+!helper/wifiscan.plist
 _captures/

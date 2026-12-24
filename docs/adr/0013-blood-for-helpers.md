@@ -53,3 +53,19 @@ binary on every event. Its commands run [1.1 to 5.2 times as fast](../performanc
 - The Swift helpers stay. They call CoreAudio, EventKit, CoreWLAN and Accessibility, which Blood
   has no bindings for.
 - Without `dotbin` there is no bar, where before a broken script lost one cell.
+
+## Update, 2026-12-24: bootstrap in Go
+
+The Bash engine and the TypeScript setup screen are now one Go program, `bootstrap/`. The
+reason to stay in Bash was that no compiler exists on a new machine. `bootstrap.sh` answers
+it: it is 40 lines that download a pinned Go, check its SHA-256 and build the program.
+
+- Go, not Blood: one small archive brings compiler and linker on macOS and Linux, while Blood
+  also needs Clang 16. Agent Hub needs Go anyway.
+- The plan lists the same packages and links for every task on every platform. Inline
+  `bash -c` steps became plain commands, so the plan shows exactly what runs.
+- Bun is no longer needed to set up a machine.
+- The first run on a new machine downloads about 70 MB and takes 20 seconds longer.
+- A plan of all 24 tasks takes 232 ms instead of 578. `--list` takes 225 ms instead of 35,
+  because every run first checks that the build is current.
+- SketchyBar's helper, app font and app switcher builds moved in as subcommands.

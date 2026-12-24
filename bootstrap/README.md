@@ -19,11 +19,12 @@ configs are in the way, Apply stays locked until you turn on backup. Before
 installing packages, the screen asks for your password once on the plain
 terminal, because package output is piped into the log afterwards.
 
-The screen is built with [OpenTUI](https://github.com/anomalyco/opentui) and
-runs on [Bun](https://bun.sh). `bootstrap.sh` installs Bun to `~/.bun` when it is
-missing, then installs the pinned screen dependencies into `bootstrap/tui`. If
-either step fails, or the terminal is dumb or absent, it falls back to numbered
-prompts. `--plain` chooses the numbered prompts directly.
+The installer is one Go program; the screen uses
+[Bubble Tea](https://github.com/charmbracelet/bubbletea). `bootstrap.sh` builds it with
+the Go on your `PATH`. A machine without Go gets a private copy, checked against its
+SHA-256, in `~/.cache/dotfiles-bootstrap`; that download and the first build take about
+20 seconds. On a dumb terminal the program uses numbered prompts, and `--plain` chooses
+them directly.
 
 ## Preview before applying
 
@@ -34,7 +35,8 @@ bash bootstrap/bootstrap.sh --tasks core,git,fish,nvim,tmux,ghostty,fonts --back
 ```
 
 `--dry-run` prints the commands and existing config conflicts without changing
-files, downloading software, or invoking package managers. You can preview any
+configs, installing software, or invoking package managers. Only the installer itself
+is built, in `~/.cache/dotfiles-bootstrap`. You can preview any
 platform from any host with `--platform mac|arch|debian`. Application checks the host platform and refuses root.
 Tasks run once in their declared order; duplicate IDs are ignored.
 
@@ -150,7 +152,8 @@ owner's absolute home path; change it when installing for another user.
    and optional popup applications require separate installation.
 5. For `desktop`, grant Spaceman accessibility permission, then start Spaceman
    and `brew services start sketchybar` yourself. The task builds SketchyBar's
-   Swift helpers (`sketchybar/helper/build.sh`, needs Xcode Command Line Tools)
+   Swift helpers (again by itself: `bash bootstrap/bootstrap.sh helpers`; needs Xcode
+   Command Line Tools)
    and the `dotbin` status helper, with the [Blood](https://blood-lang.org)
    toolchain it installs in `~/.blood`, and installs the SketchyBar app font.
    Karabiner and OrbStack need their own first-launch permissions. A cask whose
@@ -217,18 +220,17 @@ retired from automatic bootstrap. Install ZAP from its
 ## Verify the installer
 
 ```bash
-bash bootstrap/tests/setup.sh
-(cd bootstrap/tui && bun test)
+(cd bootstrap && go vet . && go test .)
 ```
 
-The checks isolate config and backup paths and mock package managers, downloads,
-and desktop effects. They cover every platform's task previews, invalid input,
+Each check runs the real program in a temporary home, with stand-ins for package
+managers, downloads, and desktop effects. They cover every platform's task previews, invalid input,
 host guards, conflicts, backups, reruns, failed links, failed packages, and the
 Neovim version gate. OMP coverage checks backup permission, preservation of local
 settings and runtime state, Agent Hub skills links, fresh skills links, and
 idempotent reruns on all three platforms.
-The Bun suite drives the setup screen against a fake
-engine: the arguments it passes, the conflict lock, and the failed-task report.
+The screen checks press keys against a fake job: the arguments it passes, the conflict
+lock, scrolling, and the failed-task report.
 A live fresh-machine install is a separate check.
 
 ## Maintain the bootstrap
@@ -238,25 +240,24 @@ in the same commit as the config it installs.
 
 | File | Role |
 | --- | --- |
-| `bootstrap/bootstrap.sh` | Entry point: detects the platform, prepares Bun, opens the setup screen or falls back |
-| `bootstrap/setup.sh` | Engine: task list, package installs, links, backups. Every change to the machine happens here |
-| `bootstrap/tui/index.ts` | Setup screen. It reads tasks from `setup.sh --list` and spawns the engine; it holds no task list |
-| `bootstrap/tests/setup.sh`, `bootstrap/tui/index.test.ts` | Checks for the engine and the screen |
+| `bootstrap.sh` | Entry point: finds or downloads Go, then builds and starts the program |
+| `main.go`, `prompt.go`, `plan.go` | Options, numbered prompts, and the review and apply steps |
+| `tasks.go`, `tasks_*.go` | The task list, and one function per task |
+| `install.go`, `engine.go`, `host.go` | Package managers and upstream installers; running commands, links, backups |
+| `builds.go` | `helpers`, `icons` and `appswitcher`: Swift programs and the bar's app font |
+| `screen.go`, `view.go`, `job.go` | Setup screen: keys and state, drawing, and the program run again as a job |
+| `*_test.go` | Checks; `fakes_test.go` holds the stand-in commands |
 
 When you add a config directory or a tool:
 
-1. Add `add_task ID 'label'` in `setup.sh`, inside the platform block it supports.
-   The setup screen lists it without further changes.
-2. Add the `ID)` branch in `apply_task`. Install with `packages` or `casks`; link
-   with `config` or `link_file`. Guard anything else with `$links_only` and `run`,
-   so `--links-only` and `--dry-run` hold.
-3. Run both checks above. The engine test previews every task on every platform.
+1. Add a row to `allTasks` in `tasks.go`, with the platforms that support it. The setup
+   screen and `--list` pick it up.
+2. Write its function in the `tasks_*.go` file of its domain. Install with `packages`,
+   `aur` or `casks`; link with `linkConfig` or `linkHome`. Do anything else through `run`,
+   and skip it when `linksOnly` is set, so `--links-only` and `--dry-run` hold. After a
+   step fails the next ones do nothing, so a task needs no error handling.
+3. Run the checks above. They preview every task on every platform.
 
 When you remove or rename a config directory, remove or update its task, its
-links, and any mention in this guide. When you change an engine output line that
-the screen parses (`[N/M] task`, `[OK] task complete`, `Conflicts: N`), update
-`tui/index.ts` and its test.
-
-To upgrade OpenTUI, run `bun update @opentui/core` in `bootstrap/tui`, commit
-`bun.lock`, and rerun the Bun suite. `@opentui/core` 0.9.19 declares Bun 1.3.14
-or later; it also ran here on Bun 1.3.13.
+links, and any mention in this guide. When you change an output line that the screen
+reads (`[N/M] task`, `[OK] task complete`, `Conflicts: N`), update `screen.go` and its test.

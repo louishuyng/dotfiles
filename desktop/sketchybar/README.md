@@ -6,16 +6,16 @@ This is an adaptation of [garamnohhh/sketchybar-island](https://github.com/garam
 
 ## Setup
 
-Keep `~/.config/sketchybar` symlinked to this directory. Install the dependencies and build the helpers from this directory:
+Keep `~/.config/sketchybar` symlinked to this directory. Install the dependencies and build the helpers from the repo root:
 
 ```sh
 brew install media-control coreutils
 brew install --cask font-jetbrains-mono font-jetbrains-mono-nerd-font
-bash helper/build.sh
+bash bootstrap/bootstrap.sh helpers
 sketchybar --reload
 ```
 
-SketchyBar, Spaceman, `~/.local/bin/dotbin` and Xcode Command Line Tools must already be installed; the `desktop` [bootstrap task](../../bootstrap/README.md) does all of it. Compiled helpers are ignored by Git and must be rebuilt on a new Mac. Do not run the upstream installer: it replaces the dotfiles symlink.
+SketchyBar, Spaceman, `~/.local/bin/dotbin` and Xcode Command Line Tools must already be installed; the `desktop` [bootstrap task](../../bootstrap/README.md) does all of it. Compiled helpers are ignored by Git and must be rebuilt on a new Mac. `bash bootstrap/bootstrap.sh icons` builds the newest app font and icon map. Do not run the upstream installer: it replaces the dotfiles symlink.
 
 Edit [config.sh](config.sh) for appearance and personal settings. It is read as plain `NAME=value` lines, not run, so shell code in it has no effect. The theme follows macOS appearance; Rectangle auto-maximize is disabled because Spaceman manages windows. The ports popup searches processes under the home directory.
 

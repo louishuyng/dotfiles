@@ -44,3 +44,9 @@ Restore replaced configs from the printed backup directory as described in
 Revert the repository change to restore the previous entry points. Do not execute
 the old scripts as a rollback: their deletion and unconditional machine changes
 are the reason for this decision.
+
+## Update, 2026-12-24
+
+The installer is a Go program behind one entry script; see
+[ADR 0013](0013-blood-for-helpers.md#update-2026-12-24-bootstrap-in-go). The rules above
+about previews, backups and explicit tasks still hold.

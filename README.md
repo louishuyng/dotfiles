@@ -90,6 +90,6 @@ limits, and manual steps.
 
 1. Put the config in the folder the
    [placement table](docs/architecture.md#where-a-new-config-goes) names.
-2. Add its task to `bootstrap/setup.sh`, following
+2. Add its task to `bootstrap/tasks.go`, following
    [Maintain the bootstrap](bootstrap/README.md#maintain-the-bootstrap).
 3. Run the [checks](docs/architecture.md#checks).

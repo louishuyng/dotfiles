@@ -3,7 +3,7 @@
 Where each config lives, where it is linked on the machine, and where a new one
 goes. Read this before you add, move, or remove a folder.
 
-The repo holds the source of every config. [bootstrap/setup.sh](../bootstrap/setup.sh)
+The repo holds the source of every config. The [bootstrap program](../bootstrap/README.md)
 links each source into the home directory, and each tool reads its config from
 there. Nothing is copied: an edit in the repo takes effect the next time the tool
 reads its config.
@@ -11,7 +11,7 @@ reads its config.
 ```mermaid
 flowchart LR
   repo["Repo folders<br/>shell, terminals, nvim, ..."]
-  engine["bootstrap/setup.sh<br/>one task per tool"]
+  engine["bootstrap<br/>one task per tool"]
   xdg["~/.config/NAME"]
   home["~/.NAME"]
   app["~/Library/<br/>Application Support"]
@@ -51,9 +51,9 @@ which language it uses. The decision is recorded in
 | [`tests/`](../tests/README.md) | Checks for configs that live in other folders | not linked | n/a |
 | [`docs/`](README.md) | This guide, ADRs, plans, key-binding references, images | not linked | n/a |
 
-The exact link for every file is the `config` and `link_file` lines in
-`apply_task` in [bootstrap/setup.sh](../bootstrap/setup.sh). That function is the
-source of truth; this table is a summary.
+The exact link for every file is a `link` line of a task in `bootstrap/tasks_*.go`,
+listed in [bootstrap/tasks.go](../bootstrap/tasks.go). Those lines are the source of
+truth; this table is a summary.
 
 ## Where a new config goes
 
@@ -105,13 +105,12 @@ location:
 
 | Check | Command | Covers |
 | --- | --- | --- |
-| Bootstrap engine | `bash bootstrap/tests/setup.sh` | Every task previews on every platform; links, backups, failures |
-| Setup screen | `(cd bootstrap/tui && bun test)` | The screen's arguments and reports |
+| Bootstrap | `(cd bootstrap && go vet . && go test .)` | Every task previews on every platform; links, backups, failures, the setup screen |
 | Live links | `bash bootstrap/bootstrap.sh --tasks ID --links-only --dry-run` | `Conflicts: 0` means the machine matches the repo |
 | `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, the status formatting, and the pickers' parsing |
 | Agent Hub server | `(cd ai/agent-hub && go vet ./... && go test ./...)` | Config edits, sync, usage, hooks, and the HTTP API, on temporary homes |
 | Agent Hub UI | `(cd ai/agent-hub && npm run build)` | Types and the production build |
 | Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The Pi companion and the shared-hook adapters |
 | Shell and terminal configs | `bats -r tests` | Fish functions, Herdr config, `dotbin` commands |
-| Docs | `bash tests/docs/links.sh` | Every relative Markdown link resolves |
+| Docs | `go run tests/docs/links.go` | Every relative Markdown link resolves |
 | Neovim | `nvim --headless +qa` and `stylua --check nvim/` | Startup and formatting |
