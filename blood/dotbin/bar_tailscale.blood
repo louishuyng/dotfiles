@@ -1,0 +1,101 @@
+/// Tailscale cell and its popup of devices. Tailscale's own settings are never changed here.
+namespace dotbin
+
+const TAILSCALE_WIDTH: i64 = 336
+const TAILSCALE_ROWS: u64 = 9
+
+fn tailscale_program() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    find_program("tailscale", ["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"])
+}
+
+fn show_tailscale(bar: Bar) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let .Some(program) = tailscale_program() else {
+        let _ = sketchybar(["--set", "ts", "drawing=off"])
+        return
+    }
+    let status = parse_json(run_within(program, ["status", "--json"], 5) ?? "") ?? empty_object()
+    let (state, network) = split_once(tailscale_state(status).trim(), "\t")
+    let on = state == "Running"
+    let _ = sketchybar(["--set", "ts", "drawing=on", "icon.background.image=${bar.cache}/px/ts_${if on { "on" } else { "off" }}.png"])
+    let rows = tailscale_popup_rows(bar, status, on)
+    draw_popup(bar, "ts", "TAILSCALE", rows, PopupLook { width: TAILSCALE_WIDTH })
+    decorate_tailscale(bar, status, on, network)
+}
+
+fn tailscale_popup_rows(bar: Bar, status: std.json.Value, on: bool) -> Vec<PopupRow> {
+    let colors = bar.theme
+    let rows: Vec<PopupRow> = [popup_row("status", if on { "connected" } else { "off" }, if on { colors.text } else { colors.text3 }, "")]
+    if on {
+        for line in tailscale_rows(status).split("\n") {
+            let fields = line.split("\t")
+            if fields.len() < 5 {
+                continue
+            }
+            let name = keep_spaces(fields[0])
+            if fields[3] == "1" {
+                rows.push(popup_row("●", name, colors.text, device_click(fields[1], fields[2], fields[4])))
+            } else {
+                rows.push(popup_row("○", name, colors.text3, ""))
+            }
+        }
+    }
+    while rows.len() < TAILSCALE_ROWS {
+        rows.push(hidden_row())
+    }
+    rows.push(popup_row("open", keep_spaces("admin ↗"), colors.text2, "open \"https://login.tailscale.com/admin\""))
+    rows
+}
+
+/// A Mac with screen sharing opens over VNC; any other online device copies its address.
+fn device_click(address: str, role: str, vnc: str) -> str {
+    if !vnc.is_empty() {
+        "open ${shell_quote("vnc://$vnc")}"
+    } else if role == "peer" {
+        "printf %s ${shell_quote(address)} | pbcopy"
+    } else {
+        ""
+    }
+}
+
+fn decorate_tailscale(bar: Bar, status: std.json.Value, on: bool, network: str) needs { std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let args: Vec<str> = []
+    for i in 0..TAILSCALE_ROWS + 1 {
+        set(mut args, "ts.p.$i", ["icon.y_offset=-1", "background.image.drawing=off"])
+    }
+    for i in 2..TAILSCALE_ROWS {
+        set(mut args, "ts.p.$i", ["label.font=$BAR_FONT:Regular:12.0", "icon.background.image.drawing=off"])
+    }
+    // Row 1 is this Mac.
+    set(mut args, "ts.p.1", ["label.font=$BAR_FONT:${if on { "Bold" } else { "Regular" }}:12.0"])
+    if on && !network.is_empty() {
+        set_right_text(mut args, bar, "ts.p.0", TAILSCALE_WIDTH, network, colors.text3)
+    }
+    for line in tailscale_vnc(status).split("\n") {
+        let (row, name) = split_once(line, " ")
+        if !row.is_empty() {
+            // The row's own background image holds the address, so the arrow goes on the icon's.
+            let arrow = text_image(bar, "↗", colors.text2)
+            set(mut args, "ts.p.$row", [
+                "icon.background.drawing=on", "icon.background.color=$CLEAR", "icon.background.image=$arrow",
+                "icon.background.image.scale=0.5", "icon.background.image.drawing=on", "icon.background.image.y_offset=-1",
+                "icon.background.image.padding_left=${64 + text_width(name) + 7}",
+            ])
+        }
+    }
+    let i: u64 = 1
+    for line in tailscale_devices(status).split("\n") {
+        let (address, online) = split_once(line, "\t")
+        if address.is_empty() {
+            continue
+        }
+        if online == "1" {
+            set(mut args, "ts.p.$i", ["icon.color=${colors.accent}"])
+            set_right_text(mut args, bar, "ts.p.$i", TAILSCALE_WIDTH, address, colors.text2)
+        } else {
+            set_right_text(mut args, bar, "ts.p.$i", TAILSCALE_WIDTH, "offline", colors.text3)
+        }
+        i += 1
+    }
+    let _ = sketchybar(args)
+}

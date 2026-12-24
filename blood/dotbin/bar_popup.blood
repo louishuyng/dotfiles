@@ -1,0 +1,256 @@
+/// Popups under the bar's items. Rows are built while a popup is closed; a click only opens and closes.
+///
+/// Row keys: "_" is one line of text, "=" a calendar cell row, "~" a hidden row that keeps the count fixed.
+namespace dotbin
+
+const POPUP_PARENTS: [str; 14] = ["cpu.ul", "pilo.ul", "bat", "agent", "ports", "ts", "docker", "ci", "media", "vol.ul", "cal", "wifi", "clock", "front_app"]
+const NO_BREAK_SPACE: str = "\u{A0}"
+const CLEAR: str = "0x00000000"
+
+struct PopupRow {
+    key: str
+    value: str
+    color: str = ""
+    /// Shell command for a click; it closes the popup first unless it starts with "@".
+    click: str = ""
+    right_click: str = ""
+}
+
+struct PopupLook {
+    /// 0 leaves the row width to SketchyBar.
+    width: i64 = 0
+    key_width: i64 = 64
+    /// Settings sent in the same command as the rows, so no half-drawn frame shows.
+    extra: Vec<str> = []
+    /// Send `extra` even when the rows are the ones already drawn.
+    refresh_extra: bool = false
+}
+
+fn popup_row(key: str, value: str, color: str, click: str) -> PopupRow {
+    PopupRow { key: key.clone(), value: value.clone(), color: color.clone(), click: click.clone() }
+}
+
+fn hidden_row() -> PopupRow {
+    PopupRow { key: "~", value: "." }
+}
+
+fn sketchybar(args: Vec<str>) -> bool needs { std.sys.Process } {
+    if args.is_empty() {
+        return true
+    }
+    status_of("sketchybar", args) == 0
+}
+
+/// Appends `--set ITEM PROPERTIES…`.
+fn set(mut args: Vec<str>, item: str, properties: Vec<str>) {
+    args.push("--set")
+    args.push(item.clone())
+    append(mut args, properties)
+}
+
+/// SketchyBar trims leading spaces and wraps at plain ones.
+fn keep_spaces(text: str) -> str {
+    text.replace(" ", NO_BREAK_SPACE)
+}
+
+/// The item whose background is the underline of `parent`'s popup.
+fn underline_of(parent: str) -> str {
+    if parent == "bat" || parent == "agent" { "$parent.u" } else { parent.clone() }
+}
+
+fn Bar.open_popup(bar: Bar) -> str needs { std.sys.Fs } {
+    bar.cached("popup_open")
+}
+
+/// Closes every popup but `keep`, sending `more` in the same command.
+fn close_popups(bar: Bar, keep: str, more: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
+    let was_open = bar.open_popup()
+    if was_open == "clock" && keep != "clock" {
+        // The next open starts at this month again.
+        bar.forget("popup_open")
+        spawn_detached(bar.program, ["bar", "clock"])
+    }
+    let args: Vec<str> = []
+    for parent in POPUP_PARENTS {
+        if parent != keep {
+            set(mut args, parent, ["popup.drawing=off"])
+            set(mut args, underline_of(parent), ["background.drawing=off"])
+        }
+    }
+    if keep.is_empty() {
+        bar.forget("popup_open")
+    }
+    append(mut args, more)
+    let _ = sketchybar(args)
+    let _ = status_of("pkill", ["-x", "clickaway"])
+}
+
+fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
+    if bar.open_popup() == parent {
+        close_popups(bar, "", [])
+        return
+    }
+    let args: Vec<str> = []
+    if parent == "cpu.ul" || parent == "pilo.ul" {
+        // Clicking a circle raises its window over the underline; moving the underline rebuilds the order.
+        append(mut args, ["--move", parent.clone(), "after", parent[..parent.len() - 3].clone()])
+    }
+    if parent == "media" {
+        // The elapsed time ticks every 2 s while the popup shows.
+        bar.store("media_sig.fast", "")
+        set(mut args, "media", ["update_freq=2"])
+    }
+    set(mut args, parent, ["popup.drawing=on"])
+    set(mut args, underline_of(parent), ["background.drawing=on"])
+    close_popups(bar, parent, args)
+    bar.store("popup_open", "$parent\n")
+    spawn_detached("${bar.config_dir}/helper/clickaway", [bar.command("close")])
+}
+
+/// The row fields as one line, which is also how the last drawn rows are remembered.
+fn row_line(row: PopupRow) -> str {
+    let line = "${row.key}\t${row.value}\t${row.color}\t${row.click}"
+    if !row.right_click.is_empty() {
+        line.push("\t${row.right_click}")
+    }
+    line
+}
+
+/// Items SketchyBar has in `parent`'s popup now; none when the query fails.
+fn items_in_popup(parent: str) -> Option<Vec<str>> needs { std.sys.Process } {
+    let names = popup_items(run("sketchybar", ["--query", parent.clone()]))?
+    if names.is_empty() { .Some([]) } else { .Some(names.split("\n")) }
+}
+
+fn draw_popup(bar: Bar, parent: str, title: str, rows: Vec<PopupRow>, look: PopupLook) needs { std.sys.Fs, std.sys.Process } {
+    if bar.booting {
+        return
+    }
+    let .Some(items) = items_in_popup(parent) else { return }
+    let lines: Vec<str> = []
+    for row in rows {
+        lines.push(row_line(row))
+    }
+    let drawn = "$title\n${std.text.join(lines, "\n")}"
+    // A caller's own item in the popup, such as the volume slider, is not one of the rows.
+    let own: u64 = 0
+    for item in items {
+        if item.starts_with("$parent.p.") {
+            own += 1
+        }
+    }
+    let same_count = own == rows.len() + 4
+    if same_count && read_file("${bar.cache}/popup.$parent") == .Some(drawn.clone()) {
+        if look.refresh_extra {
+            let _ = sketchybar(look.extra)
+        }
+        return
+    }
+    let args: Vec<str> = []
+    if !same_count {
+        remove_items(items)
+        for name in ["a", "t", "g"] {
+            append(mut args, ["--add", "item", "$parent.p.$name", "popup.$parent"])
+        }
+        for i in 0..rows.len() {
+            append(mut args, ["--add", "item", "$parent.p.$i", "popup.$parent"])
+        }
+        append(mut args, ["--add", "item", "$parent.p.z", "popup.$parent"])
+    }
+    set_frame(mut args, bar.theme, parent, title)
+    for i in 0..rows.len() {
+        set(mut args, "$parent.p.$i", row_properties(bar, rows[i], look))
+    }
+    append(mut args, look.extra)
+    let _ = sketchybar(args)
+    bar.store("popup.$parent", drawn)
+}
+
+fn remove_items(items: Vec<str>) needs { std.sys.Process } {
+    let args: Vec<str> = []
+    for item in items {
+        append(mut args, ["--remove", item.clone()])
+    }
+    let _ = sketchybar(args)
+}
+
+/// A row is as tall as its drawn background, so spacers draw a transparent one.
+fn spacer_properties(height: i64) -> Vec<str> {
+    ["icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=$CLEAR", "background.height=$height"]
+}
+
+fn set_frame(mut args: Vec<str>, theme: Theme, parent: str, title: str) {
+    let shown = if title.is_empty() { "drawing=off" } else { "drawing=on" }
+    set(mut args, "$parent.p.a", spacer_properties(6))
+    set(mut args, "$parent.p.z", spacer_properties(6))
+    set(mut args, "$parent.p.g", spacer_properties(6))
+    args.push(shown.clone())
+    set(mut args, "$parent.p.t", [
+        shown, "icon=$title", "icon.font=$BAR_FONT:Bold:11.0", "icon.color=${theme.text2}",
+        "icon.padding_left=12", "icon.padding_right=12", "label.drawing=off",
+        "background.drawing=on", "background.color=$CLEAR", "background.height=24",
+    ])
+}
+
+fn row_properties(bar: Bar, row: PopupRow, look: PopupLook) -> Vec<str> {
+    let one_text = row.key == "_" || row.key == "="
+    let indent: i64 = match row.key {
+        "_" => 12
+        "=" => 5
+        _ => 0
+    }
+    let color = if row.color.is_empty() { bar.theme.text } else { row.color }
+    let properties: Vec<str> = [
+        if row.key == "~" { "drawing=off" } else { "drawing=on" },
+        if one_text { "icon.drawing=off" } else { "icon.drawing=on" },
+        "label.padding_left=$indent", "label.max_chars=0",
+    ]
+    if look.width > 0 {
+        properties.push("width=${look.width}")
+    }
+    append(mut properties, [
+        "icon=${row.key}", "icon.width=${look.key_width}", "icon.padding_left=12", "icon.color=${bar.theme.text3}",
+        "label=${row.value}", "label.color=$color", "label.padding_right=12",
+        "background.drawing=on", "background.color=$CLEAR", "background.height=24",
+        "click_script=${click_script(bar, row)}",
+    ])
+    properties
+}
+
+fn click_script(bar: Bar, row: PopupRow) -> str {
+    let close = bar.command("close")
+    let left = if row.click.starts_with("@") {
+        row.click[1..].clone()
+    } else if row.click.is_empty() {
+        ""
+    } else {
+        "${row.click}; $close"
+    }
+    if row.right_click.is_empty() {
+        return left
+    }
+    let otherwise = if left.is_empty() { ":" } else { left }
+    "if [ \"$$BUTTON\" = right ]; then $close; ${row.right_click}; else $otherwise; fi"
+}
+
+/// A cell's new text; the colour is left alone when empty.
+struct CellLabel {
+    item: str
+    text: str
+    color: str
+}
+
+/// Changes cell texts and slides their widths there, so the cells beside them do not jump.
+fn slide_labels(bar: Bar, labels: Vec<CellLabel>) needs { std.sys.Process } {
+    let args: Vec<str> = []
+    for label in labels {
+        set(mut args, label.item, ["label=${label.text}", "label.color=${label.color}"])
+    }
+    if !bar.booting {
+        append(mut args, ["--animate", "tanh", "12"])
+    }
+    for label in labels {
+        set(mut args, label.item, ["label.width=${text_width(label.text)}"])
+    }
+    let _ = sketchybar(args)
+}

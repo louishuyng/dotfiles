@@ -1,0 +1,94 @@
+/// Battery popup, and the switch that keeps the Mac awake with its lid closed.
+namespace dotbin
+
+struct Battery {
+    percent: Option<i64>
+    on_ac: bool
+    /// "full", "charging", "ac" or "battery".
+    state: str
+    /// "H:MM" left, when macOS has an estimate.
+    remaining: str
+}
+
+fn parse_battery(text: str) -> Battery {
+    let percent: Option<i64> = .None
+    let remaining = ""
+    let all = words(text)
+    for i in 0..all.len() {
+        let word = all[i].trim_matches(";")
+        if percent.is_none() && word.ends_with("%") {
+            percent = parse_integer(word[..word.len() - 1])
+        }
+        if all.get_cloned(i + 1) == .Some("remaining") && word.contains(":") {
+            remaining = word.clone()
+        }
+    }
+    let on_ac = text.contains("'AC Power'")
+    let state = if text.contains("charged") || (on_ac && (percent ?? 0) >= 100) {
+        "full"
+    } else if text.contains("; charging") {
+        "charging"
+    } else if on_ac {
+        "ac"
+    } else {
+        "battery"
+    }
+    Battery { percent: percent, on_ac: on_ac, state: state, remaining: remaining }
+}
+
+fn or_dash(text: str) -> str {
+    if text.is_empty() { "—" } else { text.clone() }
+}
+
+fn show_battery(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let battery = parse_battery(run("pmset", ["-g", "batt"]))
+    let level = if (battery.percent ?? 0) <= 20 { colors.err } else { colors.text }
+    let (power, power_color, left, left_color) = match battery.state {
+        "full" => ("AC  full", colors.text.clone(), "—", colors.text2.clone())
+        "charging" => ("AC  charging", colors.accent.clone(), "${or_dash(battery.remaining)} until full", colors.text.clone())
+        "ac" => ("AC", colors.text.clone(), "—", colors.text2.clone())
+        _ => ("battery", colors.text.clone(), if battery.remaining.is_empty() { "calculating" } else { battery.remaining.clone() }, level.clone())
+    }
+    let awake = awake_pid(bar).is_some()
+    let percent = if battery.percent is .Some(n) { "$n%" } else { "—%" }
+    let rows: Vec<PopupRow> = [
+        popup_row("charge", percent, level, "")
+        popup_row("power", keep_spaces(power), power_color, "")
+        popup_row("left", keep_spaces(left), left_color, "")
+        popup_row(
+            "lid",
+            keep_spaces(if awake { "stays awake when closed" } else { "sleeps when closed" }),
+            if awake { colors.text } else { colors.text2 },
+            "@${bar.command("lid")}",
+        )
+        popup_row("open", keep_spaces("Battery Settings ↗"), colors.text2, "open \"x-apple.systempreferences:com.apple.Battery-Settings.extension\"")
+    ]
+    draw_popup(bar, "bat", "BATTERY", rows, PopupLook {})
+    // A popup draws the left cell 1 pt above the value.
+    let args: Vec<str> = []
+    for i in 0..rows.len() {
+        set(mut args, "bat.p.$i", ["icon.y_offset=-1"])
+    }
+    let _ = sketchybar(args)
+}
+
+/// The running `caffeinate` this bar started.
+fn awake_pid(bar: Bar) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let pid = bar.cached("caffeinate.pid")
+    if parse_integer(pid).is_some() && run("ps", ["-o", "comm=", "-p", pid.clone()]).contains("caffeinate") {
+        return .Some(pid)
+    }
+    .None
+}
+
+fn toggle_lid(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if awake_pid(bar) is .Some(pid) {
+        let _ = status_of("kill", [pid])
+        bar.forget("caffeinate.pid")
+    } else if start_detached("caffeinate", ["-dims"]) is .Some(pid) {
+        bar.store("caffeinate.pid", "$pid\n")
+        std.sys.Clock.sleep(std.time.millis(200))
+    }
+    show_battery(bar)
+}

@@ -135,6 +135,27 @@ fn run_with_input(program: str, args: Vec<str>, input: str, seconds: u64) -> Opt
 
 /// Fire and forget: terminal-notifier can hang, and the status bar must never wait.
 fn spawn_detached(program: str, args: Vec<str>) needs { std.sys.Process } {
+    let _ = start_detached(program, args)
+}
+
+/// Starts a command that outlives this one, with `extra` NAME=VALUE pairs in its environment; its pid.
+fn start_with_env(program: str, args: Vec<str>, extra: Vec<str>) -> Option<u32> needs { std.sys.Env, std.sys.Process } {
+    let cmd = quiet_command(program, args)
+    let env: Vec<str> = []
+    for entry in std.sys.Env.vars() {
+        env.push("${entry.0}=${entry.1}")
+    }
+    append(mut env, extra)
+    cmd.env = .Some(env)
+    detach(cmd)
+}
+
+/// Starts a command that outlives this one; its pid.
+fn start_detached(program: str, args: Vec<str>) -> Option<u32> needs { std.sys.Process } {
+    detach(quiet_command(program, args))
+}
+
+fn detach(cmd: std.sys.Command) -> Option<u32> needs { std.sys.Process } {
     let options = std.sys.SpawnOptions {
         stdin: .Null
         stdout: .Null
@@ -143,29 +164,27 @@ fn spawn_detached(program: str, args: Vec<str>) needs { std.sys.Process } {
         reset_sigpipe: true
         detached: true
     }
+    let started: Option<u32> = .None
     let _ = try {
-        let child = std.sys.spawn_io(quiet_command(program, args), options)?
+        let child = std.sys.spawn_io(cmd, options)?
         // Only Windows can refuse to let go of a child.
         match move std.sys.IoChild.detach(move child) {
-            .Ok(_) => {}
+            .Ok(pid) => {
+                started = .Some(pid)
+            }
             .Err(refused) => {
                 let std.sys.IoDetachError { child: kept, .. } = move refused
                 std.sys.IoChild.abort(move kept)
             }
         }
     }
+    started
 }
 
 fn stdin_text() -> str needs { std.sys.Stdio } {
     let bytes = std.bytes.Bytes.new()
     while (std.sys.Stdio.read_in(mut bytes) ?? 0) > 0 {}
     bytes.to_str() ?? ""
-}
-
-fn stdin_lossy() -> str needs { std.sys.Stdio } {
-    let bytes = std.bytes.Bytes.new()
-    while (std.sys.Stdio.read_in(mut bytes) ?? 0) > 0 {}
-    std.text.from_utf8_lossy(bytes)
 }
 
 fn read_file(path: str) -> Option<str> needs { std.sys.Fs } {
@@ -189,6 +208,21 @@ fn home_path(relative: str) -> str needs { std.sys.Env } {
 /// `path` with a leading "~" replaced by the home folder.
 fn expand_home(path: str) -> str needs { std.sys.Env } {
     if path.starts_with("~") { "${env_or("HOME", "")}${path[1..]}" } else { path.clone() }
+}
+
+/// A program on PATH, else the first of `elsewhere` that exists: SketchyBar starts with a short PATH.
+fn find_program(name: str, elsewhere: Vec<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let places: Vec<str> = []
+    for folder in env_or("PATH", "").split(":") {
+        places.push("$folder/$name")
+    }
+    append(mut places, elsewhere)
+    for place in places {
+        if stat_target(place).is_some() {
+            return .Some(place.clone())
+        }
+    }
+    .None
 }
 
 fn base_name(path: str) -> str {

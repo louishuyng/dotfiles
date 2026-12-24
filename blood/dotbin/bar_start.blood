@@ -1,0 +1,167 @@
+/// Builds the whole bar: desktop/sketchybar/sketchybarrc runs `dotbin bar start`.
+///
+/// The bar is built far off the screen and moved into place once its items have their first values.
+namespace dotbin
+
+/// Sizes that depend on the style and the screen.
+struct BarLayout {
+    /// One flat strip from edge to edge instead of rounded islands.
+    flat: bool
+    height: i64
+    notch_width: i64
+}
+
+const LOG_LIMIT: u64 = 52_428_800
+const FIRST_VALUES_MS: u64 = 2000
+
+/// `color` with its alpha set to a percentage.
+fn with_opacity(color: str, percent: i64) -> str {
+    let digits = "0123456789abcdef"
+    let alpha = (std.num.clamp(percent, 0, 100) * 255 / 100).to_u64()
+    "0x${digits[alpha / 16..alpha / 16 + 1]}${digits[alpha % 16..alpha % 16 + 1]}${color[4..]}"
+}
+
+/// launchd never rotates the bar's logs, and they once reached 8 GB.
+fn trim_logs() needs { std.sys.Fs } {
+    for name in ["out", "err"] {
+        let path = "/opt/homebrew/var/log/sketchybar/sketchybar.$name.log"
+        if stat_target(path) is .Some(found) && found.len > LOG_LIMIT {
+            // In place: launchd keeps writing to the file it has open.
+            let _ = try std.sys.Fs.write(path, [])
+        }
+    }
+}
+
+/// Records of the last run: a popup left as open would eat the first click.
+fn forget_last_run(bar: Bar) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(bar.cache) ?? [] {
+        if entry.name.starts_with("popup.") {
+            bar.forget(entry.name)
+        }
+    }
+    for name in ["popup_open", "front_app.last", "spaces.n", "media_le", "appmenu/ready"] {
+        bar.forget(name)
+    }
+}
+
+fn start_bar() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = ensure_folder(home_path(".cache/sketchybar"))
+    // The colours come from this record, so it has to be right before anything loads them.
+    let _ = try std.sys.Fs.write_atomic(home_path(".cache/sketchybar/theme"), "${appearance_name()}\n")
+    let bar = load_bar()
+    trim_logs()
+    forget_last_run(bar)
+    let flat = bar.setting("BAR_STYLE", "") == "omarchy"
+    let layout = BarLayout {
+        flat: flat
+        height: bar.number("NOTCH_H", 28) + if flat { 4 } else { 0 }
+        notch_width: measure_display(bar).notch_width
+    }
+    build_bar(bar, layout)
+    fill_first_values(bar)
+    let _ = sketchybar(["--bar", "y_offset=${bar_offset(layout)}"])
+    let _ = sketchybar(["--update"])
+    bar.store("displays", "${display_setup()}\n")
+    for name in ["watch-spaces", "watch-media", "watch-rex", "watch-herdr", "blink"] {
+        start_loop(bar, name)
+    }
+    start_loop(bar, "cat")
+    if flat {
+        start_loop(bar, "logo")
+    }
+    watch_audio(bar)
+    bar.store("ready", "${wall_seconds().to_i64()}\n")
+}
+
+fn bar_offset(layout: BarLayout) -> i64 {
+    if layout.flat { 0 } else { ISLAND_GAP }
+}
+
+fn build_bar(bar: Bar, layout: BarLayout) needs { std.sys.Fs, std.sys.Process } {
+    let _ = sketchybar(frame_args(bar, layout))
+    draw_pictures(bar)
+    draw_discs(bar)
+    let args: Vec<str> = []
+    add_defaults(mut args, bar)
+    add_events(mut args, bar)
+    add_left_items(mut args, bar, layout)
+    add_volume_items(mut args, bar, layout)
+    add_media_items(mut args, bar, layout)
+    add_right_items(mut args, bar)
+    add_tool_items(mut args, bar)
+    add_brackets(mut args, bar, layout)
+    if layout.flat {
+        flatten_items(mut args, bar)
+        add_dividers(mut args, bar, layout)
+    }
+    add_capsules(mut args, bar, layout)
+    add_popup_frames(mut args, bar)
+    add_click_shield(mut args, layout)
+    let _ = sketchybar(args)
+}
+
+/// The bar itself, out of sight: a hidden one would not give its items the places the media island is measured from.
+fn frame_args(bar: Bar, layout: BarLayout) -> Vec<str> {
+    let position = bar.setting("BAR_POSITION", "top")
+    let away: i64 = if position == "bottom" { -4000 } else { 4000 }
+    let color = if layout.flat { with_opacity(bar.theme.bg, bar.number("BAR_OPACITY", 100)) } else { CLEAR }
+    let height = if layout.flat { layout.height } else { bar.number("BAR_H", layout.height) }
+    [
+        "--bar", "position=$position", "height=$height", "notch_display_height=${layout.height}", "color=$color",
+        "blur_radius=0", "border_width=0", "corner_radius=0", "shadow=off", "margin=${bar_offset(layout)}", "y_offset=$away",
+        "padding_left=0", "padding_right=0", "notch_width=${layout.notch_width}", "display=${bar.setting("BAR_DISPLAY", "main")}", "topmost=window",
+    ]
+}
+
+/// The spinning disc: eight turns in the accent colour, and one each for paused and idle.
+fn draw_discs(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
+    let folder = "${bar.cache}/disc"
+    let draw = "${bar.config_dir}/helper/discpng"
+    let _ = ensure_folder("$folder/play")
+    let _ = ensure_folder("$folder/tmp")
+    let _ = status_of(draw, [bar.theme.accent.clone(), "18", "8", "$folder/play"])
+    for (name, color) in [("paused", bar.theme.text3.clone()), ("idle", bar.theme.line.clone())] {
+        let _ = status_of(draw, [color.clone(), "18", "1", "$folder/tmp"])
+        let _ = try std.sys.Fs.rename("$folder/tmp/disc-0.png", "$folder/$name.png")
+    }
+}
+
+/// Each cell runs once, all together. They set only what shows on the bar: popups wait for the update after it.
+fn fill_first_values(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let boot = bar.clone()
+    boot.booting = true
+    let started: Vec<str> = []
+    for (item, cell, sender) in [
+        ("clock", "clock-tick", "forced"), ("wifi", "wifi", "routine"), ("bat", "bat", "forced"), ("agent", "agents", "forced"),
+        ("cpu", "system", "forced"), ("pilo", "pilo", "forced"), ("ts", "ts", "forced"), ("ports", "ports", "forced"),
+        ("vol", "volume", "forced"), ("docker", "docker", "forced"), ("ci", "ci", "forced"),
+    ] {
+        let extra: Vec<str> = ["SB_BOOT=1", "NAME=$item", "SENDER=$sender"]
+        if start_with_env(bar.program, ["bar", cell.clone()], extra) is .Some(pid) {
+            started.push("$pid")
+        }
+    }
+    show_workspace(boot)
+    show_front_app(boot, "front_app_switched")
+    let waited: u64 = 0
+    while waited < FIRST_VALUES_MS && any_alive(started) {
+        sleep_ms(20)
+        waited += 20
+    }
+    with_left_lock(boot) { => fill_media(boot, shown_track(boot).1, .None) }
+}
+
+fn any_alive(pids: Vec<str>) -> bool needs { std.sys.Process } {
+    for pid in pids {
+        if is_alive(pid) {
+            return true
+        }
+    }
+    false
+}
+
+/// Mute and a change of output send no event, so helper/audio watches CoreAudio and runs the volume cell.
+fn watch_audio(bar: Bar) needs { std.sys.Process } {
+    let _ = status_of("pkill", ["-f", "^/[^ ]*/helper/audio watch"])
+    spawn_detached("${bar.config_dir}/helper/audio", ["watch", "SENDER=routine NAME=vol ${bar.command("volume")}"])
+}

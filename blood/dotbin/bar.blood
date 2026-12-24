@@ -1,0 +1,92 @@
+/// `dotbin bar …`: the SketchyBar items in desktop/sketchybar. SketchyBar runs these on its events
+/// and clicks, with the item in NAME and the event in SENDER.
+namespace dotbin
+
+const BAR_USAGE: str = "usage: dotbin bar CELL | popup PARENT | close | rows PARENT TITLE <rows"
+
+fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.get_cloned(0) == .Some("start") {
+        start_bar()
+        return 0
+    }
+    let bar = load_bar()
+    let sender = setting("SENDER", "")
+    let first = args.get_cloned(1) ?? ""
+    match args.get_cloned(0) ?? "" {
+        "popup" => toggle_popup(bar, first)
+        "close" => close_popups(bar, "", [])
+        "rows" => draw_popup(bar, first, args.get_cloned(2) ?? "", parse_rows(stdin_text()), PopupLook {})
+        "theme" => reload_for_theme(bar, sender)
+        "automax" => maximize_new_window(bar)
+        "cwd" => show_folder(bar)
+        "ci" => show_ci(bar)
+        "docker" => show_containers(bar)
+        "calendar" => show_next_event(bar)
+        "bat" => show_battery(bar)
+        "lid" => toggle_lid(bar)
+        "ts" => show_tailscale(bar)
+        "ports" => show_ports(bar)
+        "free-port" => free_port(bar, first)
+        "wifi" => show_wifi(bar, sender)
+        "open-wifi" => open_wifi(bar)
+        "join-wifi" => join_wifi(bar, first, args.get_cloned(2) ?? "")
+        "volume" => show_volume(bar, sender)
+        "mute" => toggle_mute(bar)
+        "slider" => move_slider(bar, sender)
+        "system" => show_system(bar, sender)
+        "agents" => show_agents(bar)
+        "pilo" => show_pilo(bar, sender)
+        "motion" => pause_motion(sender)
+        "menu" => menu_main(bar, args)
+        "guard" => guard_popups(bar, sender)
+        "health" => check_health(bar, sender)
+        "edit-config" => edit_config(bar)
+        "edit-config-here" => edit_config_here(bar)
+        "list" => open_list(bar, first)
+        "list-here" => show_list_here(bar, first)
+        "watch-rex" | "watch-herdr" | "watch-spaces" | "watch-media" => watch_main(bar, args[0])
+        "pictures" => draw_pictures(bar)
+        "spaces" => show_workspace(bar)
+        "front-app" => show_front_app(bar, sender)
+        "media" => show_media(bar, sender)
+        "play" => control_media(bar, first)
+        "clock" => show_calendar(bar, sender, 0)
+        "month" => show_calendar(bar, "month", parse_integer(first) ?? 0)
+        "clock-tick" => {
+            let _ = draw_clock()
+            start_loop(bar, "clock-loop")
+        }
+        "clock-loop" => clock_loop(bar)
+        "blink" => blink_loop(bar)
+        "disc" => disc_loop(bar)
+        "cat" => cat_loop(bar)
+        "logo" => logo_loop(bar)
+        "pilo-anim" => pilo_loop(bar)
+        "output" => if args.len() == 4 {
+            switch_output(bar, args)
+        }
+        _ => {
+            std.sys.Stdio.eprintln(BAR_USAGE)
+            return 2
+        }
+    }
+    0
+}
+
+/// "key<TAB>value<TAB>color<TAB>click[<TAB>right click]" lines.
+fn parse_rows(text: str) -> Vec<PopupRow> {
+    let rows: Vec<PopupRow> = []
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            let fields = line.split("\t")
+            rows.push(PopupRow {
+                key: fields.get_cloned(0) ?? ""
+                value: fields.get_cloned(1) ?? ""
+                color: fields.get_cloned(2) ?? ""
+                click: fields.get_cloned(3) ?? ""
+                right_click: fields.get_cloned(4) ?? ""
+            })
+        }
+    }
+    rows
+}

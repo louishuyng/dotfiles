@@ -507,7 +507,7 @@ apply_task() {
       packages felixkratz/formulae/sketchybar media-control coreutils
       if ! $links_only; then
         run "$repo_root/desktop/sketchybar/helper/build.sh"   # Swift helpers; needs Xcode Command Line Tools
-        install_dotbin   # sketchybar plugins need it for text widths and popup queries
+        install_dotbin   # the whole bar
         install_blood_tools
       fi
       link_file "$repo_root/desktop/spaceman/config.toml" "$HOME/Library/Application Support/Spaceman/config.toml"

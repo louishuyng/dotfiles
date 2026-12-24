@@ -1,0 +1,129 @@
+/// The logos that are drawn rather than shipped: the skull, the hoodie and the DevOps loop.
+namespace dotbin
+
+const SOCKET_DARK: u32 = 0xFF101212
+const EYE_PEAK: u32 = 0xFFE6FFEA
+/// How bright the eyes are in each frame: 0 is off, 1 the accent colour, 2 near white.
+const EYE_FRAMES: [f64; 12] = [0.0, 0.6, 0.0, 0.8, 1.0, 2.0, 2.0, 1.5, 1.0, 1.0, 0.7, 0.35]
+const LOOP_SAMPLES: u64 = 1440
+const LOOP_FRAMES: u64 = 16
+const LOOP_TAIL: u64 = 60
+
+/// `share` of the way from one colour to the other.
+fn mix_colors(from: u32, to: u32, share: f64) -> u32 {
+    let mixed: u32 = 0
+    for shift in [24u32, 16, 8, 0] {
+        let a = ((from >> shift) & 0xFF).to_f64()
+        let b = ((to >> shift) & 0xFF).to_f64()
+        mixed = mixed | ((a + (b - a) * share).round_ties_even().to_u32() << shift)
+    }
+    mixed
+}
+
+fn draw_logo(bar: Bar) needs { std.sys.Fs } {
+    let folder = chosen_logo(bar).folder
+    let accent = color_of(bar.theme.accent)
+    match base_name(folder) {
+        "logo" => draw_loop(folder, accent, color_of(bar.theme.text), color_of(bar.theme.text3))
+        "logo_skull" => draw_skull(folder, SKULL_ART, accent)
+        "logo_hoodie" => draw_skull(folder, HOODIE_ART, accent)
+        _ => {}
+    }
+}
+
+fn frame_file(folder: str, frame: u64) -> str {
+    "$folder/${two_digits(frame.to_i64())}.png"
+}
+
+fn eye_color(accent: u32, light: f64) -> u32 {
+    if light <= 1.0 { mix_colors(SOCKET_DARK, accent, light) } else { mix_colors(accent, EYE_PEAK, light - 1.0) }
+}
+
+/// The palette is fixed but for the glow and the drawstrings, so the skull holds on a light bar too.
+fn skull_color(cell: u8, accent: u32, light: f64) -> u32 {
+    match cell {
+        'L' => eye_color(accent, light)
+        'k' => mix_colors(SOCKET_DARK, accent, 0.3 * light)
+        'a' => accent
+        'H' => 0xFF6B734A
+        'c' => 0xFF495435
+        'h' => 0xFF41472D
+        'm' => 0xFF252924
+        'g' => 0xFF6E7672
+        'G' => 0xFFA6ADA9
+        'T' => 0xFF2FA8A0
+        't' => 0xFFC8FFF6
+        'E' => 0xFFB5A276
+        'O' => 0xFF4A5566
+        'o' => 0xFF1B1F26
+        'S' => 0xFFE8E6DC
+        's' => 0xFFA9A79C
+        'K' => SOCKET_DARK
+        _ => 0
+    }
+}
+
+fn draw_skull(folder: str, art: [str], accent: u32) needs { std.sys.Fs } {
+    let _ = ensure_folder(folder)
+    for frame in 0..EYE_FRAMES.len() {
+        let light = EYE_FRAMES[frame]
+        save_picture(frame_file(folder, frame), picture_of(art) { c => skull_color(c, accent, light) }, 2)
+    }
+}
+
+/// Points along an infinity sign, and the length of the line up to each.
+fn loop_line() -> (Vec<(f64, f64)>, Vec<f64>) {
+    let points: Vec<(f64, f64)> = []
+    let lengths: Vec<f64> = []
+    let total: f64 = 0.0
+    for i in 0..LOOP_SAMPLES {
+        let turn = 2.0 * std.f64.PI * i.to_f64() / LOOP_SAMPLES.to_f64()
+        let divisor = 1.0 + turn.sin() * turn.sin()
+        let point = (21.0 + 20.0 * turn.cos() / divisor, 8.0 + 20.0 * turn.sin() * turn.cos() / divisor)
+        if i > 0 {
+            let before = points[i - 1]
+            let dx = point.0 - before.0
+            let dy = point.1 - before.1
+            total += (dx * dx + dy * dy).sqrt()
+        }
+        points.push(point)
+        lengths.push(total)
+    }
+    (points, lengths)
+}
+
+/// The sample nearest to a share of the whole line; going by length keeps the comet's speed even.
+fn sample_at(lengths: Vec<f64>, share: f64) -> u64 {
+    let wanted = (share - share.floor()) * lengths[lengths.len() - 1]
+    let best: u64 = 0
+    for i in 0..lengths.len() {
+        if (lengths[i] - wanted).abs() < (lengths[best] - wanted).abs() {
+            best = i
+        }
+    }
+    best
+}
+
+/// A comet running once round an infinity sign.
+fn draw_loop(folder: str, accent: u32, head: u32, stroke: u32) needs { std.sys.Fs } {
+    let _ = ensure_folder(folder)
+    let (points, lengths) = loop_line()
+    for frame in 0..LOOP_FRAMES {
+        let picture = blank_picture(44, 18)
+        for point in points {
+            paint_dot(mut picture, point, stroke)
+        }
+        let place = frame.to_f64() / LOOP_FRAMES.to_f64()
+        for i in 0..LOOP_TAIL {
+            let behind = (LOOP_TAIL - i).to_f64()
+            let point = points[sample_at(lengths, place - behind / 240.0)]
+            paint_dot(mut picture, point, mix_colors(accent, stroke, behind / LOOP_TAIL.to_f64()))
+        }
+        paint_dot(mut picture, points[sample_at(lengths, place)], head)
+        save_picture(frame_file(folder, frame), picture, 2)
+    }
+}
+
+fn paint_dot(mut picture: Picture, point: (f64, f64), color: u32) {
+    picture.fill(point.0.round_ties_even().to_u64(), point.1.round_ties_even().to_u64(), 2, 2, color)
+}

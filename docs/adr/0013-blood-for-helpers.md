@@ -42,3 +42,14 @@ shares one Herdr client and one project list between them. They run
 - Changing one of these commands now needs a build, where a script took effect on save.
 - Fish and Zsh config and `bootstrap.sh` stay shell: the first two are read by a shell, and
   the last runs before a compiler exists.
+
+## Update, 2026-12-24: the whole SketchyBar bar
+
+The bar was 51 Bash files and a Python one. It is now `dotbin bar`, and SketchyBar runs that
+binary on every event. Its commands run [1.1 to 5.2 times as fast](../performance/bar-2026-12-24.md).
+
+- `dotbin` grew from 1.1 to 1.8 MB, since the bar, the pickers and the tmux segments share it.
+- `config.sh` stays the one file to edit. It is parsed as `NAME=value` lines and never run.
+- The Swift helpers stay. They call CoreAudio, EventKit, CoreWLAN and Accessibility, which Blood
+  has no bindings for.
+- Without `dotbin` there is no bar, where before a broken script lost one cell.

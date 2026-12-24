@@ -95,8 +95,7 @@ bash bootstrap/bootstrap.sh --tasks fish --dry-run
 ```bash
 # Restart sketchybar after config changes
 sketchybar --reload
-# Or use the restart script
-~/.dotfiles/desktop/sketchybar/restart.sh
+# The bar itself is blood/dotbin/bar*.blood: rebuild dotbin first (blood/README.md)
 ```
 
 ## Bootstrap Maintenance

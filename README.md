@@ -54,6 +54,10 @@ of `dotbin`.
 
 [![Run time per command before and after replacing shell scripts: the project list drops from 125 to 57 ms, swapping Herdr panes from 61 to 18 ms](docs/images/scripts-benchmark.svg)](docs/performance/scripts-2026-12-24.md)
 
+So is the SketchyBar bar, which was 51 Bash files.
+
+[![Run time per SketchyBar command, Bash against Blood: an app switch drops from 120 to 44 ms, the battery popup from 192 to 109 ms, drawing all pictures from 155 to 30 ms](docs/images/bar-benchmark.svg)](docs/performance/bar-2026-12-24.md)
+
 ## Agent Hub, Node to Go
 
 [Agent Hub](ai/agent-hub/README.md), the local dashboard for coding agents, runs on a

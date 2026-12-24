@@ -4,7 +4,7 @@ Native helpers written in [Blood](https://blood-lang.org).
 
 | Folder | Holds | Bootstrap task |
 | --- | --- | --- |
-| `dotbin/` | Status segments of tmux and SketchyBar, and the commands bound to keys in tmux, Herdr, Rex and Cursor | `tmux`, `desktop`, `editors` |
+| `dotbin/` | Status segments of tmux, the SketchyBar bar, and the commands bound to keys in tmux, Herdr, Rex and Cursor | `tmux`, `desktop`, `editors` |
 
 | Command | Does |
 | --- | --- |
@@ -15,7 +15,8 @@ Native helpers written in [Blood](https://blood-lang.org).
 | `dotbin rex focus`, `ui` | Brings Rex to the front on a terminal; sets its flat look |
 | `dotbin issues` | Open pull requests and the Jira sprint as JSON, for the Herdr app |
 | `dotbin note`, `appearance`, `tmux-theme` | Scratch note, macOS dark mode, tmux theme |
-| `dotbin sysstat`, `agents`, `sb …` | Status segments |
+| `dotbin bar …` | The [SketchyBar](../desktop/sketchybar/README.md) bar: `bar start` builds it, the rest are its cells, popups, animations and watchers |
+| `dotbin sysstat`, `agents` | Status segments |
 
 Bootstrap installs the toolchain that `dotbin/package.blood` pins and builds
 `~/.local/bin/dotbin`. To work on it, from `blood/dotbin` (fish):
@@ -27,5 +28,6 @@ blood test
 blood build dotbin.main -o /tmp/dotbin
 ```
 
-`DOTBIN=/tmp/dotbin bats tests/tmux tests/herdr` checks that build against fake terminals. Why
+`DOTBIN=/tmp/dotbin bats tests/tmux tests/herdr` checks that build against fake terminals,
+and `DOTBIN=/tmp/dotbin python3 -m unittest discover -s tests/sketchybar` against a fake bar. Why
 Blood, and what it costs: [ADR 0013](../docs/adr/0013-blood-for-helpers.md).

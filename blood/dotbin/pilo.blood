@@ -48,10 +48,10 @@ fn app_name(name: str) -> str {
     if name == "claude-code" { "claude" } else { name.clone() }
 }
 
-fn herdr(args: Vec<str>) -> std.json.Value needs { std.sys.Process } {
+fn herdr(program: str, args: Vec<str>) -> std.json.Value needs { std.sys.Process } {
     let command = args.clone()
     command.push("--json")
-    parse_json(run_within("hc", command, 3) ?? "") ?? empty_object()
+    parse_json(run_within(program, command, 3) ?? "") ?? empty_object()
 }
 
 fn rex_agents() -> std.json.Value needs { std.sys.Env, std.sys.Process } {
@@ -59,10 +59,11 @@ fn rex_agents() -> std.json.Value needs { std.sys.Env, std.sys.Process } {
     parse_json(run_within(REX_BIN, ["--autostart=false", "do", script], 3) ?? "") ?? .Null
 }
 
-fn running_agents() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Process } {
+fn running_agents() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let rex = rex_agents()
     let now = wall_seconds()
-    agent_rows(herdr(["ls"]), rex, now) { address => herdr(["get", address.clone()]) }
+    let program = find_program("hc", [home_path(".local/bin/hc")]) ?? "hc"
+    agent_rows(herdr(program, ["ls"]), rex, now) { address => herdr(program, ["get", address.clone()]) }
 }
 
 /// Nothing when Herdr's reply is malformed, a terminal without a status when it is a plain shell.

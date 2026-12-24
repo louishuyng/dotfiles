@@ -1,0 +1,168 @@
+/// Small cells: appearance, new windows, the shell's folder, CI, Docker and the next event.
+namespace dotbin
+
+/// Reloads only when the appearance really changed; macOS sends the event more than once.
+fn reload_for_theme(bar: Bar, sender: str) needs { std.sys.Fs, std.sys.Process } {
+    if sender != "theme_change" || bar.setting("THEME", "") != "auto" {
+        return
+    }
+    let now = appearance_name()
+    if now != bar.cached("theme") {
+        bar.store("theme", "$now\n")
+        let _ = sketchybar(["--reload"])
+    }
+}
+
+fn appearance_name() -> str needs { std.sys.Process } {
+    let style = run("defaults", ["read", "-g", "AppleInterfaceStyle"]).trim().clone()
+    if style.is_empty() { "Light" } else { style }
+}
+
+/// Maximizes a window that just opened, through Rectangle.
+fn maximize_new_window(bar: Bar) needs { std.sys.Clock, std.sys.Process } {
+    if bar.setting("AUTOMAX", "1") != "1" {
+        return
+    }
+    // The window has not settled when the event arrives.
+    std.sys.Clock.sleep(std.time.millis(300))
+    let verdict = run("${bar.config_dir}/helper/newwin", [bar.setting("AUTOMAX_EXCLUDE", ""), bar.setting("AUTOMAX_INCLUDE", "")])
+    if verdict.trim() == "max" {
+        let _ = status_of("open", ["-g", "rectangle://execute-action?name=maximize"])
+    }
+}
+
+fn folder_exists(path: str) -> bool needs { std.sys.Fs } {
+    let .Some(found) = stat_target(path) else { return false }
+    found.kind is .Dir
+}
+
+fn folder_file(bar: Bar) -> str {
+    bar.setting("CWD_FILE", "${bar.cache}/cwd")
+}
+
+/// The folder and branch the shell hook reported with the shell_cwd event.
+fn show_folder(bar: Bar) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let file = folder_file(bar)
+    let folder = setting("CWD", (read_file(file) ?? "").trim().clone())
+    if folder.is_empty() || !folder_exists(folder) {
+        return
+    }
+    let _ = try std.sys.Fs.write_atomic(file, "$folder\n")
+    let shown = if folder.starts_with(bar.home) { "~${folder[bar.home.len()..]}" } else { folder }
+    let args: Vec<str> = []
+    set(mut args, "cwd", ["drawing=on", "label=$shown"])
+    let branch = current_branch(folder)
+    set(mut args, "git", if branch.is_empty() { ["drawing=off"] } else { ["drawing=on", "label=$branch"] })
+    let _ = sketchybar(args)
+}
+
+fn current_branch(folder: str) -> str needs { std.sys.Process } {
+    run("git", ["-C", folder.clone(), "branch", "--show-current"]).trim().clone()
+}
+
+/// Hides or shows a cell together with the gap on its right.
+fn show_with_gap(item: str, properties: Vec<str>) needs { std.sys.Process } {
+    let shown = if properties.is_empty() { "drawing=off" } else { "drawing=on" }
+    let args: Vec<str> = []
+    set(mut args, item, [shown.clone()])
+    append(mut args, properties)
+    set(mut args, "$item.gap", [shown])
+    let _ = sketchybar(args)
+}
+
+/// Failed CI on the shell folder's branch, and the repository's open pull requests.
+fn show_ci(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
+    let folder = (read_file(folder_file(bar)) ?? "").trim().clone()
+    if folder.is_empty() || status_of("git", ["-C", folder.clone(), "rev-parse"]) != 0 {
+        show_with_gap("ci", [])
+        return
+    }
+    let last = gh_list(folder, ["run", "list", "-L1", "--branch", current_branch(folder), "--json", "conclusion,number,url"])
+    let rows: Vec<PopupRow> = []
+    let failed = ""
+    if last.get_cloned(0) is .Some(latest) {
+        rows.push(popup_row("run", "open last run", bar.theme.err, "open ${shell_quote(text_at(latest, "url"))}"))
+        if text_at(latest, "conclusion") == "failure" {
+            failed = shown_at(latest, "number", "")
+        }
+    }
+    for pull in gh_list(folder, ["pr", "list", "-L", "8", "--json", "number,title,url"]) {
+        let title = one_line(text_at(pull, "title"), 200)
+        rows.push(popup_row("#${shown_at(pull, "number", "")}", title, "", "open ${shell_quote(text_at(pull, "url"))}"))
+    }
+    draw_popup(bar, "ci", "CI", rows, PopupLook {})
+    show_with_gap("ci", if failed.is_empty() { [] } else { ["label=ci ✗ #$failed"] })
+}
+
+/// `gh` reads the repository from the working folder.
+fn gh_list(folder: str, args: Vec<str>) -> Vec<std.json.Value> needs { std.sys.Process } {
+    let cmd = quiet_command("gh", args)
+    cmd.cwd = folder.clone()
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return []
+    }
+    list_items(parse_json(out.stdout) ?? empty_object())
+}
+
+fn show_containers(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
+    let rows: Vec<PopupRow> = []
+    for line in run("docker", ["ps", "--format", "{{.Names}}\t{{.Status}}"]).split("\n") {
+        let (name, status) = split_once(line, "\t")
+        if !name.is_empty() {
+            let word = status.split(" ")[0].clone()
+            rows.push(popup_row(word, name, bar.theme.text, "open -a ${shell_quote(bar.setting("TERMINAL_APP", "Terminal"))}"))
+        }
+    }
+    let count = rows.len()
+    draw_popup(bar, "docker", "DOCKER", rows, PopupLook {})
+    show_with_gap("docker", if count == 0 { [] } else { ["label=$count"] })
+}
+
+/// `text` around the first `separator`; all of it on the left when there is none.
+fn split_once(text: str, separator: str) -> (str, str) {
+    let at = text.find(separator) ?? text.len()
+    if at == text.len() { (text.clone(), "") } else { (text[..at].clone(), text[at + separator.len()..].clone()) }
+}
+
+/// `text` after the last `separator`; all of it when there is none.
+fn after_last(text: str, separator: str) -> str {
+    let at = text.rfind(separator) ?? text.len()
+    if at == text.len() { text.clone() } else { text[at + separator.len()..].clone() }
+}
+
+/// Minutes since midnight of "HH:MM".
+fn minutes_of(clock: str) -> Option<i64> {
+    let (hours, minutes) = split_once(clock, ":")
+    .Some(parse_integer(hours)? * 60 + parse_integer(minutes)?)
+}
+
+/// Today's next timed event, once it is close enough.
+fn show_next_event(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if bar.setting("CAL_NEXT", "0") != "1" {
+        let _ = sketchybar(["--set", "cal", "drawing=off"])
+        return
+    }
+    let rows: Vec<PopupRow> = []
+    for line in run("${bar.config_dir}/helper/events", ["today"]).split("\n") {
+        let (start, title) = split_once(line, "\t")
+        if !start.is_empty() {
+            rows.push(popup_row(start, title, bar.theme.text, "open -a Calendar"))
+        }
+    }
+    draw_popup(bar, "cal", "TODAY", rows, PopupLook {})
+    let args: Vec<str> = ["--set", "cal", "drawing=off"]
+    if rows.get_cloned(0) is .Some(next) {
+        let left = (minutes_of(next.key) ?? 0) - (minutes_of(local_text("%H:%M")) ?? 0)
+        if left <= bar.number("CAL_WINDOW_MIN", 60) {
+            let when = if left <= 0 { "now" } else { "+${left}m" }
+            args = ["--set", "cal", "drawing=on", "icon=${next.key}", "label=${next.value} $when"]
+        }
+    }
+    let _ = sketchybar(args)
+}
+
+/// The local time now, in strftime terms.
+fn local_text(format: str) -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    std.time.format_civil(std.time.local(now) ?? std.time.utc(now), format)
+}

@@ -1,0 +1,222 @@
+/// Items right of the notch, and the frames, dividers and popups around all of them.
+/// On the right the item added first is the rightmost.
+namespace dotbin
+
+const FRAME_HEIGHT: i64 = 33
+
+fn add_right_items(mut args: Vec<str>, bar: Bar) {
+    let colors = bar.theme
+    add_item(mut args, "clock", "right", [
+        "padding_left=12", "padding_right=11", "icon.padding_right=8", "popup.align=right", runs(bar, "clock-tick"), on_click(bar, "popup clock"),
+    ])
+    subscribe(mut args, "clock", ["system_woke"])
+    add_item(mut args, "clock.cal", "right", ["drawing=off", "updates=on", "update_freq=300", runs(bar, "clock")])
+    subscribe(mut args, "clock.cal", ["system_woke"])
+    add_item(mut args, "wifi", "right", [
+        "icon=wifi", "padding_left=24", "icon.padding_right=8", "padding_right=12", "update_freq=120", "popup.align=right",
+        runs(bar, "wifi"), on_click(bar, "open-wifi"),
+    ])
+    subscribe(mut args, "wifi", ["wifi_change", "system_woke"])
+    let battery = on_click(bar, "popup bat")
+    add_gauge(mut args, "bat", "right", 4, colors.line, battery)
+    add_item(mut args, "bat", "right", [
+        "icon=bat", "icon.padding_left=0", "icon.padding_right=4", "label.drawing=off", "update_freq=120", "popup.align=left", runs(bar, "bat"), battery,
+    ])
+    subscribe(mut args, "bat", ["power_source_change", "system_woke"])
+    let agents = on_click(bar, "popup agent")
+    for (name, glyph, font, color, padding) in [
+        ("agent.grok", ":grok_bot:", "sketchybar-app-font", colors.text.clone(), 24i64),
+        ("agent.codex", "\u{EC81}", GLYPH_FONT, colors.text.clone(), 12),
+        ("agent.claude", "\u{EC82}", GLYPH_FONT, CLAUDE_COLOR, 12),
+    ] {
+        add_item(mut args, name, "right", [
+            "icon=$glyph", "icon.font=$font:Regular:14.0", "icon.color=$color", "icon.padding_right=4", "label=—", "label.color=${colors.text3}",
+            "padding_right=$padding", agents.clone(),
+        ])
+    }
+    add_item(mut args, "agent", "right", [
+        "icon=agent", "icon.padding_right=8", "label.drawing=off", "update_freq=60", "popup.align=left", runs(bar, "agents"), agents,
+    ])
+    add_spacer(mut args, "agent.gap", "right", 11)
+}
+
+/// Tailscale, ports, the cat, pilo, Docker, CI and the settings, outside the right island.
+fn add_tool_items(mut args: Vec<str>, bar: Bar) {
+    let colors = bar.theme
+    add_spacer(mut args, "isl.gap", "right", 5)
+    add_picture_item(mut args, bar, "ts", "ts_off", 10, ["update_freq=120", runs(bar, "ts")])
+    subscribe(mut args, "ts", ["system_woke", "mouse.entered"])
+    add_picture_item(mut args, bar, "ports", "port", 18, ["update_freq=30", "updates=on", runs(bar, "ports")])
+    add_spacer(mut args, "apps.pad", "right", 11)
+    add_circle(mut args, bar, "cpu", "cc_1", ["update_freq=5", runs(bar, "system")], ["power_source_change", "volume_change", "system_woke", "mouse.entered"])
+    add_circle(mut args, bar, "pilo", "pilo_idle_1", ["update_freq=30", "updates=on", "drawing=off", runs(bar, "pilo")], ["agent_status_change", "system_woke"])
+    set(mut args, "pilo.ul", ["drawing=off"])
+    // Each has a gap that its own cell shows and hides.
+    add_spacer(mut args, "docker.gap", "right", 5)
+    set(mut args, "docker.gap", ["drawing=off"])
+    add_item(mut args, "docker", "right", [
+        "icon=docker", "padding_left=11", "padding_right=11", "drawing=off", "update_freq=30", "updates=on", "popup.align=left",
+        runs(bar, "docker"), on_click(bar, "popup docker"),
+    ])
+    add_spacer(mut args, "ci.gap", "right", 5)
+    set(mut args, "ci.gap", ["drawing=off"])
+    add_item(mut args, "ci", "right", [
+        "icon.drawing=off", "label.color=${colors.err}", "padding_left=11", "padding_right=11", "drawing=off", "update_freq=120", "updates=on",
+        "popup.align=left", runs(bar, "ci"), on_click(bar, "popup ci"),
+    ])
+    add_item(mut args, "settings", "right", [
+        "icon=${bar.setting("SETTINGS_GLYPH", "")}", "icon.font=${bar.setting("SETTINGS_FONT", "$GLYPH_FONT:Regular:14.0")}", "icon.color=${colors.text}",
+        "icon.width=$FRAME_HEIGHT", "icon.align=center", "icon.padding_left=0", "icon.padding_right=0", "icon.y_offset=2", "label.drawing=off",
+        "y_offset=0", "padding_left=0", "padding_right=5", on_click(bar, "edit-config"),
+    ])
+    set(mut args, "settings", circle_frame(colors))
+}
+
+fn circle_frame(colors: Theme) -> Vec<str> {
+    [
+        "background.drawing=on", "background.color=${colors.bg}", "background.height=$FRAME_HEIGHT", "background.corner_radius=16",
+        "background.border_width=1", "background.border_color=${colors.line}",
+    ]
+}
+
+/// A cell that is only a 12 pt picture.
+fn add_picture_item(mut args: Vec<str>, bar: Bar, name: str, picture: str, padding: i64, more: Vec<str>) {
+    add_item(mut args, name, "right", [
+        "icon=", "icon.width=12", "icon.background.drawing=on", "icon.background.color=$CLEAR", "icon.background.image.scale=0.5",
+        "icon.background.image.drawing=on", "icon.padding_left=0", "icon.padding_right=0", "label.drawing=off", "padding_left=0", "padding_right=$padding",
+        "icon.background.image=${bar.cache}/px/$picture.png", "popup.align=left", on_click(bar, "popup $name"),
+    ])
+    append(mut args, more)
+}
+
+/// A round picture and NAME.ul, its underline and popup parent. The underline is added after the
+/// circle to be drawn over it, and overlaps its bottom centre.
+fn add_circle(mut args: Vec<str>, bar: Bar, name: str, picture: str, more: Vec<str>, events: Vec<str>) {
+    let click = on_click(bar, "popup $name.ul")
+    add_item(mut args, name, "right", [
+        "icon=", "icon.width=$FRAME_HEIGHT", "icon.padding_left=0", "icon.padding_right=0", "label.drawing=off", "padding_left=0", "padding_right=5",
+        "y_offset=0", "background.image=${bar.cache}/px/$picture.png", "background.image.scale=0.5", "background.image.drawing=on", click.clone(),
+    ])
+    append(mut args, circle_frame(bar.theme))
+    append(mut args, more)
+    subscribe(mut args, name, events)
+    add_item(mut args, "$name.ul", "right", [
+        "icon.drawing=off", "label=", "label.width=12", "padding_left=10", "padding_right=-22", "popup.align=left", "y_offset=0", click,
+    ])
+}
+
+fn add_bracket(mut args: Vec<str>, name: str, members: Vec<str>, properties: Vec<str>) {
+    append(mut args, ["--add", "bracket", name.clone()])
+    append(mut args, members)
+    set(mut args, name, properties)
+}
+
+/// Properties of the 2 pt line under the cell whose popup is open.
+fn underline(colors: Theme, offset: i64) -> Vec<str> {
+    ["background.drawing=off", "background.color=${colors.text}", "background.height=2", "background.y_offset=$offset"]
+}
+
+fn add_brackets(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
+    let colors = bar.theme
+    append(mut args, ["--default", "y_offset=0"])
+    // Clear rather than off in the flat style: a bracket without a background stops tracking its size, which the media island is measured from.
+    let island: Vec<str> = if layout.flat {
+        ["background.drawing=on", "background.color=$CLEAR", "background.border_width=0", "background.height=${layout.height}"]
+    } else {
+        [
+            "background.color=${colors.bg}", "background.height=${layout.height}", "background.corner_radius=13", "background.border_width=1",
+            "background.border_color=${colors.line}", "background.drawing=on",
+        ]
+    }
+    add_bracket(mut args, "island.left", ["wordmark", "wordmark.cursor", "app.padl", "front_app", "cwd", "git", "cal", "sep.app"], island.clone())
+    add_bracket(mut args, "island.right", [
+        "agent.gap", "agent", "agent.claude", "agent.codex", "agent.grok", "bat", "bat.1", "bat.2", "bat.3", "bat.4", "bat.5", "wifi", "clock",
+    ], island.clone())
+    add_bracket(mut args, "island.media", [
+        "media", "media.disc", "media.prev", "media.play", "media.next", "vol.sep", "vol", "vol.1", "vol.2", "vol.3", "vol.4", "vol.5", "vol.pad",
+    ], island)
+    for item in ["clock", "wifi", "docker", "ci", "media", "vol.ul", "cal", "front_app"] {
+        set(mut args, item, underline(colors, 1 - layout.height / 2))
+    }
+    for (item, offset) in [("ports", -13i64), ("ts", -13), ("cpu.ul", -12), ("pilo.ul", -12)] {
+        set(mut args, item, underline(colors, offset))
+    }
+}
+
+/// Without the frames the pictures sit on the text line, and tags become icons or go.
+fn flatten_items(mut args: Vec<str>, bar: Bar) {
+    let apps = "sketchybar-app-font:Regular"
+    let glyphs = "$GLYPH_FONT:Regular"
+    for (item, offset) in [("cpu", 3i64), ("pilo", 1)] {
+        set(mut args, item, ["background.color=$CLEAR", "background.border_width=0", "y_offset=$offset"])
+    }
+    set(mut args, "settings", ["drawing=off"])
+    set(mut args, "agent", ["icon.drawing=off"])
+    set(mut args, "bat", ["icon.drawing=off"])
+    set(mut args, "docker", ["icon=:orbstack:", "icon.font=$apps:14.0"])
+    // These glyphs draw small for their size.
+    set(mut args, "wifi", ["icon=\u{F05A9}", "icon.font=$glyphs:16.0"])
+    set(mut args, "vol", ["icon.font=$glyphs:16.0"])
+    set(mut args, "agent.grok", ["icon.font=$apps:16.0"])
+    set(mut args, "front_app", ["icon.font=$apps:18.0", "icon.width=22", "icon.padding_right=0"])
+    set(mut args, "app.padl", ["width=10"])
+    set(mut args, "wordmark", ["label.padding_left=7"])
+}
+
+/// Full-height lines between the groups of the flat bar, with 12 pt on each side.
+fn add_dividers(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
+    let line: Vec<str> = ["y_offset=0", "background.drawing=on", "background.color=${bar.theme.line}", "background.height=${layout.height}"]
+    // A fixed item width would drop the paddings beside the line, so an empty 1 pt label gives it its width.
+    let divider: Vec<str> = ["icon.drawing=off", "label=", "label.drawing=on", "label.width=1"]
+    append(mut divider, line)
+    set(mut args, "docker.gap", ["width=dynamic", "padding_left=1", "padding_right=6"])
+    append(mut args, divider)
+    set(mut args, "vol.sep", line)
+    set(mut args, "sep.app", line)
+    add_item(mut args, "sep.tools", "right", divider)
+    append(mut args, ["--move", "sep.tools", "after", "agent.gap", "--set", "isl.gap", "width=1", "--set", "agent.gap", "width=12"])
+    add_item(mut args, "sep.agents", "right", divider)
+    append(mut args, ["padding_right=12", "--move", "sep.agents", "before", "agent.grok", "--set", "agent.grok", "padding_right=12"])
+    add_item(mut args, "sep.bat", "right", divider)
+    append(mut args, ["padding_left=12", "--move", "sep.bat", "after", "wifi", "--set", "wifi", "padding_left=12"])
+    add_item(mut args, "sep.clock", "right", divider)
+    append(mut args, ["--move", "sep.clock", "after", "clock"])
+}
+
+/// Rounded frames of the small groups, and the underlines that span several items.
+fn add_capsules(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
+    let capsule: Vec<str> = if layout.flat {
+        ["background.drawing=off"]
+    } else {
+        [
+            "background.drawing=on", "background.color=${bar.theme.bg}", "background.height=$FRAME_HEIGHT", "background.corner_radius=17",
+            "background.border_width=1", "background.border_color=${bar.theme.line}",
+        ]
+    }
+    add_bracket(mut args, "apps.cap", ["apps.pad", "ports", "ts"], capsule.clone())
+    add_bracket(mut args, "docker.cap", ["docker"], capsule.clone())
+    add_bracket(mut args, "ci.cap", ["ci"], capsule)
+    let offset = 2 - layout.height / 2
+    add_bracket(mut args, "agent.u", ["agent", "agent.claude", "agent.codex", "agent.grok"], underline(bar.theme, offset))
+    add_bracket(mut args, "bat.u", ["bat", "bat.1", "bat.2", "bat.3", "bat.4", "bat.5"], underline(bar.theme, offset))
+}
+
+fn add_popup_frames(mut args: Vec<str>, bar: Bar) {
+    let color = with_opacity(bar.theme.surface, bar.number("POPUP_OPACITY", 100))
+    for parent in POPUP_PARENTS {
+        // The height is only a minimum: each row brings its own.
+        set(mut args, parent, [
+            "popup.height=1", "popup.y_offset=2", "popup.background.drawing=on", "popup.blur_radius=${bar.number("POPUP_BLUR", 0)}",
+            "popup.background.color=$color", "popup.background.border_color=${bar.theme.line}",
+            "popup.background.border_width=1", "popup.background.corner_radius=0",
+        ])
+    }
+}
+
+/// A click on an empty part of the bar raises the bar's window over its items on macOS 27, so a clear
+/// bracket takes it (https://github.com/FelixKratz/SketchyBar/issues/850). It spans only the two end
+/// items: one with items that are removed and added again crashes SketchyBar.
+fn add_click_shield(mut args: Vec<str>, layout: BarLayout) {
+    let first = if layout.flat { "logo" } else { "wordmark" }
+    add_bracket(mut args, "shield", [first, "clock"], ["background.drawing=on", "background.color=$CLEAR", "background.height=${layout.height}"])
+}

@@ -1,0 +1,63 @@
+/// Slow switches started from a popup row: the row shows moving dots, then nothing or "failed".
+namespace dotbin
+
+const DOT_FRAME_NS: u64 = 400_000_000
+
+fn is_alive(pid: str) -> bool needs { std.sys.Process } {
+    let id = parse_integer(pid) ?? 0
+    id > 0 && (try std.sys.Process.kill(id.to_u64(), 0)).is_ok()
+}
+
+/// False while another run holds `name`.
+fn claim(bar: Bar, name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if is_alive(bar.cached(name)) {
+        return false
+    }
+    bar.store(name, "${std.sys.Process.pid()}\n")
+    true
+}
+
+fn show_row_status(bar: Bar, item: str, width: i64, text: str, color: str) needs { std.sys.Fs, std.sys.Process } {
+    let args: Vec<str> = []
+    set_right_text(mut args, bar, item, width, text, color)
+    let _ = sketchybar(args)
+}
+
+/// Runs a command for at most `seconds` with dots on the row; its exit status and output.
+fn run_with_dots(bar: Bar, item: str, width: i64, program: str, args: Vec<str>, seconds: u64) -> (u8, str) needs { std.sys.Fs, std.sys.Process } {
+    let cmd = quiet_command(program, args)
+    cmd.stderr = std.sys.Stream.MergeStdout
+    cmd.timeout_ns = seconds * SECOND_NS
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true }
+    let result = try {
+        let child = std.sys.spawn_io(cmd, options)?
+        let frames = ["·", "··", "···"]
+        let frame: u64 = 0
+        let limit = seconds * SECOND_NS / DOT_FRAME_NS
+        while frame < limit {
+            show_row_status(bar, item, width, frames[frame % 3], bar.theme.text3)
+            match try child.wait_within(DOT_FRAME_NS) {
+                .Ok(.None) => frame += 1
+                _ => break
+            }
+        }
+        std.sys.IoChild.close(move child)?
+    }
+    match result {
+        .Ok(out) if !out.timed_out => (exit_code(out.status), out.stdout.clone())
+        _ => (1, "")
+    }
+}
+
+fn clear_row_status(item: str) needs { std.sys.Process } {
+    let _ = sketchybar(["--set", item.clone(), "background.image.drawing=off"])
+}
+
+/// Shows "failed" for 3 s, unless another attempt has taken over the row by then.
+fn show_failure(bar: Bar, name: str, item: str, width: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    show_row_status(bar, item, width, "failed", bar.theme.err)
+    std.sys.Clock.sleep(std.time.seconds(3))
+    if bar.cached(name) == "${std.sys.Process.pid()}" {
+        clear_row_status(item)
+    }
+}

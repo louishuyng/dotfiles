@@ -1,0 +1,187 @@
+/// Settings and colours of the SketchyBar bar.
+namespace dotbin
+
+const BAR_FONT: str = "JetBrains Mono"
+
+/// Colour tokens as 0xAARRGGBB.
+struct Theme {
+    bg: str
+    bg2: str
+    surface: str
+    text: str
+    text2: str
+    text3: str
+    line: str
+    err: str
+    warn: str
+    info: str
+    accent: str
+}
+
+struct Bar {
+    home: str
+    cache: str
+    config_dir: str
+    /// This program's installed path, for the commands SketchyBar runs on a click.
+    program: str
+    settings: Map<str, str>
+    theme: Theme
+    /// First values are being filled while the bar is still off screen: no popup rows, no animation.
+    booting: bool
+}
+
+fn load_bar() -> Bar needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let home = env_or("HOME", "")
+    let config_dir = setting("CONFIG_DIR", "$home/.config/sketchybar")
+    let cache = "$home/.cache/sketchybar"
+    let settings = parse_settings(read_file("$config_dir/config.sh") ?? "", home)
+    let light = uses_light_theme(settings.get_cloned("THEME") ?? "dark", cache)
+    Bar {
+        home: home
+        cache: cache
+        config_dir: config_dir
+        program: "$home/.local/bin/dotbin"
+        settings: settings
+        theme: if light { light_theme() } else { dark_theme() }
+        booting: setting("SB_BOOT", "") != ""
+    }
+}
+
+fn Bar.setting(bar: Bar, name: str, fallback: str) -> str {
+    let value = bar.settings.get_cloned(name) ?? ""
+    if value.is_empty() { fallback.clone() } else { value }
+}
+
+fn Bar.number(bar: Bar, name: str, fallback: i64) -> i64 {
+    parse_integer(bar.setting(name, "")) ?? fallback
+}
+
+fn Bar.cached(bar: Bar, name: str) -> str needs { std.sys.Fs } {
+    (read_file("${bar.cache}/$name") ?? "").trim_end().clone()
+}
+
+fn Bar.store(bar: Bar, name: str, text: str) needs { std.sys.Fs } {
+    let _ = ensure_folder(bar.cache)
+    let _ = try std.sys.Fs.write_atomic("${bar.cache}/$name", text)
+}
+
+fn Bar.forget(bar: Bar, name: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove("${bar.cache}/$name")
+}
+
+/// A shell command line that runs `dotbin bar WORDS`.
+fn Bar.command(bar: Bar, words: str) -> str {
+    "${shell_quote(bar.program)} bar $words"
+}
+
+fn shell_quote(text: str) -> str {
+    "'${text.replace("'", "'\\''")}'"
+}
+
+/// The appearance the running bar was drawn in; asks macOS before the first start.
+fn uses_light_theme(theme: str, cache: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if theme != "auto" {
+        return theme == "light"
+    }
+    let drawn = read_file("$cache/theme") ?? run("defaults", ["read", "-g", "AppleInterfaceStyle"])
+    !drawn.contains("Dark")
+}
+
+fn light_theme() -> Theme {
+    Theme {
+        bg: "0xfff4f6f4"
+        bg2: "0xffe8ebe8"
+        surface: "0xffffffff"
+        text: "0xff101413"
+        text2: "0xff59635c"
+        text3: "0xff6e7a72"
+        line: "0xffd3dad4"
+        err: "0xffb03a30"
+        warn: "0xff8a6410"
+        info: "0xff2a5f7d"
+        accent: "0xff1a7f37"
+    }
+}
+
+fn dark_theme() -> Theme {
+    Theme {
+        bg: "0xff000000"
+        bg2: "0xff131917"
+        surface: "0xff0b0e0d"
+        text: "0xffe6ebe6"
+        text2: "0xff8b968e"
+        text3: "0xff6b776f"
+        line: "0xff3c3c3c"
+        err: "0xffe0685f"
+        warn: "0xffe0b64a"
+        info: "0xff7fb8d9"
+        accent: "0xff7ee787"
+    }
+}
+
+/// The NAME=VALUE lines of config.sh: quotes, $NAME, $'\xNN' and trailing comments are understood.
+fn parse_settings(text: str, home: str) -> Map<str, str> {
+    let settings: Map<str, str> = Map.new()
+    settings.insert("HOME", home.clone())
+    for line in text.split("\n") {
+        let at = line.find("=") ?? 0
+        if at > 0 && is_setting_name(line[..at]) {
+            let value = setting_value(line[at + 1..], settings)
+            settings.insert(line[..at].clone(), value)
+        }
+    }
+    settings
+}
+
+fn is_setting_name(text: str) -> bool {
+    for c in text.chars() {
+        if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+            return false
+        }
+    }
+    !text.is_empty()
+}
+
+fn setting_value(raw: str, known: Map<str, str>) -> str {
+    if raw.starts_with("$'") {
+        let end = raw[2..].find("'") ?? raw.len() - 2
+        return unescape_bytes(raw[2..2 + end])
+    }
+    if raw.starts_with("\"") {
+        let end = raw[1..].find("\"") ?? raw.len() - 1
+        return expand_settings(raw[1..1 + end].clone(), known)
+    }
+    let end = raw.find(" ") ?? raw.len()
+    expand_settings(raw[..end].clone(), known)
+}
+
+/// `$NAME` replaced by an earlier setting; a "$" with no known name after it stays.
+fn expand_settings(text: str, known: Map<str, str>) -> str {
+    let parts = text.split("$")
+    let out = parts[0].clone()
+    for i in 1..parts.len() {
+        let end: u64 = 0
+        while end < parts[i].len() && is_setting_name(parts[i][end..end + 1]) {
+            end += 1
+        }
+        if known.get_cloned(parts[i][..end]) is .Some(value) {
+            out.push(value)
+            out.push(parts[i][end..])
+        } else {
+            out.push("$$")
+            out.push(parts[i])
+        }
+    }
+    out
+}
+
+/// `\xNN` byte escapes as text.
+fn unescape_bytes(text: str) -> str {
+    let bytes = std.bytes.Bytes.new()
+    for part in text.split("\\x") {
+        if part.len() == 2 {
+            bytes.push_byte((std.num.parse_u64_radix(part, 16) ?? 0).to_u8())
+        }
+    }
+    std.text.from_utf8_lossy(bytes)
+}

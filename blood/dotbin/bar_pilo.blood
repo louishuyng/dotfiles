@@ -1,0 +1,120 @@
+/// Pilo: the coding agents alive in Herdr and Rex as a small face, one popup row per session.
+namespace dotbin
+
+const PILO_WIDTH: i64 = 500
+const PILO_NAME_WIDTH: i64 = 137
+
+fn state_color(theme: Theme, state: str) -> str {
+    match state {
+        "blocked" => theme.err.clone()
+        "stalled" => theme.warn.clone()
+        "running" => theme.text.clone()
+        _ => theme.text3.clone()
+    }
+}
+
+/// A burst of status events runs once: only the last arrival goes on.
+fn is_last_event(bar: Bar) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let me = "${std.sys.Process.pid()}"
+    bar.store("pilo_evt", "$me\n")
+    std.sys.Clock.sleep(std.time.millis(150))
+    bar.cached("pilo_evt") == me
+}
+
+fn show_pilo(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if sender == "agent_status_change" && !is_last_event(bar) {
+        return
+    }
+    if bar.setting("PILO_ISLAND", "1") != "1" {
+        bar.store("pilo", "off\n")
+        let _ = sketchybar(["--set", "pilo", "drawing=off", "--set", "pilo.ul", "drawing=off"])
+        return
+    }
+    let lines = running_agents().trim_end().split("\n")
+    let summary = lines[0].split("\t")
+    let state = summary[0].clone()
+    let args: Vec<str> = []
+    // A bar that was just built shows the idle face, whatever the record says.
+    if bar.booting || bar.cached("pilo") != state {
+        bar.store("pilo", "$state\n")
+        set(mut args, "pilo", ["background.image=${bar.cache}/px/pilo_${state}_1.png"])
+    }
+    set(mut args, "pilo", ["drawing=on"])
+    set(mut args, "pilo.ul", ["drawing=on"])
+    let _ = sketchybar(args)
+    start_loop_once(bar, "pilo-anim")
+    draw_pilo_popup(bar, lines, summary.get_cloned(1) ?? "0", summary.get_cloned(2) ?? "0")
+}
+
+/// A shell command that brings the agent's own pane to the front.
+fn agent_click(bar: Bar, state: str, address: str) -> str {
+    if address.starts_with("rex:") {
+        return "${shell_quote(bar.program)} rex focus ${shell_quote(address[4..])}"
+    }
+    if state == "unbound" || address.is_empty() {
+        return ""
+    }
+    "open -b dev.herdr.app; ${shell_quote("${bar.home}/.local/bin/herdr-app")} do agent.focus --terminal ${shell_quote(address)}"
+}
+
+fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs { std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let rows: Vec<PopupRow> = []
+    let states: Vec<str> = []
+    let extra: Vec<str> = []
+    for i in 1..lines.len() {
+        let fields = lines[i].split("\t")
+        let state = fields.get_cloned(2) ?? ""
+        rows.push(popup_row(fields[0], fields.get_cloned(1) ?? "", state_color(colors, state), agent_click(bar, state, fields.get_cloned(3) ?? "")))
+        set(mut extra, "pilo.ul.p.${rows.len() - 1}", face_properties(bar, "pilo_s_${state}_1"))
+        states.push(state)
+    }
+    let legend = rows.len()
+    append_legend_title(mut rows)
+    append(mut states, ["-", "-", "-", "-"])
+    for (state, meaning) in [
+        ("running", "working"),
+        ("blocked", "waiting on you - approve in the pane"),
+        ("stalled", "looks stuck - no signal for 10+ min"),
+        ("idle", "idle - waiting for your prompt"),
+        ("unbound", "no session - no agent open in herdr or rex"),
+    ] {
+        set(mut extra, "pilo.ul.p.${rows.len()}", face_properties(bar, "pilo_s_${state}_1"))
+        rows.push(popup_row(state, meaning, state_color(colors, state), ""))
+        states.push(state.clone())
+    }
+    let widest: u64 = 0
+    for row in mut rows {
+        widest = std.num.max(widest, column_count(row.value))
+        row.value = keep_spaces(row.value)
+    }
+    set_legend_title(mut extra, bar, "pilo.ul.p", legend, (PILO_NAME_WIDTH.to_f64() + widest.to_f64() * 6.9).to_i64())
+    bar.store("pilo_rows", "${std.text.join(states, "\n")}\n")
+    if popup_alignment() is .Some(side) {
+        set(mut extra, "pilo.ul", ["popup.align=$side"])
+    }
+    let title = "AGENTS"
+    if waiting != "0" {
+        title.push(" · $waiting waiting")
+    }
+    if working != "0" {
+        title.push(" · $working working")
+    }
+    draw_popup(bar, "pilo.ul", title, rows, PopupLook { key_width: PILO_NAME_WIDTH, extra: extra })
+}
+
+/// Terminal columns of `text`: CJK takes two.
+fn column_count(text: str) -> u64 {
+    let columns: u64 = 0
+    for c in text.chars() {
+        columns += if in_table(EAW_WIDE, c) { 2 } else { 1 }
+    }
+    columns
+}
+
+/// Which side the popup opens to, so it stays on its display.
+fn popup_alignment() -> Option<str> needs { std.sys.Process } {
+    let item = parse_json(run("sketchybar", ["--query", "pilo.ul"]))?
+    let displays = parse_json(run("sketchybar", ["--query", "displays"]))?
+    .Some(popup_side(item, displays, PILO_WIDTH)?.trim().clone())
+}

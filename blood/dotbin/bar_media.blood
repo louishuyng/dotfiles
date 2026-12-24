@@ -1,0 +1,247 @@
+/// Media island and its popup: art, title, time and controls.
+namespace dotbin
+
+const MEDIA_WIDTH: i64 = 262
+const ART_SIZE: i64 = 238
+const MEDIA_ROWS: u64 = 9
+const TIME_CELLS: i64 = 40
+
+fn show_media(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let item = setting("NAME", "media")
+    let hovers = sender == "mouse.entered" || sender == "mouse.exited"
+    if item != "media" && item != "media.hit" && hovers {
+        highlight_control(bar, item, sender == "mouse.entered")
+        return
+    }
+    // The cell over the disc only passes on the hover.
+    if item == "media.hit" && sender != "mouse.entered" {
+        return
+    }
+    if sender == "media_layout" {
+        with_left_lock(bar) { => fill_media(bar, shown_track(bar).1, .None) }
+        return
+    }
+    refresh_media(bar, sender)
+}
+
+/// A control lights up under the pointer, unless nothing plays and it cannot be pressed.
+fn highlight_control(bar: Bar, item: str, lit: bool) needs { std.sys.Fs, std.sys.Process } {
+    if bar.cached("media_state") != "none" {
+        let _ = sketchybar(["--set", item.clone(), "label.color=${if lit { bar.theme.text } else { bar.theme.text3 }}"])
+    }
+}
+
+fn refresh_media(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let track = now_playing(bar)
+    let signature = "${track.state}|${track.app}|${track.title}|${track.artist}|${track.duration}"
+    let is_open = bar.open_popup() == "media"
+    if sender == "routine" && !is_open && signature == bar.cached("media_sig") {
+        if stat_target("${bar.cache}/media_sig.fast").is_some() {
+            bar.forget("media_sig.fast")
+            let _ = sketchybar(["--set", "media", "update_freq=5"])
+        }
+        return
+    }
+    bar.store("media_sig", "$signature\n")
+    bar.store("media_state", "${track.state}\n")
+    if track.state == "none" {
+        show_nothing_playing(bar)
+    } else {
+        show_track(bar, track, is_open)
+    }
+}
+
+fn fill_with(bar: Bar, app: str, title: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    bar.store("media_shown", "x\t$app\t$title\t\n")
+    with_left_lock(bar) { => fill_media(bar, title, .None) }
+}
+
+fn show_nothing_playing(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    stop_loop(bar, "disc")
+    fill_with(bar, "media", "—")
+    let last = bar.cached("media_last").split("\t")
+    let app = last.get_cloned(1) ?? ""
+    let resume = if app.is_empty() { "" } else { bar.command("play toggle") }
+    let args: Vec<str> = []
+    set(mut args, "media", ["update_freq=5", "label.color=${colors.text}"])
+    set(mut args, "media.play", [
+        "label=▶", "label.y_offset=0", "label.color=${if app.is_empty() { colors.line } else { colors.text3 }}", "click_script=$resume",
+    ])
+    for item in ["media.prev", "media.next"] {
+        set(mut args, item, ["label.color=${colors.line}", "click_script="])
+    }
+    set(mut args, "media.disc", ["background.image=${bar.cache}/disc/idle.png"])
+    let _ = sketchybar(args)
+    let rows: Vec<PopupRow> = [
+        popup_row("last", fit(or_dash(last.get_cloned(2) ?? ""), 170.0), colors.text2, "")
+        popup_row("app", fit(or_dash(app), 170.0), colors.text2, "")
+    ]
+    // Without a last player there is nothing to resume, and guessing would open the wrong app.
+    if !resume.is_empty() {
+        rows.push(popup_row("▶", "Resume", colors.text, resume))
+    }
+    while rows.len() < MEDIA_ROWS {
+        rows.push(hidden_row())
+    }
+    draw_popup(bar, "media", "MEDIA", rows, PopupLook { width: MEDIA_WIDTH })
+    let extra: Vec<str> = []
+    set(mut extra, "media.p.2", ["icon.y_offset=-1", "icon.padding_left=13"])
+    for i in 0..3u64 {
+        set(mut extra, "media.p.$i", [
+            "background.height=24", "background.image.drawing=off", "background.color=$CLEAR", "label.drawing=on", "label.font=$BAR_FONT:Regular:12.0",
+        ])
+    }
+    let _ = sketchybar(extra)
+}
+
+/// A title in quotes loses them.
+fn bare_title(title: str) -> str {
+    let text = title.trim()
+    for (open, close) in [("\"", "\""), ("“", "”"), ("\"", "”"), ("“", "\"")] {
+        if text.len() >= open.len() + close.len() && text.starts_with(open) && text.ends_with(close) {
+            return text[open.len()..text.len() - close.len()].clone()
+        }
+    }
+    title.clone()
+}
+
+fn show_track(bar: Bar, track: Track, is_open: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let title = bare_title(track.title)
+    bar.store("media_last", "${track.state}\t${track.app}\t$title\t${track.artist}\t${track.elapsed}\t${track.duration}\t${track.source}\n")
+    let plays = track.state == "playing"
+    if plays {
+        start_loop_once(bar, "disc")
+    } else {
+        stop_loop(bar, "disc")
+    }
+    fill_with(bar, track.app, if track.artist.is_empty() { title } else { "$title · ${track.artist}" })
+    let color = if plays { colors.text2 } else { colors.text3 }
+    let args: Vec<str> = []
+    if !plays {
+        set(mut args, "media.disc", ["background.image=${bar.cache}/disc/paused.png"])
+    }
+    // The elapsed time shows only in the popup.
+    let fast = plays && is_open
+    if fast {
+        bar.store("media_sig.fast", "")
+    }
+    set(mut args, "media", ["label.color=${colors.text}", "update_freq=${if fast { 2i64 } else { 5i64 }}"])
+    set(mut args, "media.play", [
+        if plays { "label=❚❚" } else { "label=▶" }, if plays { "label.y_offset=1" } else { "label.y_offset=0" },
+        "label.color=$color", "click_script=${bar.command("play toggle")}",
+    ])
+    set(mut args, "media.prev", ["label.color=$color", "click_script=${bar.command("play prev")}"])
+    set(mut args, "media.next", ["label.color=$color", "click_script=${bar.command("play next")}"])
+    let _ = sketchybar(args)
+    draw_popup(bar, "media", "MEDIA", track_rows(bar, track, title), PopupLook { width: MEDIA_WIDTH })
+    decorate_track(bar, track)
+}
+
+fn track_rows(bar: Bar, track: Track, title: str) -> Vec<PopupRow> {
+    let colors = bar.theme
+    let plays = track.state == "playing"
+    let opens = if track.app == "Apple Music" { "open -b com.apple.Music" } else { "open -a ${shell_quote(track.app)}" }
+    let blank = PopupRow { key: "_", value: "." }
+    [
+        blank.clone()
+        popup_row("_", fit(title, 230.0), colors.text, "")
+        popup_row("_", fit(or_dash(track.artist), 230.0), colors.text2, "")
+        if track.duration > 0 { blank.clone() } else { popup_row("_", "live", colors.err, "") }
+        if track.duration > 0 { blank } else { hidden_row() }
+        popup_row("«", "Previous", colors.text, "@${bar.command("play prev")}")
+        popup_row(if plays { "❚❚" } else { "▶" }, if plays { "Pause" } else { "Play" }, colors.text, "@${bar.command("play toggle")}")
+        popup_row("»", "Next", colors.text, "@${bar.command("play next")}")
+        popup_row("open", fit("${track.app} ↗", 230.0), colors.text2, opens)
+    ]
+}
+
+fn clock_text(seconds: i64) -> str {
+    "${seconds / 60}:${two_digits(seconds % 60)}"
+}
+
+/// Pictures, gauge and the 1 pt corrections that put glyphs level with their text.
+fn decorate_track(bar: Bar, track: Track) needs { std.sys.Fs, std.sys.Process } {
+    let plays = track.state == "playing"
+    let args: Vec<str> = []
+    set(mut args, "media.p.5", ["icon.y_offset=0", "icon.padding_left=12", "label.y_offset=-1"])
+    set(mut args, "media.p.6", [
+        if plays { "icon.y_offset=0" } else { "icon.y_offset=-1" }, if plays { "icon.padding_left=11" } else { "icon.padding_left=13" }, "label.y_offset=-1",
+    ])
+    set(mut args, "media.p.7", ["icon.y_offset=0", "icon.padding_left=12", "label.y_offset=-1"])
+    set(mut args, "media.p.8", ["icon.y_offset=-1", "icon.padding_left=12"])
+    set(mut args, "media.p.0", art_properties(bar))
+    if track.duration > 0 {
+        set_track_time(mut args, bar.theme, track)
+    }
+    let _ = sketchybar(args)
+}
+
+fn art_properties(bar: Bar) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let art = bar.cached("art.path")
+    let properties: Vec<str> = ["background.drawing=on", "background.height=$ART_SIZE", "width=$ART_SIZE", "padding_left=12", "padding_right=12"]
+    if art.is_empty() || stat_target(art).is_none() {
+        append(mut properties, [
+            "background.color=${bar.theme.bg2}", "background.image.drawing=off", "label=ALBUM ART",
+            "label.font=$BAR_FONT:Regular:11.0", "label.color=${bar.theme.text2}",
+        ])
+        return properties
+    }
+    let size = words(run("sips", ["-g", "pixelHeight", art.clone()]))
+    let height = std.num.parse_f64(size.get_cloned(std.num.max(size.len(), 1) - 1) ?? "") ?? ART_SIZE.to_f64()
+    let scale = std.text.fmt_f64_fixed(ART_SIZE.to_f64() / height, 4)
+    append(mut properties, [
+        "background.color=$CLEAR", "background.image=$art", "background.image.drawing=on", "background.image.scale=$scale",
+        "label.drawing=off", "icon.drawing=off",
+    ])
+    properties
+}
+
+/// Position on the left, length ending level with the gauge under them.
+fn set_track_time(mut args: Vec<str>, theme: Theme, track: Track) {
+    let lit = std.num.clamp((track.elapsed * TIME_CELLS + track.duration / 2) / track.duration, 0, TIME_CELLS)
+    let joint: i64 = if lit > 0 && lit < TIME_CELLS { 1 } else { 0 }
+    let position = clock_text(track.elapsed)
+    let length = clock_text(track.duration)
+    set(mut args, "media.p.3", [
+        "icon.drawing=on", "icon=$position", "icon.color=${theme.text2}", "icon.width=dynamic", "icon.padding_left=12", "icon.padding_right=0",
+        "label=$length", "label.color=${theme.text3}", "label.width=dynamic", "label.align=left",
+        "label.padding_left=${235 + joint - text_width(position) - text_width(length)}",
+    ])
+    set(mut args, "media.p.4", ["icon.color=${theme.text}", "icon.padding_left=12"])
+    append(mut args, gauge_properties(theme, lit.to_u64(), TIME_CELLS.to_u64()))
+}
+
+/// `play prev|toggle|next`, for the last app that played.
+fn control_media(bar: Bar, action: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let source = bar.cached("media_last").split("\t").get_cloned(6) ?? ""
+    if source.is_empty() {
+        return
+    }
+    let program = media_control()
+    let before = now_playing(bar)
+    if !program.is_empty() && source != "music" {
+        let _ = status_of(program, [match action {
+            "prev" => "previous-track"
+            "next" => "next-track"
+            _ => "toggle-play-pause"
+        }])
+    } else {
+        let step = match action {
+            "prev" => "previous track"
+            "next" => "next track"
+            _ => "playpause"
+        }
+        let _ = run("osascript", ["-e", "tell application \"Music\" to $step"])
+    }
+    // A slow app takes a moment, and drawing too early would leave the old button.
+    for _ in 0..10u64 {
+        sleep_ms(200)
+        let now = now_playing(bar)
+        if now.state != before.state || now.title != before.title {
+            break
+        }
+    }
+    refresh_media(bar, "media_update")
+}

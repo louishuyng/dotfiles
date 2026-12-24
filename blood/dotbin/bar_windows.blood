@@ -1,0 +1,100 @@
+/// Things that open in a terminal window: editing config.sh, and the full list behind a popup.
+namespace dotbin
+
+const GHOSTTY: str = "/Applications/Ghostty.app"
+
+/// Runs `dotbin bar WORDS` in a Ghostty window of its own. Given a program's path, Ghostty would ask whether to run it.
+fn open_window(bar: Bar, width: i64, height: i64, words: str) needs { std.sys.Process } {
+    let _ = status_of("open", [
+        "-na", GHOSTTY, "--args", "--window-width=$width", "--window-height=$height", "-e", "/bin/sh", "-c", "exec ${bar.command(words)}",
+    ])
+}
+
+fn has_ghostty() -> bool needs { std.sys.Fs } {
+    stat_target(GHOSTTY).is_some()
+}
+
+/// Ends the Ghostty that `open_window` started; one the user opened has no `words` in its command.
+fn close_window(words: str) needs { std.sys.Process } {
+    let pid = "${std.sys.Process.pid()}"
+    for _ in 0..5u64 {
+        let (parent, command) = split_once(run("ps", ["-o", "ppid=,command=", "-p", pid.clone()]).trim(), " ")
+        if command.contains("Ghostty.app") && command.contains(words) {
+            let _ = status_of("kill", [pid.clone()])
+            return
+        }
+        pid = parent
+    }
+}
+
+fn edit_config(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
+    if has_ghostty() {
+        open_window(bar, 100, 36, "edit-config-here")
+    } else {
+        let _ = status_of("open", ["-t", "${bar.config_dir}/config.sh"])
+    }
+}
+
+/// Reloads the bar once the edited file reads well, and offers to reopen it when it does not.
+fn edit_config_here(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let file = "${bar.config_dir}/config.sh"
+    let editing = true
+    while editing {
+        let _ = run_here(setting("EDITOR", "nano"), [file.clone()])
+        let mistakes = config_mistakes(read_file(file) ?? "")
+        if mistakes.is_empty() {
+            if sketchybar(["--reload"]) {
+                print("saved, sketchybar reloaded\n")
+                sleep_ms(1000)
+            }
+            editing = false
+        } else {
+            print("\nnot reloaded, these lines are not NAME=VALUE:\n${std.text.join(mistakes, "\n")}\n\nreopen? [Y/n] ")
+            editing = read_answer() != "n"
+        }
+    }
+    close_window("edit-config-here")
+}
+
+fn read_answer() -> str needs { std.sys.Stdio } {
+    let bytes = std.bytes.Bytes.new()
+    let _ = std.sys.Stdio.read_in(mut bytes) ?? 0
+    std.text.from_utf8_lossy(bytes).trim().clone()
+}
+
+/// Lines of config.sh that are neither a comment nor a setting with closed quotes.
+fn config_mistakes(text: str) -> Vec<str> {
+    let mistakes: Vec<str> = []
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        let (name, value) = split_once(line, "=")
+        let quote = if value.starts_with("\"") { "\"" } else if value.starts_with("$$'") { "'" } else { "" }
+        let closed = quote.is_empty() || value.split(quote).len() > 2
+        if !line.is_empty() && !line.starts_with("#") && (!is_setting_name(name) || !line.contains("=") || !closed) {
+            mistakes.push("${i + 1}: $line")
+        }
+    }
+    mistakes
+}
+
+/// `list NAME`: all of NAME.all in a window, or in the text editor without Ghostty.
+fn open_list(bar: Bar, name: str) needs { std.sys.Fs, std.sys.Process } {
+    if has_ghostty() {
+        open_window(bar, 80, 28, "list-here ${shell_quote(name)}")
+    } else {
+        let _ = status_of("open", ["-t", "${bar.cache}/$name.all"])
+    }
+}
+
+fn show_list_here(bar: Bar, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let lines = filled_lines(bar.cached("$name.all"))
+    print("\n  ${std.text.upper(name)}  (${lines.len()} items)\n\n")
+    for line in lines {
+        let (key, value) = split_once(line, "\t")
+        print("  :$key${std.text.repeat(" ", 7 - std.num.min(key.len(), 6))}$value\n")
+    }
+    print("\n  press Return to close")
+    let _ = read_answer()
+    close_window("list-here")
+}

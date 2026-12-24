@@ -1,33 +1,34 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
 
-LIBRARY = Path(__file__).resolve().parents[2] / 'desktop/sketchybar/plugins/popup.sh'
+DOTBIN = os.environ.get('DOTBIN', str(Path.home() / '.local/bin/dotbin'))
+FAKE_SKETCHYBAR = '''#!/bin/sh
+if [ "$1" = --query ]; then
+  cat "$HOME/query.json"
+else
+  printf '%s\\n' "$@" >> "$HOME/commands"
+fi
+'''
 
 
 class PopupCacheTests(unittest.TestCase):
     def render_with_cached_rows(self, items):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'popup.media').write_text('MEDIA\n_\tSong\twhite\t')
+            cache = root / '.cache/sketchybar'
+            cache.mkdir(parents=True)
+            (cache / 'popup.media').write_text('MEDIA\n_\tSong\twhite\t')
             (root / 'query.json').write_text(json.dumps({'popup': {'items': items}}))
-            script = '''
-source "$1"
-POPUP_CACHE="$2"
-FONT=Menlo TEXT=white TEXT2=white TEXT3=grey
-sketchybar() {
-  if [ "$1" = --query ]; then
-    cat "$POPUP_CACHE/query.json"
-  else
-    printf '%s\n' "$@" >> "$POPUP_CACHE/commands"
-  fi
-}
-printf '_\tSong\twhite\t' | popup_rows media MEDIA
-'''
-            subprocess.run(['/bin/bash', '-c', script, 'test', str(LIBRARY), str(root)], check=True)
+            fake = root / 'sketchybar'
+            fake.write_text(FAKE_SKETCHYBAR)
+            fake.chmod(0o755)
+            env = {'HOME': str(root), 'PATH': f'{root}:/usr/bin:/bin'}
+            subprocess.run([DOTBIN, 'bar', 'rows', 'media', 'MEDIA'], input='_\tSong\twhite\t', text=True, env=env, check=True)
             log = root / 'commands'
             return log.read_text().splitlines() if log.exists() else []
 

@@ -1,0 +1,142 @@
+/// Plan usage of Claude, Codex and Grok: three percentages on the bar, gauges in the popup.
+namespace dotbin
+
+const CLAUDE_COLOR: str = "0xffd97757"
+const GAUGE_FONT: str = "Menlo:Regular:9.8"
+const GAUGE_CELL: str = "▋"
+/// Width in points of the 50 gauge cells.
+const USAGE_GAUGE: i64 = 294
+
+fn is_known(percent: str) -> bool {
+    !percent.is_empty() && percent != UNKNOWN
+}
+
+fn percent_text(percent: str) -> str {
+    if is_known(percent) { "$percent%" } else { UNKNOWN }
+}
+
+fn usage_color(theme: Theme, percent: str) -> str {
+    let .Some(used) = parse_integer(percent) else { return theme.text3.clone() }
+    if used >= 95 {
+        theme.err.clone()
+    } else if used >= 80 {
+        theme.warn.clone()
+    } else {
+        theme.text.clone()
+    }
+}
+
+/// Like `usage_color`, and a warning when use runs ahead of the time elapsed.
+fn pace_color(theme: Theme, percent: str, elapsed: str) -> str {
+    if parse_integer(percent) is .Some(used) && parse_integer(elapsed) is .Some(share) && used < 95 && used > share {
+        return theme.warn.clone()
+    }
+    usage_color(theme, percent)
+}
+
+/// A value with its reset time pushed to the gauge's right end.
+fn usage_row(name: str, percent: str, reset: str, color: str) -> PopupRow {
+    let value = percent_text(percent)
+    let room = USAGE_GAUGE - text_width(value) - text_width(reset)
+    let spaces = std.num.max((room * 10 + 36) / 72, 2)
+    popup_row(name, keep_spaces("$value${std.text.repeat(" ", spaces.to_u64())}$reset"), color, "")
+}
+
+fn gauge_row() -> PopupRow {
+    PopupRow { key: "_", value: "." }
+}
+
+fn has_agents(bar: Bar) -> bool needs { std.sys.Fs } {
+    stat_target("${bar.home}/.claude.json").is_some() || folder_exists("${bar.home}/.codex") || has_grok(bar)
+}
+
+fn has_grok(bar: Bar) -> bool needs { std.sys.Fs } {
+    folder_exists("${bar.home}/Library/Application Support/Grok Bot") || folder_exists("${bar.home}/.grok")
+}
+
+fn show_agents(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !has_agents(bar) {
+        let args: Vec<str> = []
+        for item in ["agent", "agent.claude", "agent.codex", "agent.grok"] {
+            set(mut args, item, ["drawing=off"])
+        }
+        let _ = sketchybar(args)
+        return
+    }
+    if !has_grok(bar) && find_program("grok", []).is_none() {
+        let _ = sketchybar(["--set", "agent.grok", "drawing=off"])
+    }
+    let usage = (agent_usage(bar.home) ?? "").trim_end().split("\t")
+    while usage.len() < 15 {
+        usage.push("")
+    }
+    // A weekly-only Codex plan has no 5-hour window.
+    let codex = if usage[4] == UNKNOWN { usage[6].clone() } else { usage[4].clone() }
+    let labels = [usage_label(bar, "agent.claude", usage[0]), usage_label(bar, "agent.codex", codex), usage_label(bar, "agent.grok", usage[12])]
+    slide_labels(bar, labels.to_vec())
+    draw_agents_popup(bar, usage)
+}
+
+fn usage_label(bar: Bar, item: str, percent: str) -> CellLabel {
+    CellLabel { item: item.clone(), text: percent_text(percent), color: usage_color(bar.theme, percent) }
+}
+
+fn draw_agents_popup(bar: Bar, usage: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let hint = if usage[0] == UNKNOWN { " · run /usage" } else { "" }
+    let rows: Vec<PopupRow> = [
+        popup_row("_", keep_spaces("claude$hint"), colors.text, "")
+        usage_row("5h", usage[0], usage[1], pace_color(colors, usage[0], usage[8]))
+        gauge_row()
+        usage_row("week", usage[2], usage[3], pace_color(colors, usage[2], usage[9]))
+        gauge_row()
+        popup_row("_", "codex", colors.text, "")
+        usage_row("5h", usage[4], usage[5], pace_color(colors, usage[4], usage[10]))
+        gauge_row()
+        usage_row("week", usage[6], usage[7], pace_color(colors, usage[6], usage[11]))
+        gauge_row()
+        popup_row("_", "grok", colors.text, "")
+        usage_row("week", usage[12], usage[13], pace_color(colors, usage[12], usage[14]))
+        gauge_row()
+    ]
+    draw_popup(bar, "agent", "AGENTS", rows, PopupLook { width: 368 })
+    let args: Vec<str> = []
+    for i in [1u64, 3, 6, 8, 11] {
+        set(mut args, "agent.p.$i", ["icon.width=64", "icon.padding_left=12", "label.padding_left=0", "label.width=dynamic", "label.align=left"])
+    }
+    let nerd = "$GLYPH_FONT:Regular:14.0"
+    set_agent_glyph(mut args, 0, "\u{EC82}", nerd, CLAUDE_COLOR)
+    set_usage_gauge(mut args, colors, 2, CLAUDE_COLOR, usage[0])
+    set_usage_gauge(mut args, colors, 4, CLAUDE_COLOR, usage[2])
+    set_agent_glyph(mut args, 5, "\u{EC81}", nerd, colors.text)
+    set_usage_gauge(mut args, colors, 7, colors.text, usage[4])
+    set_usage_gauge(mut args, colors, 9, colors.text, usage[6])
+    set_agent_glyph(mut args, 10, ":grok_bot:", "sketchybar-app-font:Regular:14.0", colors.text)
+    set_usage_gauge(mut args, colors, 12, colors.text, usage[12])
+    for i in [5u64, 10] {
+        // A taller row with lowered text puts the gap between agents on top only.
+        set(mut args, "agent.p.$i", ["background.height=30", "icon.y_offset=-3", "label.y_offset=-3"])
+    }
+    let _ = sketchybar(args)
+}
+
+fn set_agent_glyph(mut args: Vec<str>, row: u64, glyph: str, font: str, color: str) {
+    set(mut args, "agent.p.$row", ["icon.drawing=on", "icon=$glyph", "icon.font=$font", "icon.color=$color", "icon.width=64", "icon.padding_left=12", "label.padding_left=0"])
+}
+
+/// 50 cells of 2 %: the lit ones are the icon, the others the label.
+fn set_usage_gauge(mut args: Vec<str>, theme: Theme, row: u64, color: str, percent: str) {
+    let lit = ((parse_integer(percent) ?? -1) + 1) / 2
+    append(mut args, ["--set", "agent.p.$row", "icon.color=$color", "icon.padding_left=65", "label.padding_right=10"])
+    append(mut args, gauge_properties(theme, std.num.clamp(lit, 0, 50).to_u64(), 50))
+}
+
+fn gauge_properties(theme: Theme, lit: u64, cells: u64) -> Vec<str> {
+    // SketchyBar trims the padding where the lit and unlit cells meet.
+    let joint: i64 = if lit > 0 && lit < cells { 1 } else { 0 }
+    [
+        "icon.drawing=on", "icon=${std.text.repeat(GAUGE_CELL, lit)}", "icon.width=dynamic", "icon.padding_right=0", "icon.font=$GAUGE_FONT",
+        "label=${std.text.repeat(GAUGE_CELL, cells - lit)}", "label.color=${theme.line}", "label.font=$GAUGE_FONT", "label.padding_left=$joint",
+        "background.height=16",
+    ]
+}

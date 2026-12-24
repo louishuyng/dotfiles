@@ -1,0 +1,102 @@
+namespace dotbin
+
+fn sample_bar() -> Bar {
+    Bar { home: "/h", cache: "/h/c", config_dir: "/h/s", program: "/h/dotbin", settings: Map.new(), theme: dark_theme(), booting: false }
+}
+
+test "config.sh values lose quotes and comments" {
+    let text = "#!/bin/bash\nBAR_STYLE=omarchy     # island | omarchy\nNOTCH_H=28   # x\nBAR_H=$$NOTCH_H\nTERMINAL_APP=\"Rex\"   # y\nWORK_DIR=\"$$HOME/code\"\nGLYPH=$$'\\xf3\\xb0\\x98\\xae'   # z\nEMPTY=\"\"   # e.g. \"^(A|B)$$\"\nRE=\"^(A|B)$$\"\n"
+    let settings = parse_settings(text, "/home/me")
+    assert settings.get_cloned("BAR_STYLE") == .Some("omarchy")
+    assert settings.get_cloned("BAR_H") == .Some("28")
+    assert settings.get_cloned("TERMINAL_APP") == .Some("Rex")
+    assert settings.get_cloned("WORK_DIR") == .Some("/home/me/code")
+    assert settings.get_cloned("GLYPH") == .Some("\u{F062E}")
+    assert settings.get_cloned("EMPTY") == .Some("")
+    assert settings.get_cloned("RE") == .Some("^(A|B)$$")
+}
+
+test "a quote cannot leave a shell word" {
+    assert shell_quote("it's") == "'it'\\''s'"
+}
+
+test "a month grid starts on its weekday and marks today" {
+    let theme = dark_theme()
+    let month = month_at(std.time.Date { year: 2026, month: 12, day: 24 }, 0)
+    assert (month.first, month.days, month.today) == (2, 31, 24)
+    let january = month_at(std.time.Date { year: 2026, month: 12, day: 24 }, 1)
+    assert (january.year, january.month, january.first, january.today) == (2027, 1, 5, 0)
+    let grid = week_rows(theme, month, ["25"])
+    assert grid.rows.len() == 5
+    assert grid.spans[3].1.contains("[\n${theme.text}\t24\n")
+    assert grid.spans[3].1.contains("${theme.err}\t25\n")
+    assert grid.spans[3].1.contains("${theme.info}\t26\n")
+}
+
+test "pmset output gives the charge, its source and the time left" {
+    let discharging = parse_battery("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t83%; discharging; 4:12 remaining present: true\n")
+    assert (discharging.percent, discharging.state, discharging.remaining) == (.Some(83), "battery", "4:12")
+    let charging = parse_battery("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t60%; charging; (no estimate) present: true\n")
+    assert (charging.state, charging.remaining) == ("charging", "")
+    assert parse_battery("Now drawing from 'AC Power'\n").percent == .None
+}
+
+test "the media title takes the free width within its limits" {
+    let roomy = fit_media(200, 600, 100, 10, true)
+    assert (roomy.title, roomy.notch_gap, roomy.island) == (100, 158, 237)
+    assert fit_media(200, 600, 400, 10, true).title == 150
+    let tight = fit_media(400, 500, 100, 10, true)
+    assert (tight.title, tight.notch_gap) == (20, 5)
+}
+
+test "a menu opens to its items, and a disabled one cannot be pressed" {
+    let menus = "M\t1\tFile\nI\t1\t1\tNew\t1\t⌘N\nI\t1\t2\tClose\t0\t⌘W\nM\t2\tEdit\nI\t2\t1\tUndo\t1\t⌘Z\n"
+    let bar = sample_bar()
+    let rows = menu_rows(bar, FrontApp { pid: "7", name: "Notes" }, menus, "1")
+    assert rows.len() == 5
+    assert rows[1].right == "−"
+    assert rows[1].is_open
+    assert rows[4].right == "›"
+    assert rows[2].row.click.ends_with("bar menu press '1' '1' '7'")
+    assert rows[3].row.click == ""
+}
+
+test "the logo walks out both ways and comes home" {
+    assert walk_offsets(2) == [1, 2, 1, 0, -1, -2, -1, 0]
+}
+
+test "a face changes only on its own ticks" {
+    assert face_frame("running", 3) == .Some(2)
+    assert face_frame("running", 4) == .None
+    assert face_frame("done", 20) == .None
+}
+
+test "each listening port is listed once" {
+    let row = "node 41 me 20u IPv4 0x1 0t0 TCP 127.0.0.1:3000 (LISTEN)\n"
+    let found = parse_listeners("COMMAND PID USER\n$row${row}java 42 me 9u IPv6 0x2 0t0 TCP *:8080 (LISTEN)\n")
+    assert found.len() == 2
+    assert found[0].port == "3000"
+    assert found[1].port == "8080"
+    assert container_ports("db\t0.0.0.0:5432->5432/tcp, [::]:5432->5432/tcp, 6379/tcp\n") == "5432\tdb\n"
+    assert server_detail("java", "java -cp x com.acme.Main") == "java Main"
+    assert server_detail("node", "/usr/bin/node /srv/app/vite.js") == "node vite.js"
+}
+
+test "the front app is read from both shapes of lsappinfo" {
+    assert parse_app_name("\"LSDisplayName\"=\"Rex\"") == "Rex"
+    assert parse_app_name("\"Rex\" ASN:0x0-0x1:") == "Rex"
+    let map = "app_icons = {\n[ [[Rex]] ] = \":rex:\",\n}"
+    assert (app_glyph(map, "Rex"), app_glyph(map, "Other")) == (":rex:", ":default:")
+}
+
+test "a stream is read in whole lines, and only news passes" {
+    assert whole_lines("a\nb\nc") == ("a\nb", "c")
+    assert whole_lines("half") == ("", "half")
+    assert !has_news("watch-herdr", "{\"type\":\"heartbeat\"}")
+    assert has_news("watch-spaces", "x\nswitch complete: 2")
+}
+
+test "config mistakes name their line" {
+    let mistakes = config_mistakes("# note\nBAR_H=28\nTERMINAL_APP=\"Rex\n\nrm -rf x\n")
+    assert mistakes == ["3: TERMINAL_APP=\"Rex", "5: rm -rf x"]
+}

@@ -1,0 +1,114 @@
+/// The pixel pictures of the bar, one character a cell. pixel.blood gives them their colours.
+namespace dotbin
+
+/// A network socket.
+const PORT_ART: [str; 11] = [
+    "...........",
+    "###########",
+    "#.........#",
+    "#.#.#.#.#.#",
+    "#.........#",
+    "#.........#",
+    "#.........#",
+    "###.....###",
+    "..#.....#..",
+    "..#######..",
+    "...........",
+]
+
+/// The running cat down to its legs.
+const CAT_ART: [str; 7] = [
+    "...........#..#.",
+    "#..........####.",
+    "#..........#.##.",
+    ".#.........####.",
+    "..#############.",
+    "..############..",
+    "..###########...",
+]
+
+/// The cat's legs, frame by frame.
+const CAT_LEGS: [[str; 3]; 4] = [
+    [".##.........##..", "#.............#.", "................"],
+    ["..#.#.....#.#...", "..#..#...#..#...", "................"],
+    ["...##.....##....", "....#.....#.....", "....#.....#....."],
+    ["..#.#.....#.#...", "..#..#...#..#...", "................"],
+]
+
+/// Pilo's round body.
+const PILO_BODY: [str; 10] = [
+    "...####...",
+    ".########.",
+    "##########",
+    "##########",
+    "##########",
+    "##########",
+    "##########",
+    "##########",
+    ".########.",
+    "...####...",
+]
+
+/// A skull in a tactical helmet: S bone, k socket, L eye, H helmet, m goggles, E headset.
+const SKULL_ART: [str; 30] = [
+    "..........HHHHHHHHHH..........",
+    "........HHHHHHmmHHHHHH........",
+    "......HHHHcHHHmmHHHHcHHH......",
+    ".....HHHggggggmmggggggHHH.....",
+    "....HHHHmmmmmmmmmmmmmmHHHH....",
+    "....HcHHmmmmmmmmmmmmmmHHcH....",
+    "...HHHHHmmmmmmHHmmmmmmHHHHH...",
+    "...HHcHHmTTTTmHHmTTTTmHHcHH...",
+    "...HHHHHmTttTmHHmTttTmHHHHH...",
+    "...HHccHmTTTTmHHmTTTTmHccHH...",
+    "...HHHHHHmmmmHHHHmmmmHHHHHH...",
+    "...hhhhhhhhhhhhhhhhhhhhhhhh...",
+    "..ggEESSSSSSSSSSSSSSSSSSEEgg..",
+    "..gEEESSSSSSSSSSSSSSSSSSEEEg..",
+    "..EEEESSkkkkkSSSSkkkkkSSEEEE..",
+    "..EEEESkkkkkkkSSkkkkkkkSEEEE..",
+    "..EEEESkkLLLkkSSkkLLLkkSEEEE..",
+    "..EEEESkkLLLkkSSkkLLLkkSEEEE..",
+    "...EEESkkkkkkkSSkkkkkkkSEEE...",
+    "...gE.SSkkkkkSKKSkkkkkSS.E....",
+    "...g..SSSSSSSKKKKSSSSSSS......",
+    "...g..sSSSSSSKKKKSSSSSSs......",
+    "...g...SSSSSSSSSSSSSSSS.......",
+    "....g..SSKSKSKSKSKSKSSS.......",
+    "....gg.SSKSKSKSKSKSKSSS.......",
+    ".....G..SSSSSSSSSSSSSS........",
+    "........SSKSKSKSKSKSSS........",
+    ".........SKSKSKSKSKSS.........",
+    "..........sSSSSSSSSs..........",
+    "...........ssSSSSss...........",
+]
+
+/// The same skull in a hood: O cloth, o shade, a drawstring.
+const HOODIE_ART: [str; 26] = [
+    "...........OOOOOOOO...........",
+    "........OOOOOOOOOOOOOO........",
+    ".....OOOOOOOOOOOOOOOOOOOO.....",
+    "...OOOOOOOooooooooooOOOOOOO...",
+    "..OOOOOooooooooooooooooOOOOO..",
+    ".OOOooSSSSSSSSSSSSSSSSSSooOOO.",
+    ".OOOooSSSSSSSSSSSSSSSSSSooOOO.",
+    ".OOOooSSkkkkkSSSSkkkkkSSooOOO.",
+    ".OOOooSkkkkkkkSSkkkkkkkSooOOO.",
+    ".OOOooSkkLLLkkSSkkLLLkkSooOOO.",
+    ".OOOooSkkLLLkkSSkkLLLkkSooOOO.",
+    ".OOOooSkkkkkkkSSkkkkkkkSooOOO.",
+    ".OOOooSSkkkkkSKKSkkkkkSSooOOO.",
+    ".OOOooSSSSSSSKKKKSSSSSSSooOOO.",
+    ".OOOoosSSSSSSKKKKSSSSSSsooOOO.",
+    ".OOOoooSSSSSSSSSSSSSSSSoooOOO.",
+    ".OOOoooSSKSKSKSKSKSKSSSoooOOO.",
+    ".OOOoooSSKSKSKSKSKSKSSSoooOOO.",
+    ".OOOooooSSSSSSSSSSSSSSooooOOO.",
+    ".OOOooooSSKSKSKSKSKSSSooooOOO.",
+    ".OOOoooooSKSKSKSKSKSSoooooOOO.",
+    ".OOOoooooosSSSSSSSSsooooooOOO.",
+    ".OOOooooooossSSSSssoooooooOOO.",
+    ".OOOOOOOooooooooooooooOOOOOOO.",
+    "OOOOOOOOOOOaOOOOOOaOOOOOOOOOOO",
+    "OOOOOOOOOOOaOOOOOOaOOOOOOOOOOO",
+]

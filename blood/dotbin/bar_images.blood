@@ -1,0 +1,59 @@
+/// Text drawn as images: a popup row has one colour per cell, so a second colour goes on as a picture.
+namespace dotbin
+
+/// Room between the text and the row's right edge that keeps it level with the other popups.
+const IMAGE_MARGIN: i64 = 10
+
+fn short_hash(text: str) -> str {
+    std.enc.hex_str(std.crypto.md5(text))[..12].clone()
+}
+
+/// The path of `text` in `color` at 12 pt, drawn on first use.
+fn text_image(bar: Bar, text: str, color: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let path = "${bar.cache}/ti/${short_hash("$text|$color")}.png"
+    draw_text_image(bar, path, text, color, [])
+    path
+}
+
+fn draw_text_image(bar: Bar, path: str, text: str, color: str, options: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
+    if stat_target(path).is_none() {
+        let _ = ensure_folder("${bar.cache}/ti")
+        let args: Vec<str> = [text.clone(), color.clone(), "12", path.clone()]
+        append(mut args, options)
+        let _ = status_of("${bar.config_dir}/helper/textpng", args)
+    }
+}
+
+/// Width in points of a PNG drawn at 2x, from its header.
+fn image_points(path: str) -> i64 needs { std.sys.Fs } {
+    let size = png_size(path) ?? (0, 0)
+    size.0 / 2
+}
+
+/// Width and height in pixels.
+fn png_size(path: str) -> Option<(i64, i64)> needs { std.sys.Fs } {
+    let bytes = (try std.sys.Fs.read(path)).ok()?
+    if bytes.len() < 24 {
+        return .None
+    }
+    .Some((big_endian(bytes, 16), big_endian(bytes, 20)))
+}
+
+fn big_endian(bytes: Vec<u8>, at: u64) -> i64 {
+    let value: i64 = 0
+    for i in at..at + 4 {
+        value = value * 256 + bytes[i].to_i64()
+    }
+    value
+}
+
+/// Properties that lay `path` over a row with `left` points before it. A popup draws images 1 pt high.
+fn row_image(path: str, left: i64) -> Vec<str> {
+    ["background.image=$path", "background.image.scale=0.5", "background.image.drawing=on", "background.image.padding_left=$left", "background.image.y_offset=-1"]
+}
+
+/// `text` at the right end of a popup row `width` wide.
+fn set_right_text(mut args: Vec<str>, bar: Bar, item: str, width: i64, text: str, color: str) needs { std.sys.Fs, std.sys.Process } {
+    let path = text_image(bar, text, color)
+    set(mut args, item, row_image(path, width - IMAGE_MARGIN - image_points(path)))
+}

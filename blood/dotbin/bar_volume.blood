@@ -1,0 +1,243 @@
+/// Volume gauge on the media island, and its popup: slider, mute and output devices.
+namespace dotbin
+
+const VOLUME_WIDTH: i64 = 261
+/// The value cell: the row less the left cell and the right padding.
+const VOLUME_CELL: i64 = 185
+const VOLUME_DEVICES: u64 = 6
+const GLYPH_MUTED: str = "\u{F0581}"
+const GLYPH_HEADPHONES: str = "\u{F0970}"
+
+struct Volume {
+    level: i64
+    muted: bool
+    /// Kind of the output in use: "builtin", "bluetooth" or "other".
+    kind: str
+}
+
+/// An output. One that is paired but not connected has an address for its id.
+struct Output {
+    id: str
+    name: str
+    kind: str
+    current: bool
+    connected: bool
+}
+
+fn volume_glyph(volume: Volume) -> str {
+    if volume.kind == "bluetooth" {
+        if volume.muted { "\u{F07CE}" } else { GLYPH_HEADPHONES }
+    } else if volume.muted {
+        GLYPH_MUTED
+    } else if volume.level <= 33 {
+        "\u{F057F}"
+    } else if volume.level <= 66 {
+        "\u{F0580}"
+    } else {
+        "\u{F057E}"
+    }
+}
+
+/// Five gauge cells, each worth 20 % and lit from its first point.
+fn set_gauge(mut args: Vec<str>, name: str, level: i64, lit: str, unlit: str) {
+    for i in 1..6i64 {
+        let color = if i <= (level + 19) / 20 { lit } else { unlit }
+        set(mut args, "$name.$i", ["background.color=$color"])
+    }
+}
+
+fn has_slider() -> bool needs { std.sys.Process } {
+    !run("sketchybar", ["--query", "vol.slider"]).trim().is_empty()
+}
+
+fn draw_volume(bar: Bar, volume: Volume) needs { std.sys.Process } {
+    let colors = bar.theme
+    let args: Vec<str> = []
+    set(mut args, "vol", ["icon=${volume_glyph(volume)}", "icon.color=${if volume.muted { colors.text3 } else { colors.text2 }}"])
+    set_gauge(mut args, "vol", volume.level, colors.text, colors.line)
+    if has_slider() {
+        let color = if volume.muted { colors.text3 } else { colors.text }
+        let text = if volume.muted { "off" } else { "${volume.level}%" }
+        // A slider ignores label.width, so the padding before the text keeps its right end in place.
+        set(mut args, "vol.slider", [
+            "slider.percentage=${volume.level}", "slider.highlight_color=$color", "label=$text",
+            "label.color=$color", "label.padding_left=${53 - text_width(text)}",
+        ])
+    }
+    let _ = sketchybar(args)
+}
+
+fn read_volume() -> (i64, bool) needs { std.sys.Process } {
+    let script = "set s to get volume settings"
+    let answer = "return (output volume of s as text) & \",\" & (output muted of s as text)"
+    let (level, muted) = split_once(run("osascript", ["-e", script, "-e", answer]).trim(), ",")
+    (parse_integer(level) ?? 0, muted == "true")
+}
+
+fn parse_outputs(connected: str, paired: str) -> Vec<Output> {
+    let outputs: Vec<Output> = []
+    for line in connected.split("\n") {
+        let fields = line.split("\t")
+        if fields.len() >= 4 {
+            outputs.push(Output { id: fields[0].clone(), name: fields[1].clone(), kind: fields[2].clone(), current: fields[3] == "1", connected: true })
+        }
+    }
+    for line in paired.split("\n") {
+        let (address, name) = split_once(line, "\t")
+        if !address.is_empty() {
+            outputs.push(Output { id: address, name: name, kind: "bluetooth", current: false, connected: false })
+        }
+    }
+    outputs
+}
+
+/// `name` with a ✓ pushed to the right end of the value cell.
+fn checked_name(name: str) -> str {
+    let shown = fit(name, (VOLUME_CELL - 14).to_f64())
+    let spaces = std.num.max(((VOLUME_CELL - text_width(shown) - 7) * 10 + 36) / 72, 1)
+    "$shown${std.text.repeat(" ", spaces.to_u64())}✓"
+}
+
+fn volume_rows(bar: Bar, volume: Volume, outputs: Vec<Output>) -> Vec<PopupRow> {
+    let colors = bar.theme
+    // Without a space the row is drawn 1 pt higher than its other variant.
+    let verb = if volume.muted { "Unmute " } else { "Mute " }
+    let rows: Vec<PopupRow> = [
+        popup_row(GLYPH_MUTED, keep_spaces(verb), colors.text, "@${bar.command("mute")}")
+        popup_row("_", "OUTPUT", colors.text3, "")
+    ]
+    for i in 0..VOLUME_DEVICES {
+        let .Some(output) = outputs.get_cloned(i) else {
+            rows.push(hidden_row())
+            continue
+        }
+        let glyph = match output.kind {
+            "builtin" => "\u{F0322}"
+            "bluetooth" => GLYPH_HEADPHONES
+            _ => "\u{F057E}"
+        }
+        if output.current {
+            rows.push(popup_row(glyph, keep_spaces(checked_name(output.name)), colors.text, ""))
+        } else {
+            let verb = if output.connected { "set" } else { "connect" }
+            let click = "@${bar.command("output $verb ${shell_quote(output.id)} ${i + 2}")}"
+            rows.push(popup_row(glyph, keep_spaces(fit(output.name, VOLUME_CELL.to_f64())), colors.text2, click))
+        }
+    }
+    rows.push(popup_row("open", keep_spaces("Sound Settings ↗"), colors.text2, "open \"x-apple.systempreferences:com.apple.Sound-Settings.extension\""))
+    rows
+}
+
+/// Items in a popup cannot be moved, so the slider gets its place under the title by being created there.
+fn create_volume_popup(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
+    remove_items(items_in_popup("vol.ul") ?? [])
+    let colors = bar.theme
+    let args: Vec<str> = []
+    for name in ["a", "t", "g"] {
+        append(mut args, ["--add", "item", "vol.ul.p.$name", "popup.vol.ul"])
+    }
+    append(mut args, ["--add", "slider", "vol.slider", "popup.vol.ul", "132"])
+    set(mut args, "vol.slider", [
+        "icon=vol", "icon.font=$BAR_FONT:Regular:12.0", "icon.color=${colors.text3}", "icon.width=64", "icon.padding_left=12", "icon.padding_right=0",
+        "label.font=$BAR_FONT:Regular:12.0", "label.color=${colors.text}", "label.padding_right=12",
+        "slider.highlight_color=${colors.text}", "slider.background.color=${colors.line}", "slider.background.height=10",
+        "slider.background.corner_radius=0", "slider.background.y_offset=-1", "slider.knob.drawing=off",
+        "background.drawing=on", "background.color=$CLEAR", "background.height=24", "script=${bar.command("slider")}",
+    ])
+    append(mut args, ["--subscribe", "vol.slider", "mouse.clicked"])
+    for i in 0..VOLUME_DEVICES + 3 {
+        append(mut args, ["--add", "item", "vol.ul.p.$i", "popup.vol.ul"])
+    }
+    append(mut args, ["--add", "item", "vol.ul.p.z", "popup.vol.ul"])
+    let _ = sketchybar(args)
+    bar.forget("popup.vol.ul")
+}
+
+fn show_volume(bar: Bar, sender: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if setting("NAME", "") == "vol.pad" && sender != "mouse.entered" {
+        return
+    }
+    if sender == "volume_change" && parse_integer(setting("INFO", "")) is .Some(level) {
+        draw_volume_level(bar, level)
+        return
+    }
+    let (level, muted) = read_volume()
+    let audio = "${bar.config_dir}/helper/audio"
+    let outputs = parse_outputs(run(audio, []), run(audio, ["bt"]))
+    let volume = Volume { level: level, muted: muted, kind: "" }
+    for output in outputs {
+        if output.current {
+            volume.kind = output.kind.clone()
+        }
+    }
+    bar.store("vol_state", "$muted\t${volume.kind}\n")
+    if !has_slider() {
+        create_volume_popup(bar)
+    }
+    draw_volume(bar, volume)
+    draw_popup(bar, "vol.ul", "VOLUME", volume_rows(bar, volume, outputs), PopupLook { width: VOLUME_WIDTH })
+    decorate_volume(bar, volume, outputs)
+}
+
+/// Only the level moved: the other values are the last ones read.
+fn draw_volume_level(bar: Bar, level: i64) needs { std.sys.Fs, std.sys.Process } {
+    let (muted, kind) = split_once(bar.cached("vol_state"), "\t")
+    draw_volume(bar, Volume { level: level, muted: muted == "true", kind: kind })
+}
+
+fn decorate_volume(bar: Bar, volume: Volume, outputs: Vec<Output>) needs { std.sys.Process } {
+    let colors = bar.theme
+    let args: Vec<str> = []
+    set(mut args, "vol.ul.p.8", ["icon.y_offset=-1"])
+    let mute_color = if volume.muted { colors.text } else { colors.text3 }
+    set(mut args, "vol.ul.p.0", ["icon.padding_left=13", "icon.font=$GLYPH_FONT:Regular:14.0", "icon.color=$mute_color"])
+    set(mut args, "vol.ul.p.1", ["label.font=$BAR_FONT:Regular:11.0"])
+    for i in 0..VOLUME_DEVICES {
+        let output = outputs.get_cloned(i)
+        let size = "14.0"
+        let color = colors.text3.clone()
+        if output is .Some(known) {
+            // The headphones are drawn smaller than the laptop at the same size.
+            if known.kind == "bluetooth" {
+                size = "17.0"
+            }
+            if known.current {
+                color = colors.text.clone()
+            }
+        }
+        set(mut args, "vol.ul.p.${i + 2}", ["icon.padding_left=13", "icon.font=$GLYPH_FONT:Regular:$size", "icon.y_offset=0", "icon.color=$color"])
+    }
+    let _ = sketchybar(args)
+}
+
+fn toggle_mute(bar: Bar) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = run("osascript", ["-e", "set volume output muted (not output muted of (get volume settings))"])
+    show_volume(bar, "routine")
+}
+
+/// Follows a click or drag on the slider; the gauge does not wait for macOS to report the change.
+fn move_slider(bar: Bar, sender: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let level = parse_integer(setting("PERCENTAGE", "")) ?? return
+    if sender == "mouse.clicked" {
+        draw_volume_level(bar, level)
+        let _ = run("osascript", ["-e", "set volume output volume $level"])
+    }
+}
+
+/// `output set DEVICE ROW` or `output connect ADDRESS ROW`; clicks on other devices are ignored meanwhile.
+fn switch_output(bar: Bar, args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let row = parse_integer(args.get_cloned(3) ?? "") ?? return
+    if !claim(bar, "vol_out.lock") {
+        return
+    }
+    bar.store("vol_out.st", "${std.sys.Process.pid()}\n")
+    let item = "vol.ul.p.$row"
+    let (status, _) = run_with_dots(bar, item, VOLUME_WIDTH, "${bar.config_dir}/helper/audio", [args[1].clone(), args[2].clone()], 10)
+    bar.forget("vol_out.lock")
+    if status == 0 {
+        clear_row_status(item)
+        show_volume(bar, "routine")
+    } else {
+        show_failure(bar, "vol_out.st", item, VOLUME_WIDTH)
+    }
+}

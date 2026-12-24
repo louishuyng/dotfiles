@@ -1,0 +1,90 @@
+/// Width of the media island: from the end of the left island to the notch.
+namespace dotbin
+
+/// About 20 Latin characters.
+const TITLE_MAX: i64 = 150
+const TITLE_MIN: i64 = 20
+/// Disc, control, divider, volume and the padding between them.
+const MEDIA_FIXED: i64 = 137
+/// Glyph, gauge and padding: all that shows while nothing plays.
+const VOLUME_ONLY: i64 = 63
+const ISLAND_GAP: i64 = 5
+
+struct MediaFit {
+    title: i64
+    notch_gap: i64
+    /// Width of the island without its gap.
+    island: i64
+}
+
+/// `left` is the left island's end and `notch` the media island's right end, both from the bar's left edge.
+fn fit_media(left: i64, notch: i64, wanted: i64, between: i64, playing: bool) -> MediaFit {
+    let room = notch - (left + between) - MEDIA_FIXED
+    let title = std.num.max(std.num.min(room, std.num.min(wanted, TITLE_MAX)), TITLE_MIN)
+    let gap = if playing {
+        std.num.max(ISLAND_GAP + room - title, ISLAND_GAP)
+    } else {
+        ISLAND_GAP + room + MEDIA_FIXED - VOLUME_ONLY
+    }
+    MediaFit { title: title, notch_gap: gap, island: MEDIA_FIXED + title }
+}
+
+/// App and title of the track on the bar.
+fn shown_track(bar: Bar) -> (str, str) needs { std.sys.Fs } {
+    let fields = bar.cached("media_shown").split("\t")
+    (or_text(fields.get_cloned(1), "media"), or_text(fields.get_cloned(2), "—"))
+}
+
+fn or_text(text: Option<str>, fallback: str) -> str {
+    match text {
+        .Some(value) if !value.is_empty() => value.clone()
+        _ => fallback.clone()
+    }
+}
+
+/// Where the left island ends once its cells have reached their widths; the last known place when SketchyBar does not answer.
+fn left_island_end(bar: Bar, growth: i64) -> i64 needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let origin = or_text(.Some(bar.cached("bar_x0")), "0")
+    let measured = left_edge(origin) ?? bar.cached("media_le")
+    let end = parse_integer(measured) ?? return 216
+    bar.store("media_le", "${end + growth}\n")
+    end + growth
+}
+
+/// Sizes the title cell to `title`, with a left cell's change in the same command so no frame shows them out of step.
+fn fill_media(bar: Bar, title: str, change: Option<LeftChange>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let growth: i64 = 0
+    if change is .Some(left) {
+        growth = left.width - left.old_width
+    }
+    let playing = bar.cached("media_state") != "none"
+    // Without frames the cells' own padding already keeps the islands apart.
+    let between = if bar.setting("BAR_STYLE", "") == "omarchy" { 0 } else { ISLAND_GAP }
+    let notch = parse_integer(bar.cached("notch_l")) ?? 785
+    let fit_now = fit_media(left_island_end(bar, growth), notch, text_width(title), between, playing)
+    let args: Vec<str> = []
+    if change is .Some(left) {
+        set(mut args, left.item, ["label=${left.text}", "label.width=${left.old_width}"])
+        if !left.icon.is_empty() {
+            args.push("icon=${left.icon}")
+        }
+    }
+    let shown = if playing { "drawing=on" } else { "drawing=off" }
+    for item in ["media", "media.disc", "media.hit", "media.play", "vol.sep"] {
+        set(mut args, item, [shown.clone()])
+    }
+    // The volume alone sits far from the notch, where a right-aligned popup would leave the screen.
+    set(mut args, "vol.ul", [if playing { "popup.align=right" } else { "popup.align=left" }])
+    set(mut args, "media", ["label=${fit(title, fit_now.title.to_f64())}"])
+    // A label changed inside --animate draws one blank frame, so a new name applies at once.
+    if change.is_none() && !bar.booting && bar.cached("media_iw") != "${fit_now.island}" {
+        append(mut args, ["--animate", "tanh", "12"])
+    }
+    set(mut args, "media", ["label.width=${fit_now.title}"])
+    set(mut args, "notch.gap", ["width=${fit_now.notch_gap}"])
+    if change is .Some(left) {
+        set(mut args, left.item, ["label.width=${left.width}"])
+    }
+    bar.store("media_iw", "${fit_now.island}\n")
+    let _ = sketchybar(args)
+}

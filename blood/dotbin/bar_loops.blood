@@ -1,0 +1,260 @@
+/// Animations and event watchers. Each is a process of its own that stops once a newer copy has
+/// taken its pid file, or when SketchyBar quits.
+namespace dotbin
+
+fn own_loop(bar: Bar, name: str) needs { std.sys.Fs, std.sys.Process } {
+    bar.store("$name.pid", "${std.sys.Process.pid()}\n")
+}
+
+fn owns_loop(bar: Bar, name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    bar.cached("$name.pid") == "${std.sys.Process.pid()}"
+}
+
+fn start_loop(bar: Bar, name: str) needs { std.sys.Process } {
+    spawn_detached(bar.program, ["bar", name.clone()])
+}
+
+/// A pid file outlives a restart of the Mac, and its number may be another process by now.
+fn loop_is_running(bar: Bar, name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let pid = bar.cached("$name.pid")
+    is_alive(pid) && run("ps", ["-o", "command=", "-p", pid]).contains(" bar $name")
+}
+
+fn start_loop_once(bar: Bar, name: str) needs { std.sys.Fs, std.sys.Process } {
+    if !loop_is_running(bar, name) {
+        start_loop(bar, name)
+    }
+}
+
+/// Ended at once: a loop left to notice by itself could still draw a frame over what comes next.
+fn stop_loop(bar: Bar, name: str) needs { std.sys.Fs, std.sys.Process } {
+    if loop_is_running(bar, name) {
+        let _ = status_of("kill", [bar.cached("$name.pid")])
+    }
+    bar.forget("$name.pid")
+}
+
+fn sleep_ms(ms: i64) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(ms))
+}
+
+fn bar_is_running() -> bool needs { std.sys.Process } {
+    status_of("pgrep", ["-qx", "sketchybar"]) == 0
+}
+
+fn reduces_motion() -> bool needs { std.sys.Process } {
+    run("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]).trim() == "1"
+}
+
+/// Nobody sees the frames while the screen is locked.
+fn pause_motion(sender: str) needs { std.sys.Process } {
+    let signal = match sender {
+        "screen_locked" => "-STOP"
+        "screen_unlocked" => "-CONT"
+        _ => return
+    }
+    let _ = status_of("pkill", [signal, "-f", "/dotbin bar (cat|blink|pilo-anim|disc|logo)$$"])
+}
+
+fn draw_clock() -> bool needs { std.sys.Clock, std.sys.Process } {
+    sketchybar(["--set", "clock", "icon=${local_text("%m.%d")}", "label=${local_text("%H:%M")}"])
+}
+
+/// An update_freq timer is not tied to the system clock, so the minute gets a loop of its own.
+fn clock_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "clock-loop")
+    let minute: i64 = 60_000_000_000
+    let running = true
+    while running {
+        std.sys.Clock.sleep(std.time.nanos((minute - std.sys.Clock.wall().ns % minute).to_u64()))
+        running = owns_loop(bar, "clock-loop") && draw_clock()
+    }
+}
+
+fn blink_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "blink")
+    if reduces_motion() {
+        return
+    }
+    while owns_loop(bar, "blink") && sketchybar(["--set", "wordmark.cursor", "background.drawing=toggle"]) {
+        sleep_ms(530)
+    }
+}
+
+fn disc_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "disc")
+    let frame: u64 = 0
+    while owns_loop(bar, "disc") && sketchybar(["--set", "media.disc", "background.image=${bar.cache}/disc/play/disc-$frame.png"]) {
+        frame = (frame + 1) % 8
+        sleep_ms(200)
+    }
+}
+
+/// How long the cat holds a frame: the busier the machine, the faster it runs.
+fn cat_pause(cpu: i64) -> i64 {
+    if cpu >= 80 {
+        120
+    } else if cpu >= 50 {
+        250
+    } else if cpu >= 20 {
+        600 - cpu * 3
+    } else {
+        1000
+    }
+}
+
+fn cat_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "cat")
+    let frame: u64 = 1
+    let running = true
+    while running && owns_loop(bar, "cat") {
+        let (cpu_text, memory_text) = split_once(bar.cached("cat"), " ")
+        let cpu = parse_integer(cpu_text) ?? 0
+        let mood = if cpu >= 80 || (parse_integer(memory_text) ?? 0) >= 80 { "_warn" } else if cpu >= 50 { "_fast" } else { "" }
+        running = sketchybar(["--set", "cpu", "background.image=${bar.cache}/px/cc_$frame$mood.png"])
+        frame = frame % 4 + 1
+        sleep_ms(cat_pause(cpu))
+    }
+}
+
+struct Logo {
+    folder: str
+    width: i64
+    frame_ms: i64
+    /// Points the logo walks to each side; 0 plays the frames in place.
+    sway: i64
+}
+
+fn chosen_logo(bar: Bar) -> Logo {
+    let assets = "${bar.config_dir}/assets/logo"
+    let drawn = "${bar.cache}/px"
+    match bar.setting("LOGO", "") {
+        "loop" => Logo { folder: "$drawn/logo", width: 44, frame_ms: 100, sway: 0 }
+        "dolphin" => Logo { folder: "$assets/dolphin", width: 34, frame_ms: 80, sway: 0 }
+        "laravel" => Logo { folder: "$assets/laravel", width: 26, frame_ms: 60, sway: 0 }
+        "golang" => Logo { folder: "$assets/golang", width: 42, frame_ms: 70, sway: 5 }
+        "hoodie" => Logo { folder: "$drawn/logo_hoodie", width: 30, frame_ms: 100, sway: 0 }
+        _ => Logo { folder: "$drawn/logo_skull", width: 30, frame_ms: 100, sway: 0 }
+    }
+}
+
+/// Offsets of one walk: right, back through the middle to the left, and home.
+fn walk_offsets(sway: i64) -> Vec<i64> {
+    let offsets: Vec<i64> = []
+    for x in 1..sway + 1 {
+        offsets.push(x)
+    }
+    for x in 1..sway * 2 + 1 {
+        offsets.push(sway - x)
+    }
+    for x in 1..sway + 1 {
+        offsets.push(x - sway)
+    }
+    offsets
+}
+
+const LOGO_REST_MS: i64 = 6000
+const LOGO_PADDING: i64 = 11
+
+/// A short burst and a long rest cost far less than a constant loop.
+fn logo_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "logo")
+    let logo = chosen_logo(bar)
+    let frames = png_files(logo.folder)
+    if reduces_motion() || frames.is_empty() {
+        return
+    }
+    let running = true
+    while running {
+        if logo.sway > 0 {
+            let step: u64 = 0
+            for x in walk_offsets(logo.sway) {
+                step += 1
+                // Both paddings go in one call without --animate, which rounds them apart and makes the next items jitter.
+                running = running && owns_loop(bar, "logo") && sketchybar([
+                    "--set", "logo", "padding_left=${LOGO_PADDING + x}", "padding_right=${-x}", "background.image=${frames[step % frames.len()]}",
+                ])
+                sleep_ms(100)
+            }
+        } else {
+            for frame in frames {
+                running = running && owns_loop(bar, "logo") && sketchybar(["--set", "logo", "background.image=$frame"])
+                sleep_ms(logo.frame_ms)
+            }
+        }
+        running = running && sketchybar(["--set", "logo", "background.image=${logo.folder}/00.png"])
+        sleep_ms(LOGO_REST_MS)
+    }
+}
+
+fn png_files(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        if entry.name.ends_with(".png") {
+            files.push("$folder/${entry.name}")
+        }
+    }
+    files.sort()
+    files
+}
+
+/// Frames a pilo face has, how long each stays, and the same in 150 ms ticks.
+fn face_timing(state: str) -> (u64, i64, u64) {
+    match state {
+        "running" => (4, 450, 3)
+        "blocked" => (2, 400, 3)
+        "stalled" => (2, 1600, 11)
+        "idle" => (2, 2000, 13)
+        _ => (1, 3000, 20)
+    }
+}
+
+/// Moves the face on the bar, and the small ones on the popup's rows while it is open.
+fn pilo_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "pilo-anim")
+    if bar.setting("PILO_ANIM", "1") == "0" || reduces_motion() {
+        return
+    }
+    let frame: u64 = 0
+    let tick: u64 = 0
+    let running = true
+    while running && owns_loop(bar, "pilo-anim") {
+        let state = bar.cached("pilo")
+        if state == "off" || state.is_empty() {
+            return
+        }
+        let (frames, pause, _) = face_timing(state)
+        if bar.open_popup() == "pilo.ul" {
+            tick += 1
+            running = move_faces(bar, state, tick)
+            sleep_ms(150)
+        } else if frames == 1 {
+            running = bar_is_running()
+            sleep_ms(pause)
+        } else {
+            frame = (frame + 1) % frames
+            running = sketchybar(["--set", "pilo", "background.image=${bar.cache}/px/pilo_${state}_${frame + 1}.png"])
+            sleep_ms(pause)
+        }
+    }
+}
+
+fn move_faces(bar: Bar, state: str, tick: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let args: Vec<str> = []
+    if face_frame(state, tick) is .Some(frame) {
+        set(mut args, "pilo", ["background.image=${bar.cache}/px/pilo_${state}_$frame.png"])
+    }
+    let rows = bar.cached("pilo_rows").split("\n")
+    for i in 0..rows.len() {
+        if face_frame(rows[i], tick) is .Some(frame) {
+            set(mut args, "pilo.ul.p.$i", ["background.image=${bar.cache}/px/pilo_s_${rows[i]}_$frame.png"])
+        }
+    }
+    sketchybar(args)
+}
+
+/// The frame a face changes to on this tick, if it does.
+fn face_frame(state: str, tick: u64) -> Option<u64> {
+    let (frames, _, ticks) = face_timing(state)
+    if frames > 1 && tick % ticks == 0 { .Some(tick / ticks % frames + 1) } else { .None }
+}

@@ -1,0 +1,277 @@
+/// Draws the bar's pixel pictures as PNG files in the theme's colours, at 2 px a point.
+namespace dotbin
+
+/// Pixels as 0xAARRGGBB, row by row; 0 is transparent.
+struct Picture {
+    width: u64
+    height: u64
+    pixels: Vec<u32>
+}
+
+fn blank_picture(width: u64, height: u64) -> Picture {
+    let pixels: Vec<u32> = []
+    for _ in 0..width * height {
+        pixels.push(0)
+    }
+    Picture { width: width, height: height, pixels: pixels }
+}
+
+fn Picture.at(p: Picture, x: u64, y: u64) -> u32 {
+    p.pixels[y * p.width + x]
+}
+
+fn Picture.paint(mut p: Picture, x: u64, y: u64, color: u32) {
+    p.pixels[y * p.width + x] = color
+}
+
+fn Picture.fill(mut p: Picture, x: u64, y: u64, width: u64, height: u64, color: u32) {
+    for row in y..y + height {
+        for column in x..x + width {
+            p.paint(column, row, color)
+        }
+    }
+}
+
+fn color_of(token: str) -> u32 {
+    (std.num.parse_u64_radix(token[2..], 16) ?? 0).to_u32()
+}
+
+/// Rows of characters, each painted in the colour `color` gives it.
+fn picture_of(rows: [str], color: u8 -> u32) -> Picture {
+    let picture = blank_picture(rows[0].len(), rows.len())
+    for y in 0..rows.len() {
+        for x in 0..rows[y].len() {
+            picture.paint(x, y, color(rows[y].byte(x)))
+        }
+    }
+    picture
+}
+
+fn one_color(rows: [str], color: u32) -> Picture {
+    picture_of(rows) { c => if c == '#' { color } else { 0 } }
+}
+
+fn push_chunk(mut out: std.bytes.Bytes, kind: str, data: std.bytes.Bytes) {
+    out.push_u32_be(data.len().to_u32())
+    let body = std.bytes.Bytes.new()
+    body.push_str(kind)
+    body.push_bytes(data)
+    out.push_bytes(body)
+    out.push_u32_be(std.hash.crc32(body))
+}
+
+/// An RGBA PNG with each pixel drawn `scale` wide and high.
+fn encode_png(picture: Picture, scale: u64) -> std.bytes.Bytes {
+    let raw = std.bytes.Bytes.new()
+    for y in 0..picture.height * scale {
+        raw.push_byte(0)
+        for x in 0..picture.width * scale {
+            let color = picture.at(x / scale, y / scale)
+            raw.push_u32_be((color << 8) | (color >> 24))
+        }
+    }
+    let header = std.bytes.Bytes.new()
+    header.push_u32_be((picture.width * scale).to_u32())
+    header.push_u32_be((picture.height * scale).to_u32())
+    header.push_bytes([8, 6, 0, 0, 0])
+    let data = std.bytes.Bytes.new()
+    data.push_bytes(std.compress.deflate.deflate_zlib(raw))
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    push_chunk(mut out, "IHDR", header)
+    push_chunk(mut out, "IDAT", data)
+    push_chunk(mut out, "IEND", std.bytes.Bytes.new())
+    out
+}
+
+fn save_picture(path: str, picture: Picture, scale: u64) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.write_atomic(path, encode_png(picture, scale))
+}
+
+/// Everything but the logos, which take longer and are drawn only when chosen.
+fn draw_pictures(bar: Bar) needs { std.sys.Fs } {
+    let folder = "${bar.cache}/px"
+    let _ = ensure_folder(folder)
+    let colors = bar.theme
+    save_picture("$folder/port.png", one_color(PORT_ART, color_of(colors.text)), 2)
+    save_picture("$folder/ts_on.png", tailscale_dots(colors, true), 2)
+    save_picture("$folder/ts_off.png", tailscale_dots(colors, false), 2)
+    for (mood, color) in [("", colors.text.clone()), ("_warn", colors.warn.clone()), ("_fast", colors.info.clone())] {
+        for frame in 0..CAT_LEGS.len() {
+            let cat = one_color(cat_rows(frame), color_of(color))
+            save_picture("$folder/cat_${frame + 1}$mood.png", cat, 2)
+            save_picture("$folder/cc_${frame + 1}$mood.png", cat_on_grass(cat), 1)
+        }
+    }
+    for state in ["running", "blocked", "stalled", "idle", "unbound"] {
+        for frame in 0..face_timing(state).0 {
+            let face = pilo_face(colors, state, frame)
+            save_picture("$folder/pilo_${state}_${frame + 1}.png", face_in_circle(face), 1)
+            save_picture("$folder/pilo_s_${state}_${frame + 1}.png", face, 2)
+        }
+    }
+    draw_logo(bar)
+}
+
+/// 3 × 3 dots; the middle row and the one below its centre are lit while connected.
+fn tailscale_dots(colors: Theme, on: bool) -> Picture {
+    let picture = blank_picture(11, 11)
+    for row in 0..3u64 {
+        for column in 0..3u64 {
+            let lit = on && (row == 1 || (row == 2 && column == 1))
+            picture.fill(column * 4, row * 4, 3, 3, color_of(if lit { colors.text } else { colors.text3 }))
+        }
+    }
+    picture
+}
+
+fn cat_rows(frame: u64) -> Vec<str> {
+    let rows: Vec<str> = []
+    for row in CAT_ART {
+        rows.push(row.clone())
+    }
+    for row in CAT_LEGS[frame] {
+        rows.push(row.clone())
+    }
+    rows
+}
+
+const CIRCLE: u64 = 66
+const GRASS: u32 = 0xFF26795A
+/// Height of each blade of grass, repeated.
+const BLADES: [u64; 9] = [0, 2, 1, 0, 2, 0, 1, 2, 0]
+
+/// The cat running on grass, cut to the circle. A cell is 2.5 px, so cells take 2 and 3 px in turn.
+fn cat_on_grass(cat: Picture) -> Picture {
+    let picture = blank_picture(CIRCLE, CIRCLE)
+    picture.fill(0, 52, CIRCLE, 14, GRASS)
+    for x in 0..CIRCLE {
+        let height = BLADES[x / 2 % BLADES.len()] * 2
+        picture.fill(x, 52 - height, 1, height, GRASS)
+    }
+    for y in 0..cat.height {
+        for x in 0..cat.width {
+            if cat.at(x, y) != 0 {
+                let left = x * 5 / 2
+                let top = y * 5 / 2
+                picture.fill(13 + left, 25 + top, (x + 1) * 5 / 2 - left, (y + 1) * 5 / 2 - top, cat.at(x, y))
+            }
+        }
+    }
+    cut_to_circle(mut picture)
+    picture
+}
+
+fn cut_to_circle(mut picture: Picture) {
+    for y in 0..CIRCLE {
+        for x in 0..CIRCLE {
+            let dx = x.to_f64() + 0.5 - 33.0
+            let dy = y.to_f64() + 0.5 - 33.0
+            if dx * dx + dy * dy > 31.0 * 31.0 {
+                picture.paint(x, y, 0)
+            }
+        }
+    }
+}
+
+/// Cells (row, column) of the left arm; the right one mirrors it.
+fn arm_cells(pose: str) -> Vec<(u64, u64)> {
+    match pose {
+        "down" => [(6, 2), (7, 1), (8, 1)]
+        "mid" => [(6, 2), (6, 1), (6, 0)]
+        "up" => [(5, 2), (4, 1), (3, 0)]
+        "wave" => [(5, 2), (4, 1), (3, 1)]
+        "limp" => [(7, 2), (8, 2), (9, 2)]
+        "tucked" => [(7, 2), (8, 2)]
+        _ => []
+    }
+}
+
+fn eye_cells(eyes: str) -> Vec<(u64, u64)> {
+    match eyes {
+        "open" => [(4, 5), (5, 5)]
+        "shut" => [(5, 4), (5, 5)]
+        "dot" => [(5, 5)]
+        _ => []
+    }
+}
+
+fn mouth_cells(mouth: str) -> Vec<(u64, u64)> {
+    match mouth {
+        "smile" => [(7, 6), (8, 7), (8, 8), (7, 9)]
+        "round" => [(8, 7), (8, 8)]
+        "frown" => [(8, 6), (7, 7), (7, 8), (8, 9)]
+        _ => []
+    }
+}
+
+/// Left arm, right arm, eyes and mouth of one frame.
+fn pilo_pose(state: str, frame: u64) -> (str, str, str, str) {
+    match state {
+        "running" => match frame {
+            0 => ("up", "down", "open", "smile")
+            2 => ("down", "up", "open", "smile")
+            _ => ("mid", "mid", "open", "smile")
+        }
+        "blocked" => ("down", if frame == 0 { "up" } else { "wave" }, "open", "round")
+        "stalled" => ("limp", "limp", if frame == 0 { "dot" } else { "shut" }, "frown")
+        "idle" => ("tucked", "tucked", "shut", "")
+        _ => ("", "", "", "")
+    }
+}
+
+fn pilo_face(colors: Theme, state: str, frame: u64) -> Picture {
+    let color = color_of(state_color(colors, state))
+    // Asleep, it breathes: its top comes down a cell.
+    let sunk: u64 = if state == "idle" { frame } else { 0 }
+    let face = blank_picture(16, 12)
+    for y in sunk..PILO_BODY.len() {
+        for x in 0..PILO_BODY[y].len() {
+            if PILO_BODY[y].byte(x) == '#' {
+                face.paint(x + 3, y + 1, color)
+            }
+        }
+    }
+    if state == "unbound" {
+        return outline(face)
+    }
+    let (left, right, eyes, mouth) = pilo_pose(state, frame)
+    for (y, x) in mouth_cells(mouth) {
+        face.paint(x, y, 0)
+    }
+    for (y, x) in eye_cells(eyes) {
+        face.paint(x, y, 0)
+        face.paint(15 - x, y, 0)
+    }
+    for (y, x) in arm_cells(left) {
+        face.paint(x, y, color)
+    }
+    for (y, x) in arm_cells(right) {
+        face.paint(15 - x, y, color)
+    }
+    face
+}
+
+/// Only the cells at the edge of the shape.
+fn outline(shape: Picture) -> Picture {
+    let out = shape.clone()
+    for y in 1..shape.height - 1 {
+        for x in 1..shape.width - 1 {
+            if shape.at(x - 1, y) != 0 && shape.at(x + 1, y) != 0 && shape.at(x, y - 1) != 0 && shape.at(x, y + 1) != 0 {
+                out.paint(x, y, 0)
+            }
+        }
+    }
+    out
+}
+
+fn face_in_circle(face: Picture) -> Picture {
+    let picture = blank_picture(CIRCLE, CIRCLE)
+    for y in 0..face.height {
+        for x in 0..face.width {
+            picture.fill(9 + x * 3, 15 + y * 3, 3, 3, face.at(x, y))
+        }
+    }
+    cut_to_circle(mut picture)
+    picture
+}

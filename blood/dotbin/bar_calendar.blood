@@ -1,0 +1,209 @@
+/// The calendar popup under the clock: a month grid, its events and holidays.
+///
+/// SketchyBar text has one colour per cell, so each week is an image of coloured text over a
+/// transparent row of the same text.
+namespace dotbin
+
+const CALENDAR_ROWS: u64 = 28
+const CALENDAR_EVENTS: u64 = 16
+const WEEKDAY_ROW: u64 = 3
+
+struct Month {
+    year: i64
+    month: i64
+    /// Weekday of the 1st, from Sunday.
+    first: i64
+    days: i64
+    /// Today's day of the month, 0 when it is in another month.
+    today: i64
+}
+
+/// Calendar rows with their coloured spans: "color<TAB>text" lines by row number.
+struct Grid {
+    rows: Vec<PopupRow>
+    spans: Vec<(u64, str)>
+}
+
+/// Days from 1970 to the 1st of a month.
+fn day_number(year: i64, month: i64) -> i64 {
+    let .Some(first) = date_of(year, month, 1) else { return 0 }
+    std.time.days_from_civil(first)
+}
+
+/// The month `offset` months from the one that has `today`.
+fn month_at(today: std.time.Date, offset: i64) -> Month {
+    let index = today.year.to_i64() * 12 + today.month.to_i64() - 1 + offset
+    let year = index / 12
+    let month = index % 12 + 1
+    let start = day_number(year, month)
+    let next = day_number((index + 1) / 12, (index + 1) % 12 + 1)
+    Month {
+        year: year
+        month: month
+        first: (start + 4) % 7
+        days: next - start
+        today: if offset == 0 { today.day.to_i64() } else { 0 }
+    }
+}
+
+fn padded(n: i64) -> str {
+    if n < 10 { " $n" } else { "$n" }
+}
+
+/// One row per week. Sundays and holidays are red, Saturdays blue, and today is in brackets.
+fn week_rows(theme: Theme, month: Month, holidays: Vec<str>) -> Grid {
+    let grid = Grid { rows: [], spans: [] }
+    let text = std.text.repeat(" ", (month.first * 5).to_u64())
+    let spans = "${theme.text}\t$text\n"
+    for day in 1..month.days + 1 {
+        let weekday = (month.first + day - 1) % 7
+        let color = if weekday == 0 || holidays.contains("$day") {
+            theme.err
+        } else if weekday == 6 {
+            theme.info
+        } else {
+            theme.text
+        }
+        let (before, after) = if day == month.today { ("[", "] ") } else { (" ", "  ") }
+        text.push("$before${padded(day)}$after")
+        spans.push("${theme.text}\t$before\n$color\t${padded(day)}\n${theme.text}\t$after\n")
+        if weekday == 6 || day == month.days {
+            grid.spans.push((WEEKDAY_ROW + 1 + grid.rows.len(), spans))
+            grid.rows.push(popup_row("=", keep_spaces(text.trim_end()), theme.text, ""))
+            text = ""
+            spans = ""
+        }
+    }
+    grid
+}
+
+/// Events and holidays by date, as rows. Titles are cut to the popup's width.
+fn event_rows(theme: Theme, events: Vec<str>, holidays: Vec<str>) -> Vec<PopupRow> {
+    let rows: Vec<PopupRow> = []
+    for (lines, color) in [(events.clone(), theme.text.clone()), (holidays.clone(), theme.err.clone())] {
+        for line in lines {
+            let (date, title) = split_once(line, "\t")
+            rows.push(popup_row(date, keep_spaces(fit(title, 145.0)), color, "open -a Calendar"))
+        }
+    }
+    rows.sort_by { a, b => a.key.cmp(b.key) }
+    rows
+}
+
+fn filled_lines(text: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    for line in text.split("\n") {
+        if !line.is_empty() {
+            lines.push(line.clone())
+        }
+    }
+    lines
+}
+
+/// The id of the holiday calendar named in config.sh; looking it up is slow, so it is kept.
+fn holiday_calendar(bar: Bar) -> str needs { std.sys.Fs, std.sys.Process } {
+    let name = bar.setting("HOLIDAY_CAL", "")
+    if name.is_empty() {
+        return ""
+    }
+    if bar.cached("holiday.cal").is_empty() {
+        bar.store("holiday.cal", run("${bar.config_dir}/helper/events", ["calid", name]))
+    }
+    bar.cached("holiday.cal")
+}
+
+/// Which month to show: `step` months on from the viewed one, 0 for this month. A closed popup goes back to this month.
+fn month_offset(bar: Bar, sender: str, step: i64) -> i64 needs { std.sys.Fs } {
+    let viewed = parse_integer(bar.cached("calmonth")) ?? 0
+    let offset = if sender == "month" {
+        if step == 0 { 0 } else { viewed + step }
+    } else if bar.open_popup() == "clock" {
+        viewed
+    } else {
+        0
+    }
+    bar.store("calmonth", "$offset\n")
+    offset
+}
+
+fn show_calendar(bar: Bar, sender: str, step: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let offset = month_offset(bar, sender, step)
+    let now = std.sys.Clock.wall()
+    let month = month_at((std.time.local(now) ?? std.time.utc(now)).date, offset)
+    let base = "${month.year}-${two_digits(month.month)}-01"
+    let helper = "${bar.config_dir}/helper/events"
+    let calendar = holiday_calendar(bar)
+    let marked = if calendar.is_empty() { "" } else { run(helper, [base.clone(), calendar]) }
+    let marked_lines = filled_lines(marked)
+    let events: Vec<str> = []
+    for line in filled_lines(run(helper, [base.clone()])) {
+        if !marked_lines.contains(line) {
+            events.push(line.clone())
+        }
+    }
+    let holidays = if marked.is_empty() { "" } else { holiday_rows(marked, base) ?? "" }
+    let grid = week_rows(colors, month, holiday_days(holidays, base).split("\n"))
+    let rows = calendar_header(bar, month)
+    for row in grid.rows {
+        rows.push(row.clone())
+    }
+    let listed = event_rows(colors, events, filled_lines(holidays))
+    for i in 0..std.num.min(listed.len(), CALENDAR_EVENTS) {
+        rows.push(listed[i].clone())
+    }
+    if listed.len() > CALENDAR_EVENTS {
+        rows.push(popup_row("_", keep_spaces("+${listed.len() - CALENDAR_EVENTS} more"), colors.text3, "open -a Calendar"))
+    }
+    rows.push(popup_row("_", keep_spaces("Calendar ↗"), colors.text2, "open -a Calendar"))
+    while rows.len() < CALENDAR_ROWS {
+        rows.push(hidden_row())
+    }
+    let look = PopupLook { width: 255, key_width: 98, extra: calendar_extra(bar, month, offset, grid.spans), refresh_extra: true }
+    draw_popup(bar, "clock", "CALENDAR", rows, look)
+    if sender != "month" {
+        let _ = draw_clock()
+    }
+}
+
+/// The month row, the steps to the months around it, and the weekday names.
+fn calendar_header(bar: Bar, month: Month) -> Vec<PopupRow> {
+    let colors = bar.theme
+    let previous = (month.month + 10) % 12 + 1
+    let next = month.month % 12 + 1
+    [
+        popup_row("=", keep_spaces("${std.text.repeat(" ", 32)}●"), colors.text, "@${bar.command("month 0")}")
+        popup_row("=", keep_spaces(" ‹ ${two_digits(previous)}"), colors.text3, "@${bar.command("month -1")}")
+        popup_row("=", keep_spaces("${std.text.repeat(" ", 29)}${two_digits(next)} ›"), colors.text3, "@${bar.command("month 1")}")
+        popup_row("=", keep_spaces(" SU   MO   TU   WE   TH   FR   SA"), colors.text3, "")
+    ]
+}
+
+/// The coloured week images, and the month name laid over the first row, whose dot has its own colour.
+fn calendar_extra(bar: Bar, month: Month, offset: i64, weeks: Vec<(u64, str)>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let args: Vec<str> = []
+    for i in WEEKDAY_ROW..WEEKDAY_ROW + 7 {
+        set(mut args, "clock.p.$i", ["background.image.drawing=off"])
+    }
+    let names = "${colors.text3}\t \n${colors.err}\tSU\n${colors.text3}\t   MO   TU   WE   TH   FR   \n${colors.info}\tSA\n"
+    set_spans(mut args, bar, WEEKDAY_ROW, names)
+    for (row, spans) in weeks {
+        set_spans(mut args, bar, row, spans)
+    }
+    let title = keep_spaces("${std.text.repeat(" ", 13)}${month.year}.${two_digits(month.month)}")
+    set(mut args, "clock.p.0", [
+        "icon.drawing=on", "icon=$title", "icon.color=${colors.text}", "icon.width=0", "icon.padding_left=5", "icon.padding_right=0",
+        "label.padding_left=3", "label.color=${if offset == 0 { colors.text3 } else { colors.text }}",
+    ])
+    args
+}
+
+fn set_spans(mut args: Vec<str>, bar: Bar, row: u64, spans: str) needs { std.sys.Fs, std.sys.Process } {
+    let path = "${bar.cache}/calimg-${std.enc.hex_str(std.crypto.md5(spans))}.png"
+    if stat_target(path).is_none() {
+        let _ = run_with_input("${bar.config_dir}/helper/textspans", [path.clone(), "12"], spans, 5)
+    }
+    set(mut args, "clock.p.$row", ["label.color=$CLEAR"])
+    append(mut args, row_image(path, 5))
+}

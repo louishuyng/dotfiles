@@ -1,0 +1,134 @@
+/// Load of the machine: the cat's pace, the battery gauge and the SYSTEM popup.
+namespace dotbin
+
+const DISK_CACHE_SECONDS: f64 = 60.0
+
+fn cpu_load() -> i64 needs { std.sys.Process } {
+    let total: f64 = 0.0
+    for line in run("ps", ["-A", "-o", "%cpu="]).split("\n") {
+        total += std.num.parse_f64(line.trim()) ?? 0.0
+    }
+    let cores = std.num.parse_f64(run("sysctl", ["-n", "hw.ncpu"]).trim()) ?? 1.0
+    (total / cores).to_i64()
+}
+
+fn memory_load() -> i64 needs { std.sys.Process } {
+    for line in run("memory_pressure", []).split("\n") {
+        if line.contains("free percentage") {
+            let last = words(line)
+            return 100 - (parse_integer(last[last.len() - 1].trim_matches("%")) ?? 100)
+        }
+    }
+    0
+}
+
+/// "used / total GB · free GB free", the numbers System Settings shows.
+fn disk_text(info: str) -> str {
+    let total = bytes_after(info, "Container Total Space")
+    let free = bytes_after(info, "Container Free Space")
+    if total == 0.0 {
+        return ""
+    }
+    "${gigabytes(total - free)} / ${gigabytes(total)} GB · ${gigabytes(free)} GB free"
+}
+
+fn gigabytes(bytes: f64) -> str {
+    std.text.fmt_f64_fixed(bytes / 1e9, 0)
+}
+
+/// The byte count in brackets on the line that has `name`.
+fn bytes_after(info: str, name: str) -> f64 {
+    for line in info.split("\n") {
+        if line.contains(name) {
+            return std.num.parse_f64(split_once(split_once(line, "(").1, " ").0) ?? 0.0
+        }
+    }
+    0.0
+}
+
+fn disk_usage(bar: Bar) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if file_age("${bar.cache}/disk") > DISK_CACHE_SECONDS {
+        bar.store("disk", disk_text(run("diskutil", ["info", "/"])))
+    }
+    bar.cached("disk")
+}
+
+fn show_system(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let cpu = cpu_load()
+    let memory = memory_load()
+    let battery = parse_battery(run("pmset", ["-g", "batt"]))
+    let level = battery.percent ?? 0
+    bar.store("cat", "$cpu $memory\n")
+    let gauge = if battery.on_ac { colors.accent } else if level <= 20 { colors.err } else { colors.text }
+    let args: Vec<str> = []
+    set_gauge(mut args, "bat", level, gauge, colors.line)
+    let _ = sketchybar(args)
+    // The rows cost most of a run, so a periodic one builds them only while the popup shows.
+    if sender == "forced" || sender == "mouse.entered" || bar.open_popup() == "cpu.ul" {
+        draw_system_popup(bar, cpu, memory)
+    }
+}
+
+fn draw_system_popup(bar: Bar, cpu: i64, memory: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let bytes = parse_integer(run("sysctl", ["-n", "hw.memsize"])) ?? 0
+    let total = bytes / 1_073_741_824
+    let used = std.text.fmt_f64_fixed(memory.to_f64() * total.to_f64() / 100.0, 1)
+    let disk = disk_usage(bar)
+    let rows: Vec<PopupRow> = [
+        popup_row("cpu", "$cpu%", if cpu >= 80 { colors.warn } else { colors.text }, "")
+        popup_row("mem", "$memory%  $used/${total}G", if memory >= 80 { colors.warn } else { colors.text }, "")
+        popup_row("ssd", if disk.is_empty() { "-" } else { disk }, colors.text, "")
+        popup_row("open", "Activity Monitor ↗", colors.text2, "open -a \"Activity Monitor\"")
+    ]
+    append_legend_title(mut rows)
+    rows.push(popup_row("calm", "cpu under 50%, mem under 80%", colors.text, ""))
+    rows.push(popup_row("fast", "cpu 50~79%", colors.info, ""))
+    rows.push(popup_row("busy", "cpu or mem at 80% or more", colors.warn, ""))
+    let longest: u64 = 0
+    for row in mut rows {
+        longest = std.num.max(longest, char_count(row.value))
+        row.value = keep_spaces(row.value)
+    }
+    let extra: Vec<str> = []
+    set_legend_title(mut extra, bar, "cpu.ul.p", 4, (64.0 + longest.to_f64() * 6.9).to_i64())
+    let faces = ["cat_1", "cat_3_fast", "cat_1_warn"]
+    for i in 0..faces.len() {
+        set(mut extra, "cpu.ul.p.${i + 8}", face_properties(bar, faces[i]))
+    }
+    draw_popup(bar, "cpu.ul", "SYSTEM", rows, PopupLook { key_width: 76, extra: extra })
+    let args: Vec<str> = []
+    for i in 0..4u64 {
+        set(mut args, "cpu.ul.p.$i", ["icon.y_offset=-1"])
+    }
+    let _ = sketchybar(args)
+}
+
+/// Space, a divider, space and the title: the four rows above a legend.
+fn append_legend_title(mut rows: Vec<PopupRow>) {
+    for _ in 0..3u64 {
+        rows.push(PopupRow { key: "_", value: "-" })
+    }
+    rows.push(PopupRow { key: "_", value: "LEGEND" })
+}
+
+/// The divider has no text, so it needs its `width` spelled out.
+fn set_legend_title(mut args: Vec<str>, bar: Bar, rows: str, first: u64, width: i64) {
+    let blank: Vec<str> = ["icon.drawing=off", "label.drawing=off", "background.height=6"]
+    set(mut args, "$rows.$first", blank)
+    set(mut args, "$rows.${first + 1}", [
+        "icon.drawing=off", "label.drawing=off", "background.height=1", "background.color=${bar.theme.line}",
+        "background.padding_left=12", "background.padding_right=12", "width=$width",
+    ])
+    set(mut args, "$rows.${first + 2}", blank)
+    set(mut args, "$rows.${first + 3}", ["label.font=$BAR_FONT:Bold:11.0", "label.color=${bar.theme.text2}"])
+}
+
+/// A small pixel picture before a row's key.
+fn face_properties(bar: Bar, picture: str) -> Vec<str> {
+    [
+        "background.image=${bar.cache}/px/$picture.png", "background.image.scale=0.5", "background.image.drawing=on",
+        "background.image.padding_left=12", "icon.padding_left=36", "icon.color=${bar.theme.text2}",
+    ]
+}

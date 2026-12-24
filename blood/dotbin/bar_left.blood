@@ -1,0 +1,129 @@
+/// The left end of the bar: workspace name and front app. A change of width moves the media island
+/// with it, so both are resized in one command under one lock.
+namespace dotbin
+
+/// A new text for one of the left cells.
+struct LeftChange {
+    item: str
+    text: str
+    /// Empty leaves the icon alone.
+    icon: str
+    old_width: i64
+    width: i64
+}
+
+/// The lock ends with its process, so a holder killed half way never blocks the next one.
+fn with_left_lock(bar: Bar, work: () -> ()) needs { std.sys.Fs } {
+    let _ = ensure_folder(bar.cache)
+    let _ = try std.sys.Fs.with_lock("${bar.cache}/left.lock", .Exclusive) { => work() }
+}
+
+/// Spaceman names workspaces by letter (desktop/spaceman/config.toml).
+fn workspace_name(letter: str) -> str {
+    match letter {
+        "D" => "Dev"
+        "T" => "Terminal"
+        "W" => "Web"
+        "C" => "Chat"
+        "R" => "Reading"
+        "P" => "Planing"
+        "A" => "Any"
+        "I" => "Inbox"
+        "V" => "Virtual"
+        _ => letter.clone()
+    }
+}
+
+fn show_workspace(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    with_left_lock(bar) { =>
+        let status = parse_json(run_within("spaceman", ["ctl", "status"], 3) ?? "") ?? empty_object()
+        let active = items_at(status, "active_workspaces")
+        if active.get_cloned(0) is .Some(letter) {
+            resize_left(bar, "wordmark", "spaces.n", workspace_name(letter.as_str() ?? ""), "")
+        }
+    }
+}
+
+/// The app in front, from either shape of `lsappinfo info`.
+fn parse_app_name(text: str) -> str {
+    let line = first_line(text)
+    let quoted = if line.starts_with("\"LSDisplayName\"=") { line[16..].clone() } else { line }
+    let parts = quoted.split("\"")
+    parts.get_cloned(1) ?? ""
+}
+
+fn front_app_name() -> str needs { std.sys.Process } {
+    let front = run("lsappinfo", ["front"]).trim().clone()
+    parse_app_name(run("lsappinfo", ["info", "-only", "name", front]))
+}
+
+fn short_app_name(app: str) -> str {
+    match app {
+        "Visual Studio Code" | "Code" => "code"
+        "Google Chrome" => "chrome"
+        _ => std.text.lower(app)
+    }
+}
+
+/// An app's glyph in sketchybar-app-font, from the map that ships with the font.
+fn app_glyph(map: str, app: str) -> str {
+    let after = split_once(map, "[ [[$app]] ] = \"").1
+    if app.is_empty() || !after.starts_with(":") { ":default:" } else { split_once(after, "\"").0 }
+}
+
+fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if sender == "mouse.entered" || sender == "mouse.exited" {
+        let color = if sender == "mouse.entered" { bar.theme.text } else { bar.theme.text2 }
+        let _ = sketchybar(["--set", "front_app", "label.color=$color"])
+        if sender == "mouse.entered" {
+            // The menus are read and drawn before the click.
+            spawn_detached(bar.program, ["bar", "menu", "prefetch"])
+        }
+        return
+    }
+    if sender != "front_app_switched" {
+        return
+    }
+    with_left_lock(bar) { =>
+        // Read under the lock: a queued event must not bring back an earlier app.
+        let front = front_app_name()
+        let app = if front.is_empty() { setting("INFO", "") } else { front }
+        let glyph = app_glyph(read_file("${bar.config_dir}/helpers/app_icons.lua") ?? "", app)
+        resize_left(bar, "front_app", "front_app.last", short_app_name(app), glyph)
+    }
+}
+
+/// Changes a left cell's text and moves the media island along. The caller holds the lock.
+fn resize_left(bar: Bar, item: str, cache: str, text: str, icon: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if text.is_empty() {
+        return
+    }
+    if text == bar.cached(cache) {
+        if !icon.is_empty() {
+            let _ = sketchybar(["--set", item.clone(), "icon=$icon"])
+        }
+        return
+    }
+    let .Some(found) = query_item(item) else { return }
+    let .Some(props) = label_props(found.encode()) else { return }
+    let (drawn, padding) = split_once(props, " ")
+    let change = LeftChange {
+        item: item.clone()
+        text: text.clone()
+        icon: icon.clone()
+        old_width: parse_integer(drawn) ?? 0
+        width: text_width(text) + (parse_integer(padding) ?? 0)
+    }
+    if bar.booting {
+        let args: Vec<str> = []
+        set(mut args, item, ["label=$text", "label.width=${change.width}"])
+        if !icon.is_empty() {
+            args.push("icon=$icon")
+        }
+        let _ = sketchybar(args)
+    } else {
+        let (app, title) = shown_track(bar)
+        fill_media(bar, title, .Some(change))
+    }
+    bar.store(cache, "$text\n")
+}

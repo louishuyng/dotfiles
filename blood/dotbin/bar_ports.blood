@@ -1,0 +1,204 @@
+/// Listening TCP ports: servers started under WORK_DIR, Docker containers and Ollama.
+namespace dotbin
+
+const PORT_ROWS: u64 = 30
+const PORT_CACHE_SECONDS: f64 = 60.0
+
+struct Listener {
+    pid: str
+    process: str
+    port: str
+}
+
+/// `lsof -iTCP` rows without duplicates.
+fn parse_listeners(text: str) -> Vec<Listener> {
+    let found: Vec<Listener> = []
+    let seen: Set<str> = Set.new()
+    let lines = text.split("\n")
+    for i in 1..lines.len() {
+        let fields = words(lines[i])
+        if fields.len() < 9 {
+            continue
+        }
+        let port = after_last(fields[8], ":")
+        if seen.insert("${fields[1]} $port") {
+            found.push(Listener { pid: fields[1].clone(), process: fields[0].clone(), port: port })
+        }
+    }
+    found
+}
+
+/// Working folder by pid, from `lsof -Fpn`.
+fn parse_folders(text: str) -> Map<str, str> {
+    let folders: Map<str, str> = Map.new()
+    let pid = ""
+    for line in text.split("\n") {
+        if line.starts_with("p") {
+            pid = line[1..].clone()
+        } else if line.starts_with("n") {
+            folders.insert(pid.clone(), line[1..].clone())
+        }
+    }
+    folders
+}
+
+fn docker_program(bar: Bar) -> str needs { std.sys.Env, std.sys.Fs } {
+    find_program("docker", ["${bar.home}/.orbstack/bin/docker"]) ?? "docker"
+}
+
+/// Host ports of `docker ps` rows, as "port<TAB>container" lines.
+fn container_ports(text: str) -> str {
+    let out = ""
+    for line in text.split("\n") {
+        let (name, ports) = split_once(line, "\t")
+        let seen: Set<str> = Set.new()
+        for mapping in ports.split(",") {
+            let (host, inside) = split_once(mapping, "->")
+            let port = after_last(host, ":")
+            if !inside.is_empty() && parse_integer(port).is_some() && seen.insert(port.clone()) {
+                out.push("$port\t$name\n")
+            }
+        }
+    }
+    out
+}
+
+/// The containers and loaded models are slow to ask for, so they are read once a minute.
+fn refresh_port_owners(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if file_age("${bar.cache}/ports.docker") < PORT_CACHE_SECONDS {
+        return
+    }
+    bar.store("ports.docker", container_ports(run(docker_program(bar), ["ps", "--format", "{{.Names}}\t{{.Ports}}"])))
+    let models: Vec<str> = []
+    let listed = run(find_program("ollama", ["/opt/homebrew/bin/ollama"]) ?? "ollama", ["ps"]).split("\n")
+    for i in 1..listed.len() {
+        if words(listed[i]).get_cloned(0) is .Some(name) {
+            models.push(name)
+        }
+    }
+    bar.store("ports.ollama", std.text.join(models, ","))
+}
+
+/// Seconds since a file changed; a missing one is infinitely old.
+fn file_age(path: str) -> f64 needs { std.sys.Clock, std.sys.Fs } {
+    let .Some(found) = stat_target(path) else { return 1e18 }
+    wall_seconds() - found.modified.ns.to_f64() / 1e9
+}
+
+fn value_for(table: str, key: str) -> str {
+    for line in table.split("\n") {
+        let (name, value) = split_once(line, "\t")
+        if name == key {
+            return value
+        }
+    }
+    ""
+}
+
+/// What a server is, from its process name and command line.
+fn server_detail(process: str, command: str) -> str {
+    let parts = words(command)
+    if process == "java" {
+        if command.contains("GradleDaemon") {
+            return "gradle daemon"
+        }
+        let main = parts.get_cloned(parts.len().saturating_sub(1)) ?? ""
+        return "java ${after_last(main, ".")}"
+    }
+    if process == "node" {
+        // A process that renamed itself, like next-server, keeps that name.
+        let program = base_name(parts.get_cloned(0) ?? "")
+        return if program == "node" { "node ${base_name(parts.get_cloned(1) ?? "")}" } else { "node $program" }
+    }
+    process.clone()
+}
+
+/// "port<TAB>name · detail" lines in port order.
+fn list_ports(bar: Bar) -> Vec<(i64, str)> needs { std.sys.Fs, std.sys.Process } {
+    let listeners = parse_listeners(run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]))
+    let pids: Vec<str> = []
+    for listener in listeners {
+        pids.push(listener.pid.clone())
+    }
+    let folders = parse_folders(run("lsof", ["-a", "-d", "cwd", "-p", std.text.join(pids, ","), "-Fpn"]))
+    let containers = bar.cached("ports.docker")
+    let models = bar.cached("ports.ollama")
+    let work = bar.setting("WORK_DIR", "${bar.home}/workspace")
+    let rows: Vec<(i64, str)> = []
+    let seen: Set<i64> = Set.new()
+    for listener in listeners {
+        let port = parse_integer(listener.port) ?? continue
+        let what = if listener.process.starts_with("OrbStack") {
+            let container = value_for(containers, listener.port)
+            if container.is_empty() { "OrbStack internal · ssh·api" } else { "$container · docker" }
+        } else if listener.process == "ollama" {
+            "ollama · ${if models.is_empty() { "no model" } else { models }}"
+        } else {
+            let folder = folders.get_cloned(listener.pid) ?? ""
+            if !folder.starts_with("$work/") {
+                continue
+            }
+            let top = run("git", ["-C", folder.clone(), "rev-parse", "--show-toplevel"]).trim().clone()
+            let command = run("ps", ["-o", "command=", "-p", listener.pid.clone()])
+            "${base_name(if top.is_empty() { folder } else { top })} · ${server_detail(listener.process, command)}"
+        }
+        if seen.insert(port) {
+            rows.push((port, what))
+        }
+    }
+    rows.sort_by { a, b => a.0.cmp(b.0) }
+    rows
+}
+
+fn show_ports(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    refresh_port_owners(bar)
+    let ports = list_ports(bar)
+    let all = ""
+    let rows: Vec<PopupRow> = []
+    for (port, what) in ports {
+        all.push("$port\t$what\n")
+        if rows.len() < PORT_ROWS {
+            let row = popup_row(":$port", fit("$what  ↗", 260.0), bar.theme.text, "open http://localhost:$port")
+            row.right_click = bar.command("free-port $port")
+            rows.push(row)
+        }
+    }
+    bar.store("ports.all", all)
+    if ports.len() > PORT_ROWS {
+        rows.push(popup_row("…", "+${ports.len() - PORT_ROWS} more · show all ↗", bar.theme.text2, bar.command("list ports")))
+    }
+    draw_popup(bar, "ports", "PORTS", rows, PopupLook {})
+    let _ = sketchybar(["--set", "ports", if ports.is_empty() { "drawing=off" } else { "drawing=on" }])
+}
+
+/// Confirms, then stops what listens on `port`. A container is stopped through Docker: its listening
+/// process is OrbStack itself.
+fn free_port(bar: Bar, port: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if parse_integer(port).is_none() {
+        return
+    }
+    let what = value_for(bar.cached("ports.all"), port)
+    if what.starts_with("OrbStack internal") {
+        return
+    }
+    let container = std.text.strip_suffix(what, " · docker") ?? ""
+    let action = if container.is_empty() { "Kill" } else { "Stop container" }
+    if !confirm("Port $port\n$what", action) {
+        return
+    }
+    if container.is_empty() {
+        for pid in words(run("lsof", ["-ti", "tcp:$port", "-sTCP:LISTEN"])) {
+            let _ = status_of("kill", [pid.clone()])
+        }
+    } else {
+        let _ = status_of(docker_program(bar), ["stop", container])
+        bar.forget("ports.docker")
+    }
+    std.sys.Clock.sleep(std.time.seconds(1))
+    let _ = sketchybar(["--update"])
+}
+
+fn confirm(question: str, action: str) -> bool needs { std.sys.Process } {
+    let script = "on run argv\nset act to item 2 of argv\nreturn button returned of (display dialog (item 1 of argv) with title \"Kill port\" buttons {\"Cancel\", act} default button act cancel button \"Cancel\" with icon caution)\nend run"
+    run("osascript", ["-e", script, question.clone(), action.clone()]).trim() == action
+}

@@ -46,10 +46,11 @@ type report struct {
 }
 
 func main() {
-	suite := flag.String("suite", "tools", "tools or scripts")
+	suite := flag.String("suite", "tools", "tools, scripts or bar")
 	ref := flag.String("ref", "HEAD", "commit that holds the code before the change")
-	rust := flag.String("before-dotbin", "", "Rust dotbin built from -ref")
+	rust := flag.String("before-dotbin", "", "dotbin built from -ref")
 	blood := flag.String("dotbin", os.ExpandEnv("$HOME/.local/bin/dotbin"), "Blood dotbin")
+	helpers := flag.String("helpers", os.ExpandEnv("$HOME/.config/sketchybar/helper"), "built SketchyBar helpers")
 	tree := flag.String("tree", ".", "folder the search tools walk")
 	rounds := flag.Int("rounds", 100, "timed rounds per case")
 	out := flag.String("out", "docs/performance/blood-2026-12-24.json", "raw results")
@@ -63,7 +64,7 @@ func main() {
 		write(filepath.Join(root, *chart), draw(saved), 0o644)
 		return
 	}
-	if *suite == "tools" && *rust == "" {
+	if *suite != "scripts" && *rust == "" {
 		log.Fatal("pass -before-dotbin")
 	}
 
@@ -80,11 +81,16 @@ func main() {
 		Ref:     text("git", "rev-parse", "--short", *ref),
 		Rounds:  *rounds,
 	}
-	if *suite == "scripts" {
+	switch *suite {
+	case "scripts":
 		result.Title = "Run time, shell scripts before and after"
 		result.Tools = versions("bjq")
 		result.Cases = scriptCases(work, *blood)
-	} else {
+	case "bar":
+		result.Title = "Run time, SketchyBar plugins before and after"
+		result.Tools = versions("bjq", "python3")
+		result.Cases = barCases(work, *blood, *rust, *helpers)
+	default:
 		result.Tools = versions("jq", "bjq", "rg", "bgrep", "fd", "bfd", "bdu", "bawk")
 		result.Cases = cases(work, *rust, *blood)
 	}
@@ -125,7 +131,7 @@ func fixture(work, root, ref string) {
 	old := filepath.Join(work, "old")
 	check(os.MkdirAll(old, 0o755))
 	archive := filepath.Join(work, "old.tar")
-	text("git", "-C", root, "archive", "-o", archive, ref, "terminals")
+	text("git", "-C", root, "archive", "-o", archive, ref, "terminals", "desktop/sketchybar")
 	text("tar", "-xf", archive, "-C", old)
 
 	tabs := `{"result":{"tabs":[`

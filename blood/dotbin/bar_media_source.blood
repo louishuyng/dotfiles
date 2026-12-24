@@ -1,0 +1,184 @@
+/// What is playing now, and its album art.
+///
+/// Since macOS 15.4 ordinary programs cannot read Now Playing, so media-control reads it; Apple
+/// Music is asked directly when media-control has nothing.
+namespace dotbin
+
+const ART_QUICK_TRIES: i64 = 10
+const ART_RETRY_SECONDS: i64 = 20
+const ARTWORK_SCRIPT: str = "(()=>{const md=navigator.mediaSession.metadata||{};let b=\"\",m=0;for(const x of (md.artwork||[])){const s=parseInt(String(x.sizes).split(\"x\")[0])||0;if(s>=m){m=s;b=x.src}}return (md.title||\"\")+\"\\t\"+b})()"
+const MUSIC_SCRIPT: str = "tell application \"Music\"\nif player state is stopped then error \"none\"\nset s to \"paused\"\nif player state is playing then set s to \"playing\"\nreturn s & tab & (name of current track) & tab & (artist of current track) & tab & ((player position as integer) as text) & tab & ((duration of current track as integer) as text)\nend tell"
+
+struct Track {
+    /// "playing", "paused" or "none".
+    state: str = "none"
+    app: str = ""
+    title: str = ""
+    artist: str = ""
+    elapsed: i64 = 0
+    /// 0 for a live stream.
+    duration: i64 = 0
+    /// "mc" for media-control, "music" for Apple Music.
+    source: str = ""
+}
+
+/// The art on disk for a track: "big", "small" or "none", and the tries made for a big one.
+struct ArtState {
+    track: str
+    quality: str
+    tries: i64
+}
+
+fn media_control() -> str needs { std.sys.Env, std.sys.Fs } {
+    find_program("media-control", ["/opt/homebrew/bin/media-control"]) ?? ""
+}
+
+fn now_playing(bar: Bar) -> Track needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let program = media_control()
+    if !program.is_empty() {
+        let playing = parse_json(run(program, ["get"])) ?? empty_object()
+        if is_truthy(playing) {
+            let track = parse_track(playing, player_name(bar, text_at(playing, "bundleIdentifier")), wall_seconds())
+            refresh_art(bar, playing, track)
+            return track
+        }
+    }
+    music_track() ?? Track {}
+}
+
+fn parse_track(playing: std.json.Value, app: str, now: f64) -> Track needs { std.sys.Clock } {
+    let runs = truthy(playing, "playing").is_some()
+    let elapsed = number_at(playing, "elapsedTime") ?? 0.0
+    if runs && parse_iso(text_at(playing, "timestamp")) is .Some(read_at) {
+        // The time is as of the timestamp.
+        elapsed += now - read_at
+    }
+    Track {
+        state: if runs { "playing" } else { "paused" }
+        app: app.clone()
+        title: printable(text_at(playing, "title"))
+        artist: printable(text_at(playing, "artist"))
+        elapsed: elapsed.to_i64()
+        duration: (number_at(playing, "duration") ?? 0.0).to_i64()
+        source: "mc"
+    }
+}
+
+/// The player's name in lower case, kept because Spotlight is slow to answer.
+fn player_name(bar: Bar, bundle: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if bundle == "com.apple.Music" {
+        return "Apple Music"
+    }
+    let file = "appname.${bundle.replace("/", "_")}"
+    if bar.cached(file).is_empty() {
+        let found = if bundle.contains("'") { "" } else { first_line(run("mdfind", ["kMDItemCFBundleIdentifier == '$bundle'"])) }
+        let name = std.text.strip_suffix(base_name(found), ".app") ?? ""
+        bar.store(file, "${std.text.lower(if name.is_empty() { bundle } else { name })}\n")
+    }
+    bar.cached(file)
+}
+
+fn music_track() -> Option<Track> needs { std.sys.Process } {
+    if run("osascript", ["-e", "application \"Music\" is running"]).trim() != "true" {
+        return .None
+    }
+    let fields = run("osascript", ["-e", MUSIC_SCRIPT]).trim_end().split("\t")
+    if fields.len() < 5 {
+        return .None
+    }
+    .Some(Track {
+        state: fields[0].clone()
+        app: "Apple Music"
+        title: fields[1].clone()
+        artist: fields[2].clone()
+        elapsed: parse_integer(fields[3]) ?? 0
+        duration: parse_integer(fields[4]) ?? 0
+        source: "music"
+    })
+}
+
+fn is_browser(bundle: str) -> bool {
+    bundle == "com.google.Chrome" || bundle == "com.brave.Browser" || bundle == "com.citrolabs.ego.lite"
+}
+
+fn read_art_state(bar: Bar) -> ArtState needs { std.sys.Fs } {
+    let fields = bar.cached("art.state").split("\t")
+    ArtState { track: fields[0].clone(), quality: fields.get_cloned(1) ?? "", tries: parse_integer(fields.get_cloned(2) ?? "") ?? 0 }
+}
+
+fn store_art_state(bar: Bar, track: str, quality: str, tries: i64) needs { std.sys.Fs } {
+    bar.store("art.state", "$track\t$quality\t$tries")
+}
+
+/// Keeps the art of the current track. A browser tab offers a sharp picture a little late, so the
+/// small one shows first and is never put back over the sharp one.
+fn refresh_art(bar: Bar, playing: std.json.Value, track: Track) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let key = "${track.title}|${track.artist}"
+    let state = read_art_state(bar)
+    let now = wall_seconds().to_i64()
+    let is_new = key != state.track
+    let browser = is_browser(text_at(playing, "bundleIdentifier"))
+    if !is_new {
+        let last_try = parse_integer(bar.cached("art.try")) ?? 0
+        let due = state.tries < ART_QUICK_TRIES || now - last_try >= ART_RETRY_SECONDS
+        if state.quality == "big" || !browser || !due {
+            return
+        }
+    }
+    bar.store("art.try", "$now\n")
+    // SketchyBar keeps showing the old picture of a name it knows, so each download gets a new one.
+    let file = "${bar.cache}/art-${short_hash(key)}-$now.jpg"
+    let big = browser && download_tab_art(bar, playing, track.title, file)
+    if !big && !is_new {
+        store_art_state(bar, key, state.quality, state.tries + 1)
+        return
+    }
+    if !big {
+        write_embedded_art(playing, file)
+    }
+    if stat_target(file).is_none() {
+        bar.forget("art.path")
+        store_art_state(bar, key, "none", 1)
+        return
+    }
+    square_art(bar, file)
+    remove_other_art(bar, file)
+    bar.store("art.path", file)
+    store_art_state(bar, key, if big { "big" } else { "small" }, if big { 0 } else { 1 })
+}
+
+/// The picture a YouTube Music tab shows, once the tab has moved on to this track. Needs View >
+/// Developer > Allow JavaScript from Apple Events in that browser.
+fn download_tab_art(bar: Bar, playing: std.json.Value, title: str, file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let process = shown_at(playing, "processIdentifier", "")
+    let answer = run_within("${bar.config_dir}/helper/chromejs", [process, "music.youtube.com", ARTWORK_SCRIPT], 3) ?? ""
+    let (tab_title, url) = split_once(answer.trim_end(), "\t")
+    if printable(tab_title) != title || !url.starts_with("https://") {
+        return false
+    }
+    status_of("curl", ["-sfL", "--max-time", "5", "-o", file.clone(), "--", url]) == 0 && stat_target(file).is_some()
+}
+
+fn write_embedded_art(playing: std.json.Value, file: str) needs { std.sys.Fs } {
+    if string_at(playing, "artworkData") is .Some(data) {
+        let bytes = std.enc.base64_decode_vec(data, .Standard) ?? return
+        if !bytes.is_empty() {
+            let _ = try std.sys.Fs.write_atomic(file, bytes)
+        }
+    }
+}
+
+/// Fits the picture into a square of 238 pt at 2x.
+fn square_art(bar: Bar, file: str) needs { std.sys.Fs, std.sys.Process } {
+    if status_of("${bar.config_dir}/helper/artfit", [file.clone(), "$file.tmp", "476"]) == 0 {
+        let _ = try std.sys.Fs.rename("$file.tmp", file)
+    }
+}
+
+fn remove_other_art(bar: Bar, file: str) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(bar.cache) ?? [] {
+        if entry.name.starts_with("art-") && entry.name.ends_with(".jpg") && entry.name != base_name(file) {
+            bar.forget(entry.name)
+        }
+    }
+}

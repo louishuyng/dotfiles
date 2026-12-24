@@ -1,8 +1,8 @@
-/// Status-bar helpers for tmux and SketchyBar. Both fork them every few seconds, so one
-/// native binary replaces the bash, python3, perl and awk startups the scripts would need.
+/// Status segments of tmux, the SketchyBar bar, and the commands bound to keys. The bars run them
+/// every few seconds, so one native binary replaces the bash, python3, perl and awk startups.
 namespace dotbin
 
-const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | sb ..."
+const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | bar | herdr | projects | playzone | rex | app | issues ..."
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
     let args = std.os.args()
@@ -25,7 +25,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         _ => {
             let rest = args.view_of()[std.num.min(args.len(), 1)..].to_vec()
             match args.get_cloned(0) ?? "" {
-                "sb" => return sb_main(rest)
+                "bar" => return bar_main(rest)
                 "herdr" => return herdr_main(rest)
                 "projects" => return projects_main(rest)
                 "playzone" => return playzone_main(rest)

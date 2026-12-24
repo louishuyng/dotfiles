@@ -1,0 +1,164 @@
+/// The front app's own menus as a popup under its name, read through Accessibility by helper/axmenu.
+namespace dotbin
+
+const MENU_WIDTH: i64 = 248
+const MENU_ROWS: u64 = 32
+
+struct FrontApp {
+    pid: str
+    name: str
+}
+
+/// A popup row with what stands at its right end.
+struct MenuRow {
+    row: PopupRow
+    right: str
+    is_open: bool
+}
+
+fn menu_helper(bar: Bar) -> str {
+    "${bar.config_dir}/helper/axmenu"
+}
+
+fn menu_file(app: FrontApp) -> str {
+    "appmenu/${short_hash(app.name)}"
+}
+
+fn read_menus(bar: Bar, app: FrontApp) needs { std.sys.Fs, std.sys.Process } {
+    if app.pid.is_empty() {
+        return
+    }
+    let menus = run_within(menu_helper(bar), ["menus", app.pid.clone()], 5) ?? ""
+    if !menus.is_empty() {
+        bar.store(menu_file(app), menus)
+    }
+}
+
+/// Number of the menu shown with its items; it belongs to one app.
+fn open_menu(bar: Bar, app: FrontApp) -> str needs { std.sys.Fs } {
+    let (name, menu) = split_once(bar.cached("appmenu/expanded"), "\t")
+    if name == app.name { menu } else { "" }
+}
+
+/// `menus` has "M<TAB>menu<TAB>name" and "I<TAB>menu<TAB>item<TAB>name<TAB>enabled<TAB>shortcut" lines.
+fn menu_rows(bar: Bar, app: FrontApp, menus: str, expanded: str) -> Vec<MenuRow> {
+    let colors = bar.theme
+    let rows: Vec<MenuRow> = [MenuRow { row: popup_row("_", "Settings…", colors.text, bar.command("menu settings")), right: "⌘,", is_open: false }]
+    for line in menus.split("\n") {
+        let fields = line.split("\t")
+        while fields.len() < 6 {
+            fields.push("")
+        }
+        let is_open = fields[1] == expanded
+        if fields[0] == "M" {
+            let row = popup_row("_", fields[2], colors.text2, "@${bar.command("menu toggle ${shell_quote(fields[1])}")}")
+            rows.push(MenuRow { row: row, right: if is_open { "−" } else { "›" }, is_open: is_open })
+        } else if fields[0] == "I" && is_open {
+            let enabled = fields[4] == "1"
+            let press = bar.command("menu press ${shell_quote(fields[1])} ${shell_quote(fields[2])} ${shell_quote(app.pid)}")
+            let row = popup_row("_", "└ ${fields[3]}", if enabled { colors.text } else { colors.text3 }, if enabled { press } else { "" })
+            rows.push(MenuRow { row: row, right: fields[5].clone(), is_open: false })
+        }
+    }
+    if menus.is_empty() {
+        rows.push(MenuRow { row: popup_row("_", "Reading menus …", colors.text3, ""), right: "", is_open: false })
+    }
+    rows
+}
+
+fn draw_menus(bar: Bar, app: FrontApp) needs { std.sys.Fs, std.sys.Process } {
+    let menus = read_file("${bar.cache}/${menu_file(app)}") ?? ""
+    let found = menu_rows(bar, app, menus, open_menu(bar, app))
+    let rows: Vec<PopupRow> = []
+    let extra: Vec<str> = []
+    for i in 0..MENU_ROWS {
+        let item = "front_app.p.$i"
+        let .Some(entry) = found.get_cloned(i) else {
+            rows.push(hidden_row())
+            set(mut extra, item, menu_row_properties(CLEAR))
+            continue
+        }
+        let row = entry.row.clone()
+        row.value = keep_spaces(fit(row.value, 170.0))
+        rows.push(row)
+        set(mut extra, item, menu_row_properties(if entry.is_open { bar.theme.bg2 } else { CLEAR }))
+        if !entry.right.is_empty() {
+            let picture = menu_image(bar, entry.right)
+            set(mut extra, item, row_image(picture, MENU_WIDTH - 11 - image_points(picture)))
+        }
+    }
+    // Settings… stands apart from the menus.
+    set(mut extra, "front_app.p.0", ["background.height=30", "label.y_offset=3"])
+    draw_popup(bar, "front_app", std.text.upper(app.name), rows, PopupLook { width: MENU_WIDTH, extra: extra, refresh_extra: true })
+}
+
+fn menu_row_properties(background: str) -> Vec<str> {
+    ["background.image.drawing=off", "background.color=$background", "label.y_offset=0", "background.height=24"]
+}
+
+/// Trimmed to its ink, so different symbols end at the same edge.
+fn menu_image(bar: Bar, text: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let color = bar.theme.text3
+    let path = "${bar.cache}/ti/${short_hash("$text|$color|t")}.png"
+    draw_text_image(bar, path, text, color, if text == "−" { ["trim", "sys"] } else { ["trim"] })
+    path
+}
+
+fn menu_main(bar: Bar, args: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
+    let _ = ensure_folder("${bar.cache}/appmenu")
+    let (pid, name) = split_once(run(menu_helper(bar), ["front"]).trim_end(), "\t")
+    let app = FrontApp { pid: pid, name: name }
+    let menu = args.get_cloned(2) ?? ""
+    match args.get_cloned(1) ?? "" {
+        "open" => open_menus(bar, app)
+        "prefetch" => prefetch_menus(bar, app)
+        "toggle" => {
+            if open_menu(bar, app) == menu {
+                bar.forget("appmenu/expanded")
+            } else {
+                bar.store("appmenu/expanded", "${app.name}\t$menu")
+            }
+            draw_menus(bar, app)
+        }
+        "press" => {
+            close_popups(bar, "", [])
+            // The same numbers in another app would press something else.
+            if args.get_cloned(4) == .Some(app.pid.clone()) {
+                let _ = status_of(menu_helper(bar), ["press", app.pid, menu, args[3].clone()])
+            }
+        }
+        "settings" => {
+            close_popups(bar, "", [])
+            if status_of(menu_helper(bar), ["settings", app.pid]) != 0 {
+                let _ = run("osascript", ["-e", "tell application \"System Events\" to keystroke \",\" using command down"])
+            }
+        }
+        _ => {}
+    }
+}
+
+fn open_menus(bar: Bar, app: FrontApp) needs { std.sys.Fs, std.sys.Process } {
+    let ready = !app.pid.is_empty() && bar.cached("appmenu/ready") == app.pid
+    if bar.open_popup() == "front_app" || ready {
+        toggle_popup(bar, "front_app")
+        return
+    }
+    // Clicked before the hover finished reading.
+    bar.forget("appmenu/expanded")
+    draw_menus(bar, app)
+    toggle_popup(bar, "front_app")
+    read_menus(bar, app)
+    draw_menus(bar, app)
+}
+
+/// Reads the menus while the pointer is over the name, so the click only opens the popup.
+fn prefetch_menus(bar: Bar, app: FrontApp) needs { std.sys.Fs, std.sys.Process } {
+    if bar.open_popup() == "front_app" {
+        return
+    }
+    bar.forget("appmenu/ready")
+    bar.forget("appmenu/expanded")
+    read_menus(bar, app)
+    draw_menus(bar, app)
+    bar.store("appmenu/ready", "${app.pid}\n")
+}

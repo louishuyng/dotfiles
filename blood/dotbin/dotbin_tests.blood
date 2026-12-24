@@ -12,11 +12,9 @@ test "text widths: ascii, Hangul, emoji, combining accents" {
     assert text_width("e\u{301}") == 8
 }
 
-test "fit cuts the second field only" {
-    assert fit_lines("k\tHello world long\n", 50.0) == "k\tHello…\n"
-    assert fit_lines("k\tshort\tc\t\n", 230.0) == "k\tshort\tc\t\n"
-    assert fit_lines("solo\n\nx", 10.0) == "solo\n\nx\n"
-    assert fit_lines("", 10.0) == ""
+test "fit cuts text that is too wide" {
+    assert fit("Hello world long", 50.0) == "Hello…"
+    assert fit("short", 230.0) == "short"
 }
 
 test "one_line collapses whitespace and counts wide characters twice" {

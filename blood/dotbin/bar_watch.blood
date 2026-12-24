@@ -1,0 +1,122 @@
+/// Watchers: programs that stream their events, passed on to the bar as its own events.
+namespace dotbin
+
+const WATCH_STEP_NS: u64 = 5_000_000_000
+/// A track change arrives as several lines within a second.
+const QUIET_NS: u64 = 1_000_000_000
+const QUIET_STEPS: u64 = 5
+
+struct Watch {
+    /// The loop's name, which is also its command.
+    name: str
+    program: str
+    args: Vec<str>
+    event: str
+    retry_ms: i64
+    /// Wait for the lines to stop before sending the event.
+    settle: bool = false
+}
+
+/// The bar only cares about lines that change what it shows.
+fn is_news(watch: str, line: str) -> bool {
+    match watch {
+        "watch-rex" => line.contains("program_status") || line.contains("child_exited") || line.contains("session_destroyed")
+        "watch-herdr" => !(line.contains("\"terminals\":") || line.contains("\"heartbeat\"") || line.contains("\"type\":\"labels\""))
+        "watch-spaces" => line.contains("switch complete:")
+        _ => true
+    }
+}
+
+/// The finished lines, and the start of one still arriving.
+fn whole_lines(text: str) -> (str, str) {
+    let at = text.rfind("\n") ?? return ("", text.clone())
+    (text[..at].clone(), text[at + 1..].clone())
+}
+
+fn has_news(watch: str, text: str) -> bool {
+    for line in text.split("\n") {
+        if !line.is_empty() && is_news(watch, line) {
+            return true
+        }
+    }
+    false
+}
+
+fn watch_main(bar: Bar, name: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match name {
+        "watch-rex" => run_watch(bar, Watch {
+            // A closed Rex stays closed.
+            name: name.clone(), program: REX_BIN, args: ["--autostart=false", "events", "--all", "--json"], event: "agent_status_change", retry_ms: 10_000
+        })
+        "watch-herdr" => run_watch(bar, Watch {
+            name: name.clone(), program: find_program("hc", ["${bar.home}/.local/bin/hc"]) ?? "", args: ["events", "--json"], event: "agent_status_change", retry_ms: 2000
+        })
+        // Spaceman has no hook for a workspace change, but its log has every completed switch.
+        "watch-spaces" => run_watch(bar, Watch {
+            name: name.clone(), program: "/usr/bin/tail", args: ["-n0", "-F", "${bar.home}/Library/Application Support/Spaceman/agent.log"],
+            event: "spaceman_workspace_change", retry_ms: 2000
+        })
+        "watch-media" => run_watch(bar, Watch {
+            name: name.clone(), program: media_control(), args: ["stream"], event: "media_update", retry_ms: 2000, settle: true
+        })
+        _ => {}
+    }
+}
+
+fn run_watch(bar: Bar, watch: Watch) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if watch.program.is_empty() || stat_target(watch.program).is_none() {
+        return
+    }
+    own_loop(bar, watch.name)
+    while owns_loop(bar, watch.name) && bar_is_running() {
+        follow_stream(bar, watch)
+        sleep_ms(watch.retry_ms)
+    }
+}
+
+/// Reads the stream until it ends or this watcher is replaced.
+fn follow_stream(bar: Bar, watch: Watch) needs { std.sys.Fs, std.sys.Process } {
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let _ = try {
+        let child = std.sys.spawn_io(quiet_command(watch.program, watch.args), options)?
+        let pending = ""
+        let running = true
+        while running {
+            let chunk = read_step(mut child, WATCH_STEP_NS)
+            if chunk is .Some(text) {
+                pending.push(text)
+                let (lines, rest) = whole_lines(pending)
+                let news = has_news(watch.name, lines)
+                pending = rest
+                if news && watch.settle {
+                    wait_for_quiet(mut child)
+                    pending = ""
+                }
+                running = !news || sketchybar(["--trigger", watch.event.clone()])
+            } else {
+                running = false
+            }
+            running = running && owns_loop(bar, watch.name)
+        }
+        std.sys.IoChild.abort(move child)
+    }
+}
+
+fn wait_for_quiet(mut child: std.sys.IoChild) {
+    for _ in 0..QUIET_STEPS {
+        if (read_step(mut child, QUIET_NS) ?? "").is_empty() {
+            return
+        }
+    }
+}
+
+/// What arrived within the time: "" when nothing did, nothing once the stream has ended.
+fn read_step(mut child: std.sys.IoChild, wait_ns: u64) -> Option<str> {
+    let bytes = std.bytes.Bytes.new()
+    match try child.read_stdout_within(mut bytes, wait_ns) {
+        .Ok(0) => .None
+        .Ok(_) => .Some(std.text.from_utf8_lossy(bytes))
+        .Err(std.sys.IoError { kind: .TimedOut, .. }) => .Some("")
+        .Err(_) => .None
+    }
+}
