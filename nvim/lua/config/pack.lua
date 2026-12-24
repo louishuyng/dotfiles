@@ -3,6 +3,19 @@
 
 local patches = require('config.plugin_patches')
 
+-- fff searches with a native library that has to match the plugin's version.
+vim.api.nvim_create_autocmd('PackChanged', {
+  callback = function(args)
+    if args.data.spec.name ~= 'fff' or args.data.kind == 'delete' then
+      return
+    end
+    if not args.data.active then
+      vim.cmd.packadd('fff')
+    end
+    require('fff.download').download_or_build_binary()
+  end,
+})
+
 vim.pack.add({
   -- Core dependencies
   'https://github.com/nvim-lua/plenary.nvim',
@@ -75,6 +88,7 @@ vim.pack.add({
   'https://github.com/vim-test/vim-test',
 
   -- Navigation
+  { src = 'https://github.com/dmtrKovalenko/fff', version = vim.version.range('0.12') },
   'https://github.com/nvim-telescope/telescope.nvim',
   -- NOTE: After first install, cd into the pack dir for this plugin and run: make
   'https://github.com/nvim-telescope/telescope-fzf-native.nvim',

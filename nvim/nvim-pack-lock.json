@@ -33,6 +33,11 @@
       "rev": "4516612fe98ff56ae0415a259ff6361a89419b0a",
       "src": "https://github.com/sindrets/diffview.nvim"
     },
+    "fff": {
+      "rev": "a0ad633f6a2657752dab89b4819249a3115faaf6",
+      "src": "https://github.com/dmtrKovalenko/fff",
+      "version": "0.12.0 - 0.13.0"
+    },
     "flash.nvim": {
       "rev": "5f0f270fdc7c5b0c21d903ee85b9cb06f2ac636a",
       "src": "https://github.com/folke/flash.nvim"

@@ -31,13 +31,14 @@ Leader key: `<space>` | Localleader: `,`
 | `<leader>lu` | Update packages |
 | `<leader>rb` | Reload buffer + LSP restart |
 
-## File Finding (Telescope)
+## File Finding (fff and Telescope)
 
 | Key | Action |
 |-----|--------|
 | `<C-p>` | Find files |
 | `<leader>fi` | Find files (include ignored) |
-| `<leader>/` | Live grep |
+| `<leader>/` | Live grep. `<S-Tab>` switches between plain, regex, fuzzy and definitions |
+| `<leader>fg` | Live grep with ripgrep flags, e.g. `"text" --no-ignore` |
 | `<leader>fb` | List buffers |
 | `<leader>fm` | List marks |
 | `<leader>fj` | Jump list |

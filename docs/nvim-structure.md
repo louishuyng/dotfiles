@@ -67,7 +67,7 @@ nvim/
       pack.lua          the vim.pack plugin manifest + :PackClean
       theme/            colorscheme abstraction (see below)
       lsp/              servers, formatters, linters, diagnostics
-      cores/            central plugins: telescope, cmp, treesitter, dap, git, snacks, tree, test
+      cores/            central plugins: fff, telescope, cmp, treesitter, dap, git, snacks, tree, test
       libs/             smaller plugins: outline, marlin, metals, spectre, multicursor, editor (grab bag)
     mappings/           keybindings, grouped by domain
       editor/           buffers, telescope, test, dap, tree, general, …
@@ -108,7 +108,7 @@ flowchart LR
 
 ## Manual steps after a fresh install
 
-`vim.pack` clones repos but runs no build hooks, so three plugins need one command each. `pack.lua` carries these as comments at the relevant lines:
+`vim.pack` clones repos but runs no build hooks of its own. `pack.lua` downloads fff's search library when the plugin changes; the rest needs one command each:
 
 1. Install parsers: `:lua require('nvim-treesitter').install({})`
 2. Build the fzf sorter: `make` inside the `telescope-fzf-native.nvim` pack directory

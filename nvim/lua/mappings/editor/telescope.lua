@@ -2,8 +2,37 @@ local telescope = require('telescope')
 local builtin = require('telescope.builtin')
 local telescope_theme = require('config.cores.telescope.theme').dropdown_theme
 
+-- The picker <leader>fl brings back: fff keeps its own last search.
+local last_fff
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'TelescopePrompt',
+  callback = function()
+    last_fff = nil
+  end,
+})
+
+local function open_fff(picker, opts)
+  last_fff = picker
+  require('fff')[picker](opts)
+end
+
+-- fff refuses to index these two, which hold every repo at once.
+local function can_index()
+  local cwd = vim.uv.cwd()
+  return cwd ~= vim.uv.os_homedir() and cwd ~= '/'
+end
+
+local function grep_with_ripgrep()
+  local opts = telescope_theme('LiveGrep', true)
+  opts.debounce = 100
+  telescope.extensions.live_grep_args.live_grep_args(opts)
+end
+
 vim.keymap.set('n', '<c-p>', function()
-  builtin.find_files(telescope_theme('Files'))
+  if not can_index() then
+    return builtin.find_files(telescope_theme('Files'))
+  end
+  open_fff('find_files', { title = 'Files', prompt = 'Files: ', preview = { enabled = false } })
 end, { silent = true, noremap = true, desc = 'Find files' })
 
 vim.keymap.set('n', '<leader>fi', function()
@@ -13,11 +42,21 @@ end, { silent = true, noremap = true, desc = 'Find files include ignore' })
 vim.keymap.set('n', '<leader>fb', function()
   return builtin.buffers(telescope_theme('Buffers'))
 end, { silent = true, noremap = true, desc = 'List buffers' })
+
 vim.keymap.set('n', '<leader>/', function()
-  local opts = telescope_theme('LiveGrep', true)
-  opts.debounce = 100
-  return telescope.extensions.live_grep_args.live_grep_args(opts)
+  if not can_index() then
+    return grep_with_ripgrep()
+  end
+  open_fff('live_grep', { prompt = 'LiveGrep: ' })
 end, { silent = true, noremap = true, desc = 'Grep words' })
+
+-- ripgrep with its own flags, for ignored files and patterns fff does not take
+vim.keymap.set(
+  'n',
+  '<leader>fg',
+  grep_with_ripgrep,
+  { silent = true, noremap = true, desc = 'Grep with ripgrep flags' }
+)
 
 vim.keymap.set('n', '<leader>fm', function()
   return builtin.marks(telescope_theme('Marks'))
@@ -73,10 +112,11 @@ vim.keymap.set(
 
 -- Resume Previous Telescope
 vim.keymap.set('n', '<leader>fl', function()
-  local builtin = builtin
-
+  if last_fff then
+    return open_fff(last_fff, { resume = true })
+  end
   builtin.resume(telescope_theme('Resume'))
-end, { silent = true, noremap = true, desc = 'Get last telescope result' })
+end, { silent = true, noremap = true, desc = 'Get last search result' })
 
 -- -- NEST JS
 -- vim.keymap.set("n", "<leader>fn", function()
