@@ -18,21 +18,17 @@ test "ISO timestamps, as python 3.9 reads them" {
     }
 }
 
-test "agents in Herdr and Rex" {
-    let reset = "2027-01-15T08:00:00+00:00"
-    let list = json(r#"{"terminals": [{"address": "t1", "status": "working", "cwd": "/x/proj/", "agent": "claude-code"},
-        {"address": "t2", "status": "idle", "cwd": "/"}, {"address": "sh"}]}"#)
-    let busy = json(r#"{"status": {"state": "working", "app": "claude-code"}, "status_ms": 1799999300000}"#)
-    let rex = json("""
-        [{"app": "codex", "state": "blocked", "cwd": "/x/api", "session_id": "s1", "block_id": "b1", "updated_at": "$reset"},
+test "agents in Rex" {
+    let now = "2027-01-15T08:00:00+00:00"
+    let agents = json("""
+        [{"app": "codex", "state": "blocked", "cwd": "/x/api", "session_id": "s1", "block_id": "b1", "updated_at": "$now"},
          {"app": "claude-code", "state": "done", "cwd": "/x/web", "session_id": "s2", "block_id": "b2"},
+         {"app": "pi", "state": "working", "cwd": "/x/old/", "session_id": "s4", "block_id": "b4", "updated_at": "2027-01-15T07:49:00+00:00"},
          {"app": "x\\tfake\\nrow", "state": "idle", "session_id": "s3; rm -rf ~", "block_id": "b3"}]
         """)
     provide { std.sys.Clock.Test } {
-        let herdr_rows = agent_rows(list, .Null, NOW) { address => if address == "t1" { busy.clone() } else { empty_object() } }
-        assert herdr_rows == "stalled\t0\t0\nclaude\tproj · no signal 11m\tstalled\tt1\nagent\t~ · idle 0s\tidle\tt2\n"
-        assert agent_rows(empty_object(), .Null, NOW) { _ => empty_object() } == "unbound\t0\t0\nnone\tno agent running in herdr or rex\tunbound\t\n"
-        assert agent_rows(empty_object(), rex, NOW) { _ => empty_object() } == "blocked\t0\t1\ncodex\tapi · needs approval 0s\tblocked\trex:s1:b1\nclaude\tweb · idle 0s\tidle\trex:s2:b2\n"
+        assert agent_rows(.Null, NOW) == "unbound\t0\t0\nnone\tno agent running in rex\tunbound\t\n"
+        assert agent_rows(agents, NOW) == "blocked\t0\t1\ncodex\tapi · needs approval 0s\tblocked\trex:s1:b1\npi\told · no signal 11m\tstalled\trex:s4:b4\nclaude\tweb · idle 0s\tidle\trex:s2:b2\n"
     }
 }
 

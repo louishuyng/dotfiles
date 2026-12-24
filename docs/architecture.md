@@ -37,8 +37,8 @@ which language it uses. The decision is recorded in
 | Folder | Holds | Linked to | Bootstrap task |
 | --- | --- | --- | --- |
 | [`nvim/`](../nvim) | Neovim config. Layout: [nvim-structure.md](nvim-structure.md) | `~/.config/nvim` | `nvim` |
-| [`shell/`](../shell/README.md) | Fish, Zsh, Nushell, Starship, Atuin, mise | `~/.config/fish`, `~/.zshrc`, `~/.config/starship.toml`, ... | `fish`, `zsh`, `nushell`, `runtimes` |
-| [`terminals/`](../terminals/README.md) | Terminal emulators, multiplexers, and session tools | `~/.config/ghostty`, `~/.tmux.conf`, `~/.config/herdr`, ... | `ghostty`, `alacritty`, `tmux`, `cli` |
+| [`shell/`](../shell/README.md) | Fish, Nushell, Starship, Atuin, mise | `~/.config/fish`, `~/.config/starship.toml`, ... | `fish`, `nushell`, `runtimes` |
+| [`terminals/`](../terminals/README.md) | Terminal emulators, multiplexers, and session tools | `~/.config/ghostty`, `~/.tmux.conf`, `~/.config/rex`, ... | `ghostty`, `alacritty`, `tmux`, `cli` |
 | [`editors/`](../editors/README.md) | Every editor except Neovim: Doom Emacs, Zed, Cursor, IdeaVim | `~/.doom.d`, `~/.config/zed`, Cursor user folder, `~/.ideavimrc` | `emacs`, `editors` |
 | [`desktop/`](../desktop/README.md) | macOS desktop: Spaceman, SketchyBar, Karabiner, wallpapers | `~/.config/sketchybar`, `~/.config/karabiner`, Spaceman support folder | `desktop`, `karabiner` |
 | [`tools/`](../tools/README.md) | Command-line tools that are not a shell: Git, gh-dash, Yazi, k9s, Superfile, irb, Vimium | `~/.gitconfig`, `~/.config/yazi`, `~/.irbrc`, ... | `git`, `yazi`, `devops`, `extras`, `runtimes` |
@@ -107,10 +107,10 @@ location:
 | --- | --- | --- |
 | Bootstrap | `(cd bootstrap && go vet . && go test .)` | Every task previews on every platform; links, backups, failures, the setup screen |
 | Live links | `bash bootstrap/bootstrap.sh --tasks ID --links-only --dry-run` | `Conflicts: 0` means the machine matches the repo |
-| `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, the status formatting, and the pickers' parsing |
+| `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, formatting and parsing |
 | Agent Hub server | `(cd ai/agent-hub && go vet ./... && go test ./...)` | Config edits, sync, usage, hooks, and the HTTP API, on temporary homes |
 | Agent Hub UI | `(cd ai/agent-hub && npm run build)` | Types and the production build |
-| Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The Pi companion and the shared-hook adapters |
-| Shell and terminal configs | `bats -r tests` | Fish functions, Herdr config, `dotbin` commands |
+| Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The shared-hook adapters |
+| `dotbin` commands | `(cd tests/dotbin && go test .)` | The installed binary: tmux agents and projects, playzones, popups, `scripts/`, `raycast/` |
 | Docs | `go run tests/docs/links.go` | Every relative Markdown link resolves |
 | Neovim | `nvim --headless +qa` and `stylua --check nvim/` | Startup and formatting |

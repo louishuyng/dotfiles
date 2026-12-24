@@ -44,7 +44,7 @@ alias mv='mv -i'
 alias cp='cp -i'
 alias ln='ln -i'
 
-# Restart zsh
+# Restart the shell
 alias reset='exec fish'
 
 # Zoxide

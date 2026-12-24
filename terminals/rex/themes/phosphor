@@ -1,4 +1,4 @@
-# Phosphor: generated from terminals/herdr-app/themes/phosphor.json (Ghostty theme format, for Rex)
+# Phosphor: a Ghostty-format theme for Rex
 background = #000000
 foreground = #c6d0f5
 cursor-color = #00ff41

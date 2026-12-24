@@ -1,25 +1,19 @@
-# Following these steps will help you to run the project on your local machine.
-## Step 2: Setup Cluster
+# Traefik on a local cluster
+
+From this folder:
+
 ```bash
-setup-cluster.sh
-```
-## Step 2: Install the required dependencies
-```bash
-install.sh
+kind create cluster --config=kind.config --image kindest/node:latest
+kubectl create namespace development
+kubectl apply -f metrics/
 ```
 
-## Step 3: Setup Demo App Service & Routes
-```bash
-setup-app.sh
-```
+Install the chart as [devops/README.md](../README.md#install-and-upgrade-a-chart) describes, with
+name and namespace `traefik`. Then add the demo app and open the dashboard at
+`http://127.0.0.1:9000/dashboard/`:
 
-## Step 4: Release project
 ```bash
-release.sh
+kubectl apply -f demo-apps/
+kubectl port-forward -n traefik deployment/traefik 9000:9000
+kubectl logs -n traefik -f -l app.kubernetes.io/name=traefik -c tail-accesslogs
 ```
-
-## Step 5: Run the project
-```bash
-start.sh
-```
-Open your browser and navigate to `http://127.0.0.1:9000/dashboard` to view the dashboard.

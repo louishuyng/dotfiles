@@ -2,9 +2,9 @@
 /// every few seconds, so one native binary replaces the bash, python3, perl and awk startups.
 namespace dotbin
 
-const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | bar | herdr | projects | playzone | rex | app | issues | script ..."
+const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | bar | projects | playzone | rex | script ..."
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
     let command = std.text.join(args.view_of()[..std.num.min(args.len(), 2)].to_vec(), " ")
     match args.len() {
@@ -26,12 +26,9 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
             let rest = args.view_of()[std.num.min(args.len(), 1)..].to_vec()
             match args.get_cloned(0) ?? "" {
                 "bar" => return bar_main(rest)
-                "herdr" => return herdr_main(rest)
                 "projects" => return projects_main(rest)
                 "playzone" => return playzone_main(rest)
                 "rex" => return rex_main(rest)
-                "app" => return app_main(rest)
-                "issues" => return issues_main(rest)
                 "script" => return script_main(rest)
                 _ => {}
             }

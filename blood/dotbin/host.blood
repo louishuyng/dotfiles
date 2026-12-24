@@ -8,6 +8,11 @@ fn print(text: str) needs { std.sys.Stdio } {
     let _ = std.sys.Stdio.write_out_or_broken_pipe(text) ?? false
 }
 
+fn usage_error(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    2
+}
+
 fn quiet_command(program: str, args: Vec<str>) -> std.sys.Command {
     let cmd = std.sys.command(program)
     cmd.args = args.clone()

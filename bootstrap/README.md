@@ -148,8 +148,7 @@ owner's absolute home path; change it when installing for another user.
    to fetch them. `mise use --global node@24` edits that file through the link.
 4. In Tmux, press prefix + I to install TPM plugins. Install Doom Emacs through
    its [upstream instructions](https://github.com/doomemacs/doomemacs#install),
-   then run `doom sync` for the linked `.doom.d`. Herdr is config-only; its binary
-   and optional popup applications require separate installation.
+   then run `doom sync` for the linked `.doom.d`.
 5. For `desktop`, grant Spaceman accessibility permission, then start Spaceman
    and `brew services start sketchybar` yourself. The task builds SketchyBar's
    Swift helpers (again by itself: `bash bootstrap/bootstrap.sh helpers`; needs Xcode
@@ -177,7 +176,7 @@ The script installs software and links configuration. These need you:
    through `shell/mise/default-npm-packages`. Install Grok, OMP and the
    Laravel CLI from their own installers if you use them.
 5. Install Berkeley Mono by hand: copy the four `BerkeleyMono-*.ttf` files to
-   `~/Library/Fonts`. Zed and Herdr use it, it is a paid font, and Homebrew has
+   `~/Library/Fonts`. Zed uses it, it is a paid font, and Homebrew has
    no cask for it.
 6. In Raycast, import your exported settings (Settings > Advanced > Export) or
    turn on cloud sync. Hotkeys and extensions are not in this repository.
@@ -192,7 +191,7 @@ Arch gets every task except the macOS desktop ones (`desktop`, `karabiner`,
 Raycast have no Linux build. Arch packages come from the official repositories
 when they exist there. The rest come from the AUR through `yay`, which the
 script installs from `yay-bin` when it is missing: `sesh-bin`, `sofka`,
-`urlview`, `herdr-bin`, `claude-code`, `openai-codex-bin`, `rtk-bin`, `crit`,
+`urlview`, `claude-code`, `openai-codex-bin`, `rtk-bin`, `crit`,
 `tuxedo-bin`, `acli-bin`, `carapace-bin`, `tfenv`, `terraform-ls`, `kubeswitch`,
 `cursor-bin`, `bgrep-bin`, `bfd-bin`, `bjq-bin` and `bdu-bin`. AUR
 packages are user-maintained; read a PKGBUILD you do not

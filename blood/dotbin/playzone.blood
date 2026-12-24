@@ -1,9 +1,11 @@
 /// Playzones: a command opened in a project's folder, from terminals/playzones/playzones.toml.
-/// The terminal it was asked from opens it: Rex, the Herdr app, herdr, or tmux.
+/// The terminal it was asked from opens it: Rex or tmux.
 namespace dotbin
 
 const ZONE_FAILED: u8 = 2
 const NO_SESSION: u8 = 1
+/// The pane opened but its command did not start.
+const NOT_LAUNCHED: u8 = 3
 
 struct Zone {
     name: str
@@ -26,23 +28,12 @@ struct Placement {
 
 enum Backend {
     Rex
-    HerdrApp
-    Herdr
     Tmux
 }
 
-/// tmux and herdr win: both can run inside a Rex or Herdr app terminal.
+/// tmux wins: it can run inside a Rex terminal.
 fn backend() -> Backend needs { std.sys.Env } {
-    if in_herdr() {
-        return .Herdr
-    }
-    if !env_or("TMUX", "").is_empty() {
-        return .Tmux
-    }
-    if !env_or("REX_SESSION", "").is_empty() {
-        return .Rex
-    }
-    if env_or("HC_TERMINAL_SOCKET", "").is_empty() { .Tmux } else { .HerdrApp }
+    if env_or("TMUX", "").is_empty() && !env_or("REX_SESSION", "").is_empty() { .Rex } else { .Tmux }
 }
 
 fn zones_path() -> str needs { std.sys.Env } {
@@ -89,7 +80,7 @@ fn complain(text: str, status: u8) -> u8 needs { std.sys.Stdio } {
     status
 }
 
-/// Makes sure the session, space or workspace exists, rooted at its sesh.toml path.
+/// Makes sure the session exists, rooted at its sesh.toml path.
 fn ensure_session(name: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if name.is_empty() {
         return complain("missing session name", ZONE_FAILED)
@@ -97,8 +88,6 @@ fn ensure_session(name: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Proc
     let kind = backend()
     let exists = match kind {
         .Rex => rex_session(name).is_some()
-        .HerdrApp => app_space(name).is_some()
-        .Herdr => false
         .Tmux => status_of("tmux", ["has-session", "-t", "=$name"]) == 0
     }
     if exists {
@@ -110,11 +99,7 @@ fn ensure_session(name: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Proc
     let .Some(root) = root_named(name) else {
         return complain("no sesh.toml root for '$name'", ZONE_FAILED)
     }
-    let status = match kind {
-        .Rex => status_of(rex_program(), ["new", name.clone(), "-c", root.clone(), "--window", base_name(root)])
-        .HerdrApp => status_of(app_program(), ["do", "space.new", "--name", name.clone(), "--folder", root.clone()])
-        _ => if (try ensure_workspace(name, root)).is_ok() { 0 } else { ZONE_FAILED }
-    }
+    let status = status_of(rex_program(), ["new", name.clone(), "-c", root.clone(), "--window", base_name(root)])
     if status == 0 { 0 } else { ZONE_FAILED }
 }
 
@@ -125,11 +110,6 @@ fn open_or_split(place: Placement) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
     }
     match backend() {
         .Rex => place_in_rex(place)
-        .HerdrApp => place_in_app(place)
-        .Herdr => match try place_in_herdr(place) {
-            .Ok(status) => status
-            .Err(failed) => failed.status
-        }
         .Tmux => place_in_tmux(place)
     }
 }
@@ -186,45 +166,6 @@ fn place_in_rex(place: Placement) -> u8 needs { std.sys.Env, std.sys.Process, st
     }
     if session != env_or("REX_SESSION", "") {
         rex_show(session, "")
-    }
-    0
-}
-
-fn place_in_app(place: Placement) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    let .Some(space) = app_space(place.session) else { return no_session(place) }
-    let words: Vec<str> = ["fish", "-lc", place.command.clone()]
-    let argv = std.json.encode(words)
-    let .Some(found) = app_pane_in(space, place.folder) else {
-        let tab = text_at(app_json(["do", "tab.new", "--space", text_at(space, "id"), "--folder", place.folder.clone(), "--name", base_name(place.folder), "--argv", argv]), "tab")
-        if tab.is_empty() {
-            return NOT_LAUNCHED
-        }
-        let _ = status_of(app_program(), ["do", "tab.select", "--id", tab])
-        return 0
-    }
-    if status_of(app_program(), ["do", "tab.select", "--id", found.0.clone()]) != 0 {
-        return ZONE_FAILED
-    }
-    let side = if place.below { "down" } else { "right" }
-    let pane = text_at(app_json(["do", "pane.split", "--direction", side, "--pane", found.1.clone(), "--argv", argv]), "pane")
-    if pane.is_empty() {
-        return NOT_LAUNCHED
-    }
-    app_weigh(pane, app_weight(place.size))
-    0
-}
-
-fn place_in_herdr(place: Placement) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { HerdrFailed } {
-    let .Some(workspace) = workspace_named(place.session)? else { return no_session(place) }
-    let has_tab = tab_in_folder(workspace, place.folder)?.is_some()
-    let tab = open_project(place.session, place.folder)?
-    let pane = first_pane(tab)? ?? ""
-    if has_tab {
-        // herdr's ratio is the share the existing pane keeps, not the new one's.
-        let kept = std.text.fmt_f64_fixed((100 - place.size).to_f64() / 100.0, 2)
-        let _ = split_and_run(pane, if place.below { "down" } else { "right" }, kept, place.folder, place.command)?
-    } else {
-        run_in_pane(pane, place.command)?
     }
     0
 }

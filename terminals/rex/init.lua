@@ -1,6 +1,5 @@
--- Rex Beta keymap, mirroring the Herdr app (terminals/herdr-app/keys.json and the
--- ctrl-a prefix mod in terminals/herdr-app/mods/prefix/main.js). Herdr spaces map to
--- Rex sessions. Docs: https://www.superlogical.com/rex/docs/customize/keyboard-shortcuts
+-- Rex Beta keymap: tmux-like, behind a ctrl-a prefix. Docs:
+-- https://www.superlogical.com/rex/docs/customize/keyboard-shortcuts
 
 local home = os.getenv 'HOME'
 local rex_cli = '/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'
@@ -79,7 +78,7 @@ rex.action {
   title = 'Projects',
   run = function(ctx)
     remember(ctx)
-    -- A narrow box near the top, like the Herdr app's 680×540 projects popup.
+    -- A narrow box near the top, like a command palette.
     if ctx.session_id then
       return popup(ctx, { home .. '/.local/bin/dotbin', 'projects', 'rex' }, { 0.25, 0.08, 0.5, 0.55 })
     end
@@ -100,7 +99,7 @@ rex.action {
   end,
 }
 
--- prefix v / [: the pane's scrollback in nvim (herdr's edit_scrollback).
+-- prefix v / [: the pane's scrollback in nvim.
 rex.action {
   name = 'scrollback_nvim',
   title = 'Scrollback in Neovim',
@@ -149,7 +148,7 @@ rex.action {
   end,
 }
 
--- Herdr's space.select:N; Rex only selects sessions by ID.
+-- Rex only selects sessions by ID, so look up the Nth one.
 rex.action {
   name = 'session_nth',
   title = 'Go to Session N',
@@ -163,7 +162,7 @@ rex.action {
   end,
 }
 
--- Phosphor, the Herdr app's theme (themes/phosphor, Ghostty format). Rex keeps imported
+-- The Phosphor theme (themes/phosphor, Ghostty format). Rex keeps imported
 -- themes in its own settings, so import once from the palette: "Use Phosphor Theme".
 rex.action {
   name = 'phosphor_theme',
@@ -232,7 +231,7 @@ rex.action {
   end,
 }
 
--- Herdr's space.move (prefix { and }): one step left or right in the session order.
+-- prefix { and }: one step left or right in the session order.
 rex.action {
   name = 'session_move',
   title = 'Move Session',
@@ -329,7 +328,7 @@ local P = 'ctrl+a>'
 for key, dir in pairs { h = 'left', j = 'down', k = 'up', l = 'right' } do
   rex.bind(P .. key, 'pane.focus', { direction = dir })
 end
--- As herdr: ctrl+j/k step through the sidebar, ctrl+h/l switch tabs.
+-- ctrl+j/k step through the sidebar, ctrl+h/l switch tabs.
 for key, step in pairs { j = 1, k = -1 } do
   rex.bind(P .. 'ctrl+' .. key, 'sidebar_step', { step = step })
 end
@@ -365,7 +364,7 @@ rex.bind(P .. 'ctrl+a', 'pane.send_key', { key = 'ctrl+a' })
 for n = 1, 9 do
   rex.bind(P .. n, 'tab_goto', { index = n })
 end
--- prefix shift+1..9 picks a session; shift+4 stays session.rename, as in herdr.
+-- prefix shift+1..9 picks a session; shift+4 stays session.rename.
 for n = 1, 9 do
   if n ~= 4 then rex.bind(P .. 'shift+' .. n, 'session_nth', { index = n }) end
 end

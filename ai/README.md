@@ -23,3 +23,13 @@ dashboard. Decisions behind this layout:
 
 `pi/` is linked as a whole folder, so Pi also writes its sessions and login state
 there. `.gitignore` tracks only the files listed above.
+
+## OMP keybindings
+
+Suggestion lists and pickers use `Ctrl+J` / `Ctrl+N` to move down and `Ctrl+K` / `Ctrl+P` to
+move up. `Alt+P` opens the temporary model picker, `Alt+M` the model roles. `Ctrl+J` needs a
+terminal that sends it as its own key (Kitty keyboard encoding).
+
+`Ctrl+G` opens the session's repository in Zed. `Ctrl+E` edits the unsent draft in Vim: `:wq`
+keeps it, `:q!` discards the edits. The bindings live in `config/native-omp-keybindings.yml`,
+which the `ai` task links to `~/.omp/agent/keybindings.yml`. Restart OMP after changing them.

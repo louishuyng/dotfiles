@@ -1,10 +1,12 @@
-/// Coding agents running in Herdr and Rex, one popup row each.
+/// Coding agents running in Rex, one popup row each.
 namespace dotbin
 
 const REX_BIN: str = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 const STALL_SECONDS: f64 = 600.0
 const RANK_BLOCKED: u64 = 0
+const RANK_STALLED: u64 = 1
 const RANK_RUNNING: u64 = 2
+const RANK_IDLE: u64 = 3
 
 struct Agent {
     app: str
@@ -32,26 +34,8 @@ fn rank_note(rank: u64) -> str {
     }
 }
 
-/// A working agent that has been silent too long counts as stalled.
-fn agent_rank(state: str, age: f64) -> Option<u64> {
-    match state {
-        "blocked" => .Some(0)
-        "stalled" => .Some(1)
-        "working" => .Some(if age > STALL_SECONDS { 1 } else { 2 })
-        "running" => .Some(2)
-        "idle" => .Some(3)
-        _ => .None
-    }
-}
-
 fn app_name(name: str) -> str {
     if name == "claude-code" { "claude" } else { name.clone() }
-}
-
-fn herdr(program: str, args: Vec<str>) -> std.json.Value needs { std.sys.Process } {
-    let command = args.clone()
-    command.push("--json")
-    parse_json(run_within(program, command, 3) ?? "") ?? empty_object()
 }
 
 fn rex_agents() -> std.json.Value needs { std.sys.Env, std.sys.Process } {
@@ -59,34 +43,15 @@ fn rex_agents() -> std.json.Value needs { std.sys.Env, std.sys.Process } {
     parse_json(run_within(REX_BIN, ["--autostart=false", "do", script], 3) ?? "") ?? .Null
 }
 
-fn running_agents() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let rex = rex_agents()
-    let now = wall_seconds()
-    let program = find_program("hc", [home_path(".local/bin/hc")]) ?? "hc"
-    agent_rows(herdr(program, ["ls"]), rex, now) { address => herdr(program, ["get", address.clone()]) }
+fn running_agents() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Process } {
+    agent_rows(rex_agents(), wall_seconds())
 }
 
-/// Nothing when Herdr's reply is malformed, a terminal without a status when it is a plain shell.
-fn agent_rows(list: std.json.Value, rex: std.json.Value, now: f64, details: str -> std.json.Value) -> str needs { std.sys.Clock } {
+fn agent_rows(list: std.json.Value, now: f64) -> str needs { std.sys.Clock } {
     let agents: Vec<Agent> = []
-    if list.get_view("terminals") is .Some(terminals) {
-        for i in 0..terminals.len() {
-            let terminal = terminals.at(i) ?? empty_object()
-            if truthy(terminal, "status").is_none() {
-                continue
-            }
-            if terminal.get_view("address").is_none() {
-                return ""
-            }
-            let address = shown_at(terminal, "address", "")
-            if herdr_agent(terminal, details(address), address, now) is .Some(agent) {
-                agents.push(agent.clone())
-            }
-        }
-    }
-    if rex.is_array() {
-        for i in 0..rex.len() {
-            if rex_agent(rex.at(i) ?? empty_object(), now) is .Some(agent) {
+    if list.is_array() {
+        for i in 0..list.len() {
+            if rex_agent(list.at(i) ?? empty_object(), now) is .Some(agent) {
                 agents.push(agent.clone())
             }
         }
@@ -94,36 +59,24 @@ fn agent_rows(list: std.json.Value, rex: std.json.Value, now: f64, details: str 
     format_agents(move agents)
 }
 
-fn herdr_agent(terminal: std.json.Value, detail: std.json.Value, address: str, now: f64) -> Option<Agent> {
-    let status = object_at(detail, "status")
-    let state = if status.get_view("state").is_some() { string_at(status, "state") } else { string_at(terminal, "status") }
-    let age = now - (number_at(detail, "status_ms") ?? now * 1000.0) / 1000.0
-    let app = if truthy(status, "app").is_some() {
-        shown_at(status, "app", "")
-    } else if truthy(terminal, "agent").is_some() {
-        shown_at(terminal, "agent", "")
-    } else {
-        "agent"
+/// A working agent that has been silent too long counts as stalled.
+fn agent_rank(state: str, age: f64) -> u64 {
+    match state {
+        "blocked" => RANK_BLOCKED
+        "working" => if age > STALL_SECONDS { RANK_STALLED } else { RANK_RUNNING }
+        _ => RANK_IDLE
     }
-    .Some(Agent {
-        app: app_name(app)
-        rank: agent_rank(state?, age)?
-        cwd: text_at(terminal, "cwd")
-        age
-        address: address.clone()
-    })
 }
 
 /// Rex states are idle, working, done, blocked and error; done and error mean the turn ended.
 fn rex_agent(block: std.json.Value, now: f64) -> Option<Agent> needs { std.sys.Clock } {
     let state = string_at(block, "state")?
     let age = now - (parse_iso(text_at(block, "updated_at")) ?? now)
-    let rank = if state == "working" || state == "blocked" { agent_rank(state, age)? } else { 3 }
     let session = rex_id(block, "session_id")?
     // Programs name themselves over the status protocol; one_line keeps tabs and newlines out of the row.
     .Some(Agent {
         app: app_name(one_line(string_at(block, "app") ?? "agent", 20))
-        rank
+        rank: agent_rank(state, age)
         cwd: text_at(block, "cwd")
         age
         address: "rex:$session:${rex_id(block, "block_id")?}"
@@ -160,7 +113,7 @@ fn folder_name(path: str) -> str {
 /// A summary line, then one row per agent: the most urgent first, then the most recent.
 fn format_agents(move agents: Vec<Agent>) -> str {
     if agents.is_empty() {
-        return "unbound\t0\t0\nnone\tno agent running in herdr or rex\tunbound\t\n"
+        return "unbound\t0\t0\nnone\tno agent running in rex\tunbound\t\n"
     }
     agents.sort_by { a, b =>
         if a.rank != b.rank { a.rank.cmp(b.rank) } else if a.age < b.age { .Less } else if a.age > b.age { .Greater } else { .Equal }

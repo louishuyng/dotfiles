@@ -2,15 +2,9 @@
 
 ## Execute
 
-run from a shell
+From `devops/temporal`:
 
-`./tls/run-tls.sh`
-
-## Script source with comments
 ```bash
-#!/opt/homebrew/bin/bash
-set -xe
-
 # Build container image for generating cert material
 docker build -t temporal_tls:test -f ${PWD}/tls/Dockerfile.tls .
 mkdir -p .pki

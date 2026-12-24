@@ -60,14 +60,6 @@ func fishTask(s *setup) {
 	}
 }
 
-func zshTask(s *setup) {
-	s.packages("mise", "television", "starship", "atuin", "zoxide", "pyenv")
-	if s.platform != "mac" {
-		s.packages("zsh")
-	}
-	s.linkHome("shell/zsh/.zshrc", ".zshrc")
-}
-
 func nushellTask(s *setup) {
 	s.packages("nushell", "starship", "atuin", "zoxide")
 	if s.platform == "mac" {

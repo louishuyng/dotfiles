@@ -266,10 +266,10 @@ modules absent at startup cannot be loaded into an existing session.
 OMP's project-focused `Ctrl+G` and Vim draft editor on `Ctrl+E` also require
 `ai/config/native-omp-keybindings.yml` at `~/.omp/agent/keybindings.yml`. It
 rebinds the built-in draft editor to `Ctrl+E`, leaving `Ctrl+G` for the shared
-extension's Zed project action. See [the OMP keybindings](../../terminals/herdr/README.md#omp-keybindings).
+extension's Zed project action. See [the OMP keybindings](../README.md#omp-keybindings).
 
 Legacy Superset, Herdr, RTK,
 Caveman, and duplicate Crit registrations were removed from the managed native
 hook sources. Duplicate Ponytail/ADHD plugin providers are disabled so their
-hooks cannot bypass the workspace switches. Pi's old Herdr and notification
-extensions are excluded; their files remain available for recovery.
+hooks cannot bypass the workspace switches. Pi's old notification
+extension is excluded; its file remains available for recovery.

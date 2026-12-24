@@ -19,7 +19,7 @@ struct Branch {
     description: str
 }
 
-fn script_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
+fn script_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let rest = args.view_of()[std.num.min(args.len(), 1)..].to_vec()
     match base_name(args.get_cloned(0) ?? "") {
         "app" => open_app()

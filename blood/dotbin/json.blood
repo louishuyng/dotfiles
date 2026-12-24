@@ -73,14 +73,6 @@ fn list_items(v: std.json.Value) -> Vec<std.json.Value> {
     items
 }
 
-fn encode_list(items: Vec<std.json.Value>) -> str {
-    let parts: Vec<str> = []
-    for item in items {
-        parts.push(item.encode())
-    }
-    "[${std.text.join(parts, ",")}]"
-}
-
 fn items_at(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     if v.get_view(key) is .Some(found) { list_items(found) } else { [] }
 }

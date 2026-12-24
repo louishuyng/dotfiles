@@ -44,7 +44,7 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         "edit-config-here" => edit_config_here(bar)
         "list" => open_list(bar, first)
         "list-here" => show_list_here(bar, first)
-        "watch-rex" | "watch-herdr" | "watch-spaces" | "watch-media" => watch_main(bar, args[0])
+        "watch-rex" | "watch-spaces" | "watch-media" => watch_main(bar, args[0])
         "pictures" => draw_pictures(bar)
         "spaces" => show_workspace(bar)
         "front-app" => show_front_app(bar, sender)

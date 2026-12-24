@@ -3,8 +3,8 @@ namespace dotbin
 
 const TMUX_SOCKETS: str = "/private/tmp"
 
-/// Opens the one scratch note of the Obsidian vault at its end, ready to type. The tmux and
-/// herdr servers may start without fish's NOTES_DIR, hence the fallback.
+/// Opens the one scratch note of the Obsidian vault at its end, ready to type. The tmux
+/// server may start without fish's NOTES_DIR, hence the fallback.
 fn open_note() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let vault = setting("NOTES_DIR", home_path("Library/Mobile Documents/iCloud~md~obsidian/Documents/Louis"))
     let inbox = "$vault/Notes/Inbox"
@@ -15,7 +15,7 @@ fn open_note() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.S
     run_here("nvim", ["-c", "source ${home_path(".dotfiles/terminals/notes/note.vim")}", "-c", "normal! G$$", "-c", "startinsert!", "--", "$inbox/Quick Note.md"])
 }
 
-/// Flips macOS dark mode, which herdr and the editors follow by themselves.
+/// Flips macOS dark mode, which the terminals and editors follow by themselves.
 fn toggle_appearance() -> u8 needs { std.sys.Process } {
     status_of("osascript", ["-e", "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"])
 }

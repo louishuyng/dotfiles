@@ -21,7 +21,6 @@ struct Watch {
 fn is_news(watch: str, line: str) -> bool {
     match watch {
         "watch-rex" => line.contains("program_status") || line.contains("child_exited") || line.contains("session_destroyed")
-        "watch-herdr" => !(line.contains("\"terminals\":") || line.contains("\"heartbeat\"") || line.contains("\"type\":\"labels\""))
         "watch-spaces" => line.contains("switch complete:")
         _ => true
     }
@@ -47,9 +46,6 @@ fn watch_main(bar: Bar, name: str) needs { std.sys.Clock, std.sys.Env, std.sys.F
         "watch-rex" => run_watch(bar, Watch {
             // A closed Rex stays closed.
             name: name.clone(), program: REX_BIN, args: ["--autostart=false", "events", "--all", "--json"], event: "agent_status_change", retry_ms: 10_000
-        })
-        "watch-herdr" => run_watch(bar, Watch {
-            name: name.clone(), program: find_program("hc", ["${bar.home}/.local/bin/hc"]) ?? "", args: ["events", "--json"], event: "agent_status_change", retry_ms: 2000
         })
         // Spaceman has no hook for a workspace change, but its log has every completed switch.
         "watch-spaces" => run_watch(bar, Watch {

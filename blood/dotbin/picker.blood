@@ -1,5 +1,5 @@
-/// The project picker of tmux and herdr. Rows are "<icon> <shown>\t<target>": open tabs
-/// first, targeted by id, then folders not open yet, targeted by path.
+/// The project picker of tmux. Rows are "<icon> <shown>\t<target>": open windows first,
+/// targeted by id, then known folders, targeted by path.
 namespace dotbin
 
 const LIST_FAILED: u8 = 2
@@ -10,35 +10,11 @@ const CLOSE_ERROR: str = "Could not close tab. Ctrl+D retry · Esc cancel"
 const OPEN_ERROR: str = "Could not open/focus project. Enter retry · Esc cancel"
 const PREVIEW_WINDOW: str = "right:45%:wrap:border-left"
 
-fn folder_rows(open: Vec<str>) -> str needs { std.sys.Process } {
-    let out = ""
-    for path in known_folders(open) {
-        out.push("$FOLDER_ICON ${short_path(path)}\t$path\n")
-    }
-    out
-}
-
-fn herdr_rows() -> str needs { std.sys.Env, std.sys.Process } fails { HerdrFailed } {
-    let out = ""
-    let open: Vec<str> = []
-    for workspace in herdr_list(["workspace", "list"], "workspaces")? {
-        let id = text_at(workspace, "workspace_id")
-        for pane in herdr_list(["pane", "list", "--workspace", id.clone()], "panes")? {
-            open.push(text_at(pane, "cwd"))
-        }
-        for tab in herdr_list(["tab", "list", "--workspace", id.clone()], "tabs")? {
-            let shown = "${text_at(workspace, "label")}:${shown_at(tab, "number", "")} ${text_at(tab, "label")}"
-            out.push("$TAB_ICON $shown\t${text_at(tab, "tab_id")}\n")
-        }
-    }
-    out.push(folder_rows(open))
-    out
-}
-
-fn tmux_rows() -> str needs { std.sys.Process } fails { HerdrFailed } {
+/// Nothing when tmux does not answer.
+fn project_rows() -> Option<str> needs { std.sys.Env, std.sys.Process } {
     let (status, windows) = capture("tmux", ["list-windows", "-a", "-F", "#S:#I #W"])
     if status != 0 {
-        fail HerdrFailed {}
+        return .None
     }
     let out = ""
     for line in windows.split("\n") {
@@ -46,12 +22,10 @@ fn tmux_rows() -> str needs { std.sys.Process } fails { HerdrFailed } {
             out.push("$TAB_ICON $line\t${line[..line.find(" ") ?? line.len()]}\n")
         }
     }
-    out.push(folder_rows([]))
-    out
-}
-
-fn project_rows() -> str needs { std.sys.Env, std.sys.Process } fails { HerdrFailed } {
-    if in_herdr() { herdr_rows()? } else { tmux_rows()? }
+    for path in known_folders([]) {
+        out.push("$FOLDER_ICON ${short_path(path)}\t$path\n")
+    }
+    .Some(out)
 }
 
 fn preview_target(target: str) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
@@ -63,16 +37,6 @@ fn preview_target(target: str) -> u8 needs { std.sys.Env, std.sys.Process, std.s
         let (status, tree) = capture("eza", ["--tree", "--level=2", "--color=always", "--icons", "--git-ignore", folder.clone()])
         let shown = if status == NOT_STARTED { run("ls", ["-la", folder]) } else { tree }
         print(if shown.is_empty() { "(path not found)\n" } else { shown })
-        return 0
-    }
-    if in_herdr() {
-        let pane = (first_pane(target) ?? .None) ?? ""
-        if pane.is_empty() {
-            print("(no pane)\n")
-            return 0
-        }
-        let (status, text) = capture(herdr_program(), ["pane", "read", pane, "--source", "recent-unwrapped", "--lines", "20"])
-        print(if status == 0 { text } else { "(no output)\n" })
         return 0
     }
     let screen = run("tmux", ["capture-pane", "-t", target.clone(), "-p", "-E", "-"])
@@ -122,24 +86,11 @@ fn route(target: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if target.is_empty() {
         return 0
     }
-    let herdr_backend = in_herdr()
     if !is_folder(target) {
-        return if herdr_backend {
-            status_of(herdr_program(), ["tab", "focus", target.clone()])
-        } else {
-            status_of("tmux", ["switch-client", "-t", target.clone()])
-        }
+        return status_of("tmux", ["switch-client", "-t", target.clone()])
     }
     let path = expand_home(target)
     let root = root_of(path)
-    if herdr_backend {
-        // Outside every root the workspace is named after the folder, or herdr shows a number.
-        let label = if root is .Some(found) { found.name.clone() } else { base_name(path) }
-        return match try open_project(label, path) {
-            .Ok(_) => 0
-            .Err(failed) => failed.status
-        }
-    }
     if root is .Some(found) {
         if path == found.path {
             return run_here("sesh", ["connect", found.name.clone()])
@@ -168,11 +119,7 @@ fn close_tab(target: str, label: str) -> u8 needs { std.sys.Env, std.sys.Process
     if first_line(answer) != "Close" {
         return 0
     }
-    if in_herdr() {
-        status_of(herdr_program(), ["tab", "close", target.clone()])
-    } else {
-        status_of("tmux", ["kill-window", "-t", target.clone()])
-    }
+    status_of("tmux", ["kill-window", "-t", target.clone()])
 }
 
 fn picker_args(header: str) -> Vec<str> needs { std.sys.Process } {
@@ -194,15 +141,13 @@ fn pick_project() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sy
     let status: u8 = 0
     let error = ""
     while true {
-        let rows = project_rows() catch {
-            HerdrFailed { .. } => {
-                error = LIST_ERROR
-                status = LIST_FAILED
-                ""
-            }
+        let listed = project_rows()
+        if listed.is_none() {
+            error = LIST_ERROR
+            status = LIST_FAILED
         }
         let header = if error.is_empty() { PICKER_HELP } else { "$error\n$PICKER_HELP" }
-        let (answered, picked) = fzf(picker_args(header), rows)
+        let (answered, picked) = fzf(picker_args(header), listed ?? "")
         if answered != 0 {
             if is_cancelled(answered) {
                 return status
@@ -235,11 +180,9 @@ fn pick_project() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sy
 }
 
 fn list_projects() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    let rows = project_rows() catch {
-        HerdrFailed { .. } => {
-            std.sys.Stdio.eprintln("Could not list projects.")
-            return LIST_FAILED
-        }
+    let .Some(rows) = project_rows() else {
+        std.sys.Stdio.eprintln("Could not list projects.")
+        return LIST_FAILED
     }
     print(rows)
     0

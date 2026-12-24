@@ -92,7 +92,7 @@ test "the front app is read from both shapes of lsappinfo" {
 test "a stream is read in whole lines, and only news passes" {
     assert whole_lines("a\nb\nc") == ("a\nb", "c")
     assert whole_lines("half") == ("", "half")
-    assert !has_news("watch-herdr", "{\"type\":\"heartbeat\"}")
+    assert !has_news("watch-rex", "{\"type\":\"window_created\"}")
     assert has_news("watch-spaces", "x\nswitch complete: 2")
 }
 

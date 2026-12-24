@@ -3,6 +3,9 @@
 Accepted on 2026-10-16. The owner chose the `herdr-plan` → `herdr-implement`
 workflow over investigating a new native macOS sandbox.
 
+Superseded on 2026-12-24:
+[Herdr was dropped](0013-blood-for-helpers.md#update-2026-12-24-zsh-and-herdr-dropped).
+
 The Crit-specific review steps below are superseded by
 [Plannotator replaces Difit globally](0006-shared-agent-setup.md#accepted-update-plannotator-replaces-difit-globally).
 

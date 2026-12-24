@@ -19,8 +19,8 @@ nvim/              Neovim config (Lua) - the largest and most actively edited co
   lua/ui/          Statusline, winbar, buffer UI, dashboard
   lua/utils/       Small utility modules
   lua/functions/   Custom Lua functions
-shell/             Shells and what they load (fish/, zsh/, nushell/, starship/, atuin/, mise/)
-terminals/         Terminal emulators, multiplexers, session tools (ghostty/, tmux/, herdr/, rex/, sesh/)
+shell/             Shells and what they load (fish/, nushell/, starship/, atuin/, mise/)
+terminals/         Terminal emulators, multiplexers, session tools (ghostty/, tmux/, rex/, sesh/)
 editors/           Editors other than Neovim (doom/, zed/, cursor/, ideavim/)
 desktop/           macOS desktop (spaceman/, sketchybar/, karabiner/, appswitcher/, wallpapers/)
 tools/             Other command-line tools (git/, gh-dash/, yazi/, k9s/, superfile/, irb/, vimium/)
@@ -30,7 +30,7 @@ scripts/           Standalone scripts on PATH
 blood/dotbin/      Blood helper binary for tmux and SketchyBar
 raycast/           Raycast script commands
 devops/            Docker compose files and Helm values for local services
-tests/             Checks for configs in other folders (bats, unittest, node --test)
+tests/             Checks for configs in other folders (Go, node --test)
 docs/              architecture.md (folder map), adr/, plans/, key-binding references
 ```
 

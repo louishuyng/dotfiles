@@ -33,7 +33,7 @@ The native companion blinks about every six seconds at idle and animates its moo
 
 Below 40 terminal columns, Pip becomes a single status line. It never captures keyboard input or replaces the editor, footer, or review UI. RPC, JSON, and print modes create no companion UI or timers.
 
-Pip works independently of Tern, Herdr, and Muxy. It does not add terminal notifications or enable their currently excluded integrations. The terminal application's font, padding, and background remain unchanged.
+Pip works independently of Tern and Muxy. It does not add terminal notifications or enable their currently excluded integrations. The terminal application's font, padding, and background remain unchanged.
 
 ## Checks
 

@@ -142,12 +142,6 @@ workspace = "T"
 windows = "all"
 
 [[rules]]
-bundle_id = "dev.herdr.app"
-action = "route"
-workspace = "T"
-windows = "all"
-
-[[rules]]
 bundle_id = "com.superlogical.rex"
 action = "route"
 workspace = "T"

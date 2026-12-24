@@ -43,10 +43,6 @@ tools/k9s/*.log
 
 .idea
 
-devops/vault-config/env.json
-devops/vault-config/vault-seed-file-version
-devops/vault-config/vault-seed.zip
-
 devops/**/charts
 
 lawbite_irbrc.rb
@@ -79,5 +75,4 @@ ai/pi/agent/*
 
 raycast/node-compile-cache
 
-terminals/herdr/session-snapshots/
 __pycache__/

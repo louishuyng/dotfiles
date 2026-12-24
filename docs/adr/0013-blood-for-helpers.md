@@ -73,3 +73,13 @@ it: it is 40 lines that download a pinned Go, check its SHA-256 and build the pr
 `scripts/`, `raycast/` and `sketchybarrc` are now files of one `#!` line that starts
 `dotbin script` with the file's own path, so no shell runs. Fish and Zsh config, `bootstrap.sh`,
 vendored scripts and the short Helm and Docker installers under `devops/` stay shell.
+
+## Update, 2026-12-24: Zsh and Herdr dropped
+
+Neither was in daily use, so their configs, their bootstrap tasks and the `dotbin herdr`, `app` and
+`issues` commands are gone.
+
+- The bats and Python tests of `dotbin` are one Go module, [tests/dotbin](../../tests/dotbin).
+- The installers under `devops/` were one to five commands each. They are now documented in
+  [devops/README.md](../../devops/README.md) instead of wrapped in scripts.
+- Fish config, `bootstrap.sh` and vendored scripts stay shell.

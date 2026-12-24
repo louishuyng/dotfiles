@@ -6,7 +6,7 @@
 # Fields:
 #   name         unique, shown first in the picker
 #   description  shown next to the name
-#   session      sesh session, herdr workspace, Rex session or Herdr app space
+#   session      sesh or Rex session
 #   folder       where the command runs
 #   run          the command
 #   split        side of a tab already in that folder: "below" or "right"

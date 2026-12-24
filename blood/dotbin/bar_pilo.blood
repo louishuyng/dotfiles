@@ -1,4 +1,4 @@
-/// Pilo: the coding agents alive in Herdr and Rex as a small face, one popup row per session.
+/// Pilo: the coding agents alive in Rex as a small face, one popup row per session.
 namespace dotbin
 
 const PILO_WIDTH: i64 = 500
@@ -47,14 +47,8 @@ fn show_pilo(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.
 }
 
 /// A shell command that brings the agent's own pane to the front.
-fn agent_click(bar: Bar, state: str, address: str) -> str {
-    if address.starts_with("rex:") {
-        return "${shell_quote(bar.program)} rex focus ${shell_quote(address[4..])}"
-    }
-    if state == "unbound" || address.is_empty() {
-        return ""
-    }
-    "open -b dev.herdr.app; ${shell_quote("${bar.home}/.local/bin/herdr-app")} do agent.focus --terminal ${shell_quote(address)}"
+fn agent_click(bar: Bar, address: str) -> str {
+    if address.starts_with("rex:") { "${shell_quote(bar.program)} rex focus ${shell_quote(address[4..])}" } else { "" }
 }
 
 fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs { std.sys.Fs, std.sys.Process } {
@@ -65,7 +59,7 @@ fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs 
     for i in 1..lines.len() {
         let fields = lines[i].split("\t")
         let state = fields.get_cloned(2) ?? ""
-        rows.push(popup_row(fields[0], fields.get_cloned(1) ?? "", state_color(colors, state), agent_click(bar, state, fields.get_cloned(3) ?? "")))
+        rows.push(popup_row(fields[0], fields.get_cloned(1) ?? "", state_color(colors, state), agent_click(bar, fields.get_cloned(3) ?? "")))
         set(mut extra, "pilo.ul.p.${rows.len() - 1}", face_properties(bar, "pilo_s_${state}_1"))
         states.push(state)
     }
@@ -77,7 +71,7 @@ fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs 
         ("blocked", "waiting on you - approve in the pane"),
         ("stalled", "looks stuck - no signal for 10+ min"),
         ("idle", "idle - waiting for your prompt"),
-        ("unbound", "no session - no agent open in herdr or rex"),
+        ("unbound", "no session - no agent open in rex"),
     ] {
         set(mut extra, "pilo.ul.p.${rows.len()}", face_properties(bar, "pilo_s_${state}_1"))
         rows.push(popup_row(state, meaning, state_color(colors, state), ""))

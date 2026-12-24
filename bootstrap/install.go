@@ -100,7 +100,7 @@ func (s *setup) upstreamInstaller(shell, name, url string, args ...string) {
 	s.run(append([]string{shell, script}, args...)...)
 }
 
-// dotbin builds the commands behind tmux, Herdr, Rex, Cursor, SketchyBar and scripts/ into ~/.local/bin.
+// dotbin builds the commands behind tmux, Rex, Cursor, SketchyBar and scripts/ into ~/.local/bin.
 func (s *setup) dotbin() {
 	if s.linksOnly || s.dotbinBuilt || s.err != nil {
 		return

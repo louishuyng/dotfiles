@@ -24,13 +24,13 @@ holds and which bootstrap task links it.
 | Folder | Holds |
 | --- | --- |
 | [`nvim/`](nvim) | Neovim config ([layout](docs/nvim-structure.md)) |
-| [`shell/`](shell/README.md) | Fish, Zsh, Nushell, Starship, Atuin, mise |
-| [`terminals/`](terminals/README.md) | Ghostty, Alacritty, tmux, Herdr, Rex, sesh |
+| [`shell/`](shell/README.md) | Fish, Nushell, Starship, Atuin, mise |
+| [`terminals/`](terminals/README.md) | Ghostty, Alacritty, tmux, Rex, sesh |
 | [`editors/`](editors/README.md) | Doom Emacs, Zed, Cursor, IdeaVim |
 | [`desktop/`](desktop/README.md) | Spaceman, SketchyBar, Karabiner, wallpapers |
 | [`tools/`](tools/README.md) | Git, gh-dash, Yazi, k9s, Superfile |
 | [`ai/`](ai/README.md) | Agent instructions, skills, hooks, OpenCode, Pi |
-| [`blood/`](blood/README.md) | `dotbin`, the commands behind tmux, Herdr, Rex and SketchyBar |
+| [`blood/`](blood/README.md) | `dotbin`, the commands behind tmux, Rex and SketchyBar |
 | [`scripts/`](scripts/README.md) | Standalone scripts on `PATH` |
 | [`devops/`](devops/README.md) | Docker Compose and Helm values for local services |
 | [`bootstrap/`](bootstrap/README.md) | The installer and its checks |
@@ -49,10 +49,10 @@ The status helper and several command-line tools run on
 
 [How it was measured, and why ripgrep and awk stay →](docs/performance/blood-2026-12-24.md)
 
-The pickers and pane commands of tmux, Herdr and Rex were Bash scripts. They are now part
+The pickers of tmux and Rex were Bash scripts. They are now part
 of `dotbin`.
 
-[![Run time per command before and after replacing shell scripts: the project list drops from 125 to 57 ms, swapping Herdr panes from 61 to 18 ms](docs/images/scripts-benchmark.svg)](docs/performance/scripts-2026-12-24.md)
+[![Run time per command before and after replacing shell scripts: the project list drops from 125 to 57 ms](docs/images/scripts-benchmark.svg)](docs/performance/scripts-2026-12-24.md)
 
 So is the SketchyBar bar, which was 51 Bash files.
 

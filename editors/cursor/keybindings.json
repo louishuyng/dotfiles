@@ -39,7 +39,7 @@
 
   // ── Pickers ──────────────────────────────────────────────────────────
   { "key": "ctrl+p", "command": "workbench.action.quickOpen" },
-  // zoxide + fzf, same rows as the herdr-app and Rex pickers (tasks.json).
+  // zoxide + fzf, same rows as the Rex picker (tasks.json).
   {
     "key": "ctrl+a s",
     "command": "workbench.action.tasks.runTask",

@@ -62,7 +62,7 @@ fn start_bar() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     let _ = sketchybar(["--bar", "y_offset=${bar_offset(layout)}"])
     let _ = sketchybar(["--update"])
     bar.store("displays", "${display_setup()}\n")
-    for name in ["watch-spaces", "watch-media", "watch-rex", "watch-herdr", "blink"] {
+    for name in ["watch-spaces", "watch-media", "watch-rex", "blink"] {
         start_loop(bar, name)
     }
     start_loop(bar, "cat")

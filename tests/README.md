@@ -6,8 +6,6 @@ including those kept beside their code (`bootstrap/`, `nvim/tests`).
 
 | Folder | Covers | Run |
 | --- | --- | --- |
-| `fish/`, `herdr/`, `tmux/` | Fish functions, Herdr config, and the `dotbin` commands for tmux and Herdr, from `~/.local/bin/dotbin` or `$DOTBIN` | `bats -r tests` |
-| `scripts/` | The files in `scripts/` and `raycast/`, run as they are | `bats tests/scripts` |
-| `sketchybar/` | SketchyBar popup cache, through `~/.local/bin/dotbin` or `$DOTBIN` | `python3 -m unittest discover -s tests/sketchybar` |
-| `pi/` | Pi companion extension; the Pi and OpenCode adapters for shared hooks, against a freshly built Agent Hub | `node --test tests/pi/*.test.mjs` |
+| `dotbin/` | The `dotbin` commands for tmux, Rex and SketchyBar and the files in `scripts/`, run against stand-in programs. Uses `~/.local/bin/dotbin` or `$DOTBIN` | `go -C tests/dotbin test .` |
+| `pi/` | The Pi and OpenCode adapters for shared hooks, against a freshly built Agent Hub | `node --test tests/pi/*.test.mjs` |
 | `docs/` | Relative links in every Markdown file | `go run tests/docs/links.go` |
