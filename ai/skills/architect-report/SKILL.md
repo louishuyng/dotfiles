@@ -1,6 +1,6 @@
 ---
 name: architect-report
-description: Build an interactive architecture report, one self-contained dark HTML page in the Vercel (Geist) report style that combines Diagram Design diagrams with report prose and a case switcher, so a reader can step through scenarios (happy path, failure, edge case) on the same colour-coded diagrams and compare two of them. Use when the user asks for an architecture report, a design or system walkthrough with diagrams, a "check these cases" page, or names architect-report. For one standalone diagram with no report, follow Diagram Design alone.
+description: Build an interactive architecture report, one self-contained dark HTML page in the Hemo Broadsheet style (after blood-lang.org, with mono type, a huge condensed title, hand-drawn connectors and a halftone plate) that combines Diagram Design diagrams with report prose and a case switcher, so a reader can step through scenarios (happy path, failure, edge case) on the same colour-coded diagrams and compare two of them. Use when the user asks for an architecture report, a design or system walkthrough with diagrams, a "check these cases" page, or names architect-report. For one standalone diagram with no report, follow Diagram Design alone.
 ---
 
 # Architect report
@@ -8,19 +8,18 @@ description: Build an interactive architecture report, one self-contained dark H
 One HTML file. A reader opens it, gets the argument from the first screen, and
 switches cases to see which parts of each diagram a scenario touches.
 
-Four sources, each with one job:
+Each source has one job:
 
 | Source | Owns |
 | --- | --- |
-| `references/design.md` | How the page is composed and worded: Vercel's report judgement, the component list, the reject list, the review order |
-| `references/skin.md` | Every value: Geist dark greys, the colour of each case and node kind, type roles, spacing |
+| `references/design.md` | How the page is composed, worded and moved: the component list, the reject list, the motion rules, the review order |
+| `references/skin.md` | Every value: the Hemo greys and palette, the colour of each case and node kind, fonts, type roles, spacing |
 | Diagram Design, vendored at `~/.dotfiles/ai/vendor/diagram-design/skills/diagram-design` (source and commit in `vendor.json`) | Geometry inside an `<svg>`: type choice, layout, connectors, budgets. Not colours. |
-| `assets/report.html` | The working page: stylesheet, the case runtime, print rules, a complete example report |
-| `assets/components.html` | Every component with its markup, on the same stylesheet: notes, badges, stats, entity rows, endpoints, bars, request trace, gauge, progress, matrix, steps, timeline, code block, snippet, file tree, controls |
+| `assets/report.html` | The working page: stylesheet, embedded fonts, the case and motion runtime, print rules, a complete example report |
+| `assets/components.html` | Every component with its markup, on the same stylesheet: title mark, notes, badges, stats, entity rows, endpoints, bars, request trace, gauge, progress, matrix, steps, timeline, code block, snippet, file tree, controls |
+| `assets/fonts` | OpenMono and Anton, the files embedded in the template, with their SIL Open Font Licences |
 
-When the network allows, also read <https://vercel.com/design.md>. It is
-Vercel's own skill for report pages and the authority behind `design.md`.
-The report is the user's, never Vercel's: no Vercel wordmark, triangle or name.
+The report is the user's: no Blood or Anomaly name or mark.
 
 ## Steps
 
@@ -46,10 +45,13 @@ The report is the user's, never Vercel's: no Vercel wordmark, triangle or name.
    Skip the first-run style gate in the vendored `SKILL.md` §0, and ignore the
    hex values, the one-accent limit and the serif title in vendored snippets
    and templates.
-6. **Copy `assets/report.html`** to the user's project and replace its content.
-   It is a working example, so open it first to see the contract in use. Keep
-   the `<style data-architect-report>` and `<script data-architect-report>`
-   blocks; the script is copied verbatim. Build the page only from the
+6. **Copy `assets/report.html` with `cp`** to the user's project and replace
+   its content. It is a working example, so read it first to see the contract
+   in use, from `<body>` on. Keep the `<style data-architect-report>`,
+   `<style data-architect-fonts>` and `<script data-architect-report>` blocks;
+   the fonts and the script are copied verbatim. The fonts block is the last
+   thing in `<head>`: about 128 KB of base64 on three lines. Never read it,
+   retype it or regenerate it; edit around it. Build the page only from the
    components listed in `design.md`, taking their markup from
    `assets/components.html`. Pick each one from the question it answers, using
    the table in `design.md`.
@@ -73,6 +75,10 @@ The runtime reads these attributes. Nothing else is needed to add a case.
 | `data-case="<id> <id>"` | A `<g>` inside a diagram | This group belongs to these cases. When another case is active it dims. |
 | `data-case="<id>"` | Any element outside a diagram: a `.case-note`, a `<td>`, a trace row, a note | Shown only when its case is active or compared. |
 | `data-detail="<element id>"` | A node `<g>` inside a diagram | Clicking the node opens the inspector with the content of the `<details>` that has this id. |
+| `data-fault="<id> <id>"` | A node `<g>` inside a diagram | In these cases this node is where the scenario fails. The plate shows it in pink. |
+| `data-plate="<svg id>"` | A `<canvas>` in `figure.plate` | Draws that diagram as a halftone that follows the case: nodes as light, the case's connectors in its colour, faults in pink, the packet as a glow. Give the `<svg>` the id. |
+| `data-tick="<id>:<number> <id>:<number>"` | A `.stat-value` | The number counts to the active case's value. Its own text is the value for All cases and without script; the unit goes in a `<small>` after it. |
+| `data-mark` | A `<span>` around one word of the `h1` | Draws a red hand-drawn underline under it. Without script, a plain red underline. |
 | `data-case-status` | Any element | Its text becomes the name of the active case, or both when comparing. |
 | `data-filter="<selector>"` and `data-filter-empty="<selector>"` | A search `<input>` | Hides the matched items that lack the typed text and shows the empty message when none is left. |
 | `data-copy="<selector>"` | A button | Copies the text of the selected element and confirms for a moment. |
@@ -87,7 +93,15 @@ Rules:
 - **A connector that belongs to one case is drawn in that case's colour**, with
   the matching arrow marker. One that belongs to several cases stays grey.
 - **Key every case colour.** Put `<span class="dot" data-tone="…" aria-hidden="true">`
-  before the case name in its button, its `.case-note` and its table column head.
+  before the case name in its button and its table column head, and give its
+  `.case-note` the same `data-tone`.
+- **A connector is a `line`, `path` or `polyline` with `marker-end`.** The
+  runtime redraws each as a pen stroke in its own colour, width and dashes,
+  with a hand-drawn head where the marker was.
+- **Write a case's connectors in the order a request crosses them.** The packet
+  rides them in document order and kicks the node whose box holds each one's
+  end. A node is a `<g>` with a `rect` and no connector; leave legend items
+  ungrouped so none is taken for a node.
 - **Prefix every id with the diagram slug**, markers included: `ctx-arrow`,
   `ctx-arrow-red`, `ctx-title`. Two diagrams share one document, so a bare
   `arrow` collides.
@@ -110,7 +124,7 @@ Keep the order; drop a section that has nothing true to say. Every heading
 states a claim, as `design.md` describes.
 
 1. Masthead: who wrote it, and at most two sourced facts.
-2. Opening: the title as the conclusion, and one orienting passage.
+2. Opening: the title as the conclusion with one marked word, one orienting passage, the plate of the main diagram, and up to three sourced stats.
 3. Case bar.
 4. One section per diagram: a sentence of context, the figure with a caption that says what to notice, one `.case-note` per case, and component details where a node needs more than its label.
 5. Sections for other evidence the material has: a request trace, bars against a budget, a rollout in steps, an incident timeline, a risk matrix. Only what the reader's question needs.
@@ -123,15 +137,17 @@ states a claim, as `design.md` describes.
 python3 <skill-dir>/scripts/check_report.py <report.html>
 ```
 
-It checks the case contract and the runtime script, then runs Diagram Design's
-`self_check.py` and `verify_geometry.py` on each diagram alone. Those two gates
-reject any script and read a file as one canvas, which is why this wrapper
+It checks the case contract, the runtime script and the fonts block, then runs
+Diagram Design's `self_check.py` and `verify_geometry.py` on each diagram
+alone. Those two gates reject any script and any CSS `url()`, the embedded
+fonts included, and read a file as one canvas, which is why this wrapper
 exists; do not run them on the report directly. They also reject any remote
-link other than the Google Fonts stylesheet.
+link, so a report loads nothing from the network.
 
-Then, in a browser: switch to every case, compare two, press Back, reload,
-click two nodes in a row and press Escape, type in the filter until nothing
-matches, tab through every control, and view the page at 320px wide. Take a
+Then, in a browser: switch to every case and watch it ink in and the packet
+travel, compare two, press Back, reload, click two nodes in a row and press
+Escape, type in the filter until nothing matches, tab through every control,
+turn on reduced motion, and view the page at 320px wide. Take a
 full-page screenshot and compare it with a screenshot of `assets/report.html`;
 a block that looks unlike the template is a component used wrongly.
 
@@ -139,7 +155,8 @@ a block that looks unlike the template is a component used wrongly.
 
 - Dark only. The diagrams carry literal colours, so the page has no light theme, and print keeps the dark ground.
 - Compare shows two cases stacked, not overlaid.
-- Diagram Design's motion modes are not supported in a report; the case switcher replaces them.
+- Diagram Design's motion modes are not supported in a report; the report's own motion, tied to the case, replaces them.
+- The embedded fonts add about 128 KB to every report.
 - The inspector uses the Popover API. A browser without it opens the matching `<details>` instead.
 - Charts with axes and curves (line, scatter, area) are not components here. Draw them as a Diagram Design chart type.
 - Bars, trace rows and the matrix use CSS subgrid and `color-mix`, which need a browser from 2023 or later.

@@ -1,21 +1,16 @@
 # Design: how the report should look and read
 
-The target is the judgement behind Vercel's own report pages, not their
-decoration. Vercel publishes that judgement as a skill at
-<https://vercel.com/design.md>. When the network allows, read it before
-designing; it is the authority and this file is a working summary in our own
-words, narrowed to architecture reports.
+The look is Hemo Broadsheet, after Blood's site (<https://blood-lang.org>): a
+near-black page set like a newspaper, mono text, one huge condensed title, a
+red accent, and art that is drawn from the report's own data. The values are
+in `skin.md`; this file is how to compose, word and move the page.
 
-Three differences from that skill:
-
-- **This report is not Vercel's.** Never use the Vercel wordmark, triangle or
-  name as authorship. The masthead names the user's team or the report.
-- **Dark only**, with our own stylesheet in `assets/report.html`. Do not link
-  Vercel's `vercel-brand.css` or use `vbg-*` class names.
-- **The diagrams use colour.** Vercel's report skill designs in monochrome. An
-  architecture report has two things colour makes faster to read, the case a
-  path belongs to and the kind of a node, so the diagrams use the full Geist
-  palette under the rules in `skin.md`. The page chrome stays monochrome.
+- **The report is the user's.** No Blood or Anomaly name or mark. The
+  masthead names the user's team or the report.
+- **Dark only**, with the stylesheet in `assets/report.html`.
+- **Colour carries meaning, not mood.** The chrome is greys and red. Hue lives
+  in the diagrams, the plate and the small keys that point at them, under the
+  rules in `skin.md`.
 
 ## Start from the reader
 
@@ -32,20 +27,24 @@ audits finds the exact table, the component details and the open questions.
 
 ## Compose the page
 
-- **The first screen is the argument.** Title, one orienting passage, the case
-  bar, and the top of the main diagram are visible at 1440 by 900. No cover, no
-  summary cards, no metadata block before the evidence.
+- **The first screen is the argument.** The title with one marked word and the
+  lede on the left, the plate of the main diagram on the right, up to three
+  stats under them, then the case bar and the top of the main diagram, all
+  visible at 1440 by 900. No cover, no summary cards, no metadata block before
+  the evidence.
 - **One continuous black canvas.** Separate things with space, alignment and
-  type. A border or a surface must be earned by interaction, selection, a
+  type. A rule or a surface must be earned by interaction, selection, a
   warning, or a grouping that space cannot express. In this template only the
-  case bar, table rows, disclosure rows and the inspector have one.
+  masthead, the case bar, table and trace rows, disclosure rows, code blocks
+  and the inspector have one.
 - **No frame around a diagram.** The diagram paper is the page ground. It needs
   no card, no rounded rectangle and no header strip.
 - **One focal thing per section.** The diagram, or the table. Everything else
   in the section supports it and is quieter.
-- **Width follows content.** Prose stays inside the reading width. Diagrams and
-  tables take all twelve columns. Do not strand a table in a narrow column or
-  leave a large empty rectangle beside a short block.
+- **Width follows content.** The page uses the full window. Prose stays inside
+  64ch. Diagrams, tables, bars and traces take the full width; a diagram's case
+  notes sit beside it when the window has room and below it otherwise. Do not
+  strand a table in a narrow column.
 - **Every gap has one owner.** A wrapper sets the space between its children;
   the children add no margins of their own. Close inside a group, clearly
   larger between sections.
@@ -63,19 +62,17 @@ audits finds the exact table, the component details and the open questions.
   exact term. Keep exact names and units in tables and details.
 - **Simplify the language, never the claim.** Keep every qualifier, condition
   and unit that changes the meaning.
-- No eyebrow labels, no all-capital or tracked labels in the page, no
-  decorative section numbers, no em dashes, no praise, and no sentence about
-  how the page was organised.
+- Write headings in sentence case and without numbers: the stylesheet sets
+  them lowercase and numbers the sections. The masthead is the only line in
+  capitals.
+- No eyebrow labels, no em dashes, no praise, and no sentence about how the
+  page was organised.
 
 ## Components
 
 Every component exists once in the stylesheet of `assets/report.html`.
 `assets/components.html` shows each one with its markup; copy from there. Use a
 component unchanged, and only for the question it answers.
-
-The names and the rules for when to use each follow Vercel's Geist components
-(<https://vercel.com/geist/introduction.md>; append `.md` to any component
-page, for example <https://vercel.com/geist/note.md>).
 
 ### Pick the visual from the question
 
@@ -103,9 +100,10 @@ the sentence.
 
 | Need | Use | Rule |
 | --- | --- | --- |
-| Who and what | `header.masthead` | Left: the team or report name as text. Right: at most two sourced facts in `.meta`. |
-| Orientation | `h1` and one `.lede` | One passage. No second summary further down. |
-| Switch case | `.casebar` with `.segmented` of `button.button[aria-pressed]` | Pressed is the white one. Five buttons at most. |
+| Who and what | `header.masthead.kicker` | Left: the team or report name as text. Right: at most two sourced facts in `.masthead-meta`. |
+| Orientation | `section.hero`: `h1` and one `.lede`, then `figure.plate` | One passage. No second summary further down. Mark one word of the title with `data-mark`: the word the claim turns on. |
+| The system at a glance | `figure.plate` with `canvas[data-plate]` and `ul.plate-key` | Names the main diagram. Hidden from assistive technology, because it repeats that diagram. |
+| Switch case | `.casebar` with `.segmented` of `button.button[aria-pressed]` | Pressed is the red one. Five buttons at most. |
 | Pick one of many | `<span class="select"><select>` in a `<label class="field">` | Native select. Always labelled. |
 | Type text | `<input class="input">` in a `<label class="field">` | Label above. The placeholder is an example ending in an ellipsis, never the label. |
 | Act | `button.button` | A text label. An icon-only button needs `aria-label`. |
@@ -117,11 +115,11 @@ the sentence.
 | Need | Use | Rule |
 | --- | --- | --- |
 | Diagram | `figure.diagram` | A `.meta` status line, the SVG in `.diagram-scroll`, a `figcaption`. |
-| Per-case remark | `p.case-note[data-case]` | Starts with the case's `.dot` and its name in `strong`. Plain text, no box. |
+| Per-case remark | `p.case-note[data-case][data-tone]` | Starts with the case's name in `strong`; the tone colours its left rule. Next to the diagram, in the `.split` beside the figure. |
 | Lookup | `table` in `.table-wrap` | A `caption`, `th scope`, text left, numbers right with `.numeric` on head and cells. Body cells align to the first baseline. |
-| Request trace | `ol.trace` | One row per span: `.trace-name` (indent with `--depth`), a `.trace-span` placed with `--start` and `--length` as percentages of the axis, `.trace-time`. End with a `.trace-axis` row. Say whether the timings are measured. |
+| Request trace | `ol.trace` | `--total` on the list is the axis length in milliseconds. One row per span: `.trace-name` (indent with `--depth`), a `.trace-span` with `--from` and `--len` in milliseconds, `.trace-time`. End with a `.trace-axis` row. Pink marks the span where the case fails. Say whether the timings are measured. |
 | Ranked quantities | `ul.bars` | All rows share one scale. `--value` is a percentage of that scale; state the scale in the caption. `.bar-limit` marks a budget. |
-| Ratio of a maximum | `span.gauge` | `--value` from 0 to 100, with the number as its text. Green, amber or red by a stated threshold. |
+| Ratio of a maximum | `span.gauge` | `--value` from 0 to 100, with the number as its text. Mint, gold or red by a stated threshold. |
 | Work with a total | `progress` | Real `value` and `max`, inside a `label` that says what is counted. |
 | Likelihood and impact | `table.matrix` | Each cell holds its word and a tone. Never colour alone. |
 | Ordered stages | `ol.steps` | Three to six. A tone on a stage states its status. |
@@ -132,15 +130,15 @@ the sentence.
 | Need | Use | Rule |
 | --- | --- | --- |
 | Key and value pairs | `dl.description` | A short noun as the key, one value. |
-| Sourced numbers | `.stat-strip` | Two to four true peers: label, value, detail. Never an invented metric, never boxed. |
+| Sourced numbers | `.stat-strip` | Two to four true peers: label, value, detail, the unit in `small`. Never an invented metric, never boxed. A number that differs by case ticks with `data-tick`. |
 | Rows of things | `ul.entity-list` | Name and one line on the left, one badge on the right. |
-| API operation | `p.endpoint` | `.method` with its tone (GET green, POST blue, PUT and PATCH amber, DELETE red), the path in `code`, one sentence. |
-| Attention | `p.note` | Next to the block it concerns. Plain for context, amber risk, red fault, green confirmed, blue pointer. Starts with its kind in `strong`. |
+| API operation | `p.endpoint` | `.method` with its tone (GET mint, POST sky, PUT and PATCH gold, DELETE red), the path in `code`, one sentence. |
+| Attention | `p.note` | Next to the block it concerns. Plain for context, gold risk, red failure, mint confirmed, sky pointer. Starts with its kind in `strong`. |
 | State or category | `span.badge` | Next to the thing it describes, one per row. Not for ordinary metadata. |
 | Colour key | `span.dot[data-tone]`, `ul.legend` | Before a case name, or in a legend. Never as a status light on its own. |
 | Disclosure | `details` and `summary` | Native marker. Hairline above each row. |
 | Points | `ul` | Short full sentences. |
-| Source code | `figure.code` | A file name in the `figcaption`, one `span.line` per line. A tone marks a line: green added, red removed, blue referred to. |
+| Source code | `figure.code` | A file name in the `figcaption`, one `span.line` per line. A tone marks a line: mint added, red removed, sky referred to. |
 | Command | `.snippet` | One command in `code`, and a copy button with `data-copy`. |
 | Layout of files | `ul.tree` | `.dir` for folders. A tone marks the files the report is about. |
 | Technical string | `code`, `kbd` | Mono for the identifier only, not its sentence. |
@@ -149,8 +147,8 @@ Every control has rest, hover, focus-visible, pressed or selected, and disabled
 states. Hover and pressed raise contrast. A text field's edge is 3:1 on the
 page; a button's label identifies it, so its edge may be a hairline.
 
-Tones are set with `data-tone` (green, red, amber, blue, purple, teal, pink)
-and keep the meanings in `skin.md`. A component without a tone is grey.
+Tones are set with `data-tone` (mint, red, gold, sky, pink, paper) and keep
+the meanings in `skin.md`. A component without a tone is grey.
 
 More components do not make a better report. Use the two or three that the
 material earns; a page that shows every component is a catalogue, not an
@@ -162,7 +160,7 @@ argument.
 - Cards inside cards, or a border added to repair weak hierarchy.
 - Boxes of metrics when one composed relationship would be clearer.
 - A badge or pill for ordinary metadata or labels.
-- Gradients, glows, blobs, glass, textures, grid or dot backgrounds, ornamental shadows.
+- Gradients, glows, blobs, glass, textures, grid or dot backgrounds, ornamental shadows. The plate is the one halftone, because it draws the diagram's data.
 - A centred hero followed by a grid of cards.
 - Icons as decoration, icons in tiles, emoji as icons.
 - Tiny grey prose, arbitrary font sizes, peers set in different sizes.
@@ -176,8 +174,29 @@ hierarchy, strong alignment, clear evidence and one deliberate focal point.
 
 ## Motion
 
-Still by default. A colour change on a control takes 120ms. Nothing enters,
-bounces, pulses or reveals on scroll. Everything works with motion off.
+Every motion shows data the reader asked for. The runtime does all of it from
+the markup; a report adds none of its own.
+
+| Motion | Shows | When |
+| --- | --- | --- |
+| The picked case's connectors ink in, one after another | The path of the case, in order | On a case switch |
+| A square packet rides those connectors and the node it reaches kicks | Which way the request travels and what it hits | While the diagram is on screen and the tab is in front |
+| The plate springs to the new case: its path in the case colour, faults in pink, the packet as a glow | The same path, at a glance, from the top of the page | On a case switch |
+| A ticking stat counts to the case's number | How the number changes with the case | On a case switch |
+| Trace spans grow at their real start time | Where the time goes, in order | When the trace scrolls into view |
+| The title's marked word is underlined by hand | The word the claim turns on | Once, on load |
+
+Rules:
+
+- **Springs, not curves.** A position settles on a critically damped spring
+  (no overshoot), so the packet never runs past a node. A size that grows uses
+  `--spring`, which overshoots a little. Colour changes on controls take 150ms.
+- **Nothing decorative moves.** No entrance, no pulse, no reveal on scroll for
+  its own sake, no loop the reader cannot tie to a case.
+- **Reduced motion and print show the final state** of every motion: full
+  strokes, the final number, full bars, no packet.
+- **Everything reads with script off**: straight connectors, the authored
+  numbers, full bars, a plain red underline, no plate.
 
 ## Review before handing back
 
@@ -186,9 +205,9 @@ Render the page and check, in this order:
 1. **First read.** From the first screen alone, would the reader remember the central claim?
 2. **Language.** Could the least specialised reader repeat the answer from headings and captions?
 3. **Composition.** One dominant object per section? Any accidental empty space?
-4. **Type.** Only the roles in `skin.md`? Peers identical? Baselines aligned?
+4. **Type.** Only the roles in `skin.md`? Anton only on the title and big numbers? Peers identical? Baselines aligned?
 5. **Evidence.** Does the diagram prove the heading above it? Are tables full width, with headers aligned to their cells?
-6. **Restraint.** Can a border, surface, label or section go without losing meaning? Then remove it. Does every hue have one meaning and a key?
+6. **Restraint.** Can a border, surface, label or section go without losing meaning? Then remove it. Does every hue have one meaning and a key? Does every motion show something from the material?
 7. **Reflow.** No sideways page scroll at 320px, and no word broken mid-character.
 8. **Access.** Landmarks, one `h1`, ordered headings, skip link, visible focus, labels, text alternatives.
 
