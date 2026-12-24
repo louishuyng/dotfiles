@@ -1,0 +1,547 @@
+/// Keyboard app switcher on pkg/ui: one non-activating floating panel. Each open is a fresh
+/// process that quits once an app is chosen or the panel loses focus.
+namespace appswitcher
+
+const W: f32 = 560.0
+const H: f32 = 520.0
+const PAD: f32 = 16.0
+const ROW_H: f32 = 30.0
+const VIS: u64 = 12
+const ICON_PX: u64 = 36
+const ICONS_PER_TURN: u64 = 12
+/// pkg/ui holds 256 images per window, so only recently selected apps keep a colour icon.
+const COLOUR_ICONS: u64 = 16
+const FONT: u8 = 16u8
+
+/// The selection bar's edges: the one moving toward the new row is quick, the other lags, so the
+/// bar stretches and settles. `v.spring` runs `enter` when the value grows (moving down).
+const TOP_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.15, bounce: 0.0 } }
+const BOTTOM_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.15, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 } }
+
+@derive(Copy, Eq) pub enum Win { Panel, Guides }
+
+/// `Drag`: 0 began, 1 moved, 2 ended or cancelled.
+@derive(Eq) pub enum Msg { Query(str), Up, Down, Open, OpenNth(u64), Complete, Escape, Tick, Boot, Focus(bool), Drag(u8), Menu, MenuPick(u64), Quit }
+
+pub struct State {
+    apps: Vec<App>
+    rows: Vec<Row>
+    query: str = ""
+    sel: u64 = 0
+    top: u64 = 0
+    odo: ui.kit.Odometer
+    open_n: u64 = 0
+    reduced: bool = false
+    moon: Vec<ui.ImageId> = []
+    launch: str = ""
+    /// Readable once SIGTERM arrives, which is how the shortcut closes an open panel.
+    term_fd: i32 = -1
+    menu: Menu = Menu {}
+    job: Job = Job.None
+    /// Replaces the footer's count label until the next key.
+    note: str = ""
+    /// Panel origin in AppKit screen points; the shell re-applies it whenever it changes.
+    origin: ui.app.Point = ui.app.Point { x: 0.0, y: 0.0 }
+    shown: bool = false
+    had_focus: bool = false
+    dragging: bool = false
+    drag_begin: bool = false
+    drag_end: bool = false
+    snap_x: bool = false
+    snap_y: bool = false
+    screen: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+fn c(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+/// `rgb` at `alpha` over the panel background, mixed in sRGB: pkg/ui's own alpha blends in linear
+/// light, so a 7% white bar would come out near 30% grey.
+fn tint(rgb: u32, alpha: f32) -> ui.Color { ui.Color.over_srgb(c(BG), c(rgb), alpha) }
+
+fn field_id() -> ui.Id { ui.key("root").child("main").child("hdr").child("qwrap").child("q") }
+
+/// The rest of the selected app's name when it starts with the query.
+fn ghost(s: State) -> str {
+    if s.query.len() == 0 || s.sel >= s.rows.len() { return "" }
+    let name = s.apps[s.rows[s.sel].app].name
+    if name.len() <= s.query.len() || lower_text(name[0..s.query.len()]) != lower_text(s.query) { return "" }
+    name[s.query.len()..name.len()].clone()
+}
+
+fn count_label(s: State) -> str {
+    if s.note.len() > 0 { return " ${s.note}" }
+    if s.query.len() == 0 { " apps · ${s.open_n} open" } else { " matches" }
+}
+
+fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The last `max` characters of `text`, led by an ellipsis when cut.
+fn tail(text: str, max: u64) -> str {
+    if text.len() <= max { return text.clone() }
+    let at = text.len() - max + 1
+    while at < text.len() && std.text.byte(text, at) >= 128u8 && std.text.byte(text, at) < 192u8 { at += 1 }
+    "…${text[at..text.len()]}"
+}
+
+fn set_query(mut s: State, move q: str, mut cmds: ui.Cmds<Msg>) {
+    s.query = move q
+    s.menu = Menu {}
+    s.note = ""
+    s.rows = filter(s.apps, s.query)
+    s.sel = 0
+    s.top = 0
+    let _ = s.odo.set(s.rows.len(), s.reduced)
+    cmds.after(std.time.millis(16), .Tick)
+}
+
+fn select(mut s: State, i: u64) {
+    if s.rows.len() == 0 { return }
+    s.sel = std.num.min<u64>(i, s.rows.len() - 1)
+    if s.sel < s.top { s.top = s.sel }
+    if s.sel >= s.top + VIS { s.top = s.sel + 1 - VIS }
+}
+
+fn launch(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) {
+    if i >= s.rows.len() { return }
+    s.launch = s.apps[s.rows[i].app].path.clone()
+    cmds.quit()
+}
+
+fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Query(q) => set_query(mut s, move q, mut cmds)
+        .Quit => cmds.quit()
+        .Down => if s.menu.open { move_menu(mut s, true) } else { select(mut s, s.sel + 1) }
+        .Up => if s.menu.open { move_menu(mut s, false) } else if s.sel > 0 { select(mut s, s.sel - 1) }
+        .Open => if s.menu.open { pick_menu(mut s, s.menu.sel) } else { launch(mut s, s.sel, mut cmds) }
+        .OpenNth(n) => if s.menu.open { s.menu = Menu {} } else { launch(mut s, n, mut cmds) }
+        .Menu => toggle_menu(mut s)
+        .MenuPick(i) => {
+            pick_menu(mut s, i)
+            cmds.focus(field_id())
+        }
+        .Complete => if !s.menu.open {
+            let rest = ghost(s)
+            if rest.len() > 0 { set_query(mut s, "${s.query}$rest", mut cmds) }
+        }
+        .Escape => if s.menu.open { s.menu = Menu {} } else if s.query.len() == 0 { cmds.quit() } else { set_query(mut s, "", mut cmds) }
+        .Tick => if s.odo.advance(0.016) { cmds.after(std.time.millis(16), .Tick) }
+        .Boot => cmds.focus(field_id())
+        // Clicking anywhere else closes the panel.
+        .Focus(f) => if f { s.had_focus = true } else if s.had_focus && !s.dragging { cmds.quit() }
+        .Drag(k) => if k == 0u8 {
+            s.dragging = true
+            s.drag_begin = true
+        } else if k == 2u8 {
+            s.dragging = false
+            s.drag_end = true
+            // A press on the background takes focus from the field.
+            cmds.focus(field_id())
+        }
+    }
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let spec = ui.app.WindowSpec {
+        kind: ui.app.WindowKind.FloatingPanel { size: ui.app.Size.new(W, H), origin: .Some(s.origin), visible: s.shown }
+        motion: if s.reduced { ui.MotionPref.Reduced } else { ui.MotionPref.Full }
+        capacity: 2048
+    }
+    sh.window_with(Win.Panel, "AppSwitcher", spec)
+    sh.on_change(|info| Msg.Focus(info.focused))
+    if s.term_fd >= 0 { sh.fd(s.term_fd, .Quit) }
+    if s.dragging && s.screen.w > 0.0 {
+        let guides = ui.app.WindowSpec {
+            kind: ui.app.WindowKind.OverlayHud {
+                size: ui.app.Size.new(s.screen.w, s.screen.h)
+                origin: .Some(ui.app.Point { x: s.screen.x, y: s.screen.y })
+                ignores_mouse: true
+                level: ui.WindowLevel.Floating
+            }
+            capacity: 1024
+        }
+        sh.window_with(Win.Guides, "guides", guides)
+    }
+}
+
+@derive(Copy)
+struct Look {
+    text: ui.StyleId, muted: ui.StyleId, accent: ui.StyleId, ink: ui.StyleId
+    stamp: ui.StyleId, stamp_text: ui.StyleId, state: ui.StyleId, state_open: ui.StyleId
+}
+
+fn look(mut v: ui.View<Msg>) -> Look {
+    let f = ui.Font.sized(13.0, FONT)
+    let right = ui.Font.aligned(13.0, FONT, ui.TextAlign.Right)
+    Look {
+        text: v.style(ui.Style { color: .Some(c(INK)), font: f })
+        muted: v.style(ui.Style { color: .Some(c(MUTED)), font: f })
+        accent: v.style(ui.Style { color: .Some(c(ACCENT)), font: f })
+        ink: v.style(ui.Style { color: .Some(c(INK)), font: right })
+        stamp: v.style(ui.Style { bg: .Some(c(ACCENT)), radius: 2.0 })
+        stamp_text: v.style(ui.Style { color: .Some(c(BG)), font: f })
+        state: v.style(ui.Style { color: .Some(c(MUTED)), font: right })
+        state_open: v.style(ui.Style { color: .Some(c(ACCENT)), font: right })
+    }
+}
+
+/// The header mark: `DROP` drawn as runs of 1.5 pt cells, whole device pixels on a 2x screen.
+fn mark(mut v: ui.View<Msg>) {
+    let cell: f32 = 1.5
+    let full = v.style(ui.Style { bg: .Some(c(ACCENT)) })
+    let half = v.style(ui.Style { bg: .Some(tint(ACCENT, 0.45)) })
+    v.col("mark", ui.Box { w: .Fixed(8.0 * cell), h: .Fixed(10.0 * cell) }) { mut v =>
+        v.decorative()
+        for r in 0..10u64 {
+            let line = DROP[r]
+            v.row_ix(r, ui.Box { w: .Fill, h: .Fixed(cell) }) { mut v =>
+                let i: u64 = 0
+                while i < 8 {
+                    let b = std.text.byte(line, i)
+                    let j = i
+                    while j < 8 && std.text.byte(line, j) == b { j += 1 }
+                    let w = ui.Sizing.Fixed { pt: (j - i).to_f32() * cell }
+                    if b == 46u8 {
+                        v.spacer("s$i", w, .Fill)
+                    } else {
+                        v.rect("p$i", ui.Box { style: if b == 35u8 { full } else { half }, w, h: .Fill })
+                    }
+                    i = j
+                }
+            }
+        }
+    }
+}
+
+fn header(s: State, lk: Look, mut v: ui.View<Msg>) {
+    let qf = ui.Font.sized(15.0, FONT)
+    let field_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
+        pad: ui.Insets.zero(), color: .Some(c(INK)), font: qf, caret_ink: .Some(c(ACCENT))
+    })
+    let ghost_st = v.style(ui.Style { color: .Some(c(MUTED)), font: qf })
+    let rest = ghost(s)
+    v.row("hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, gap: 10.0 }) { mut v =>
+        mark(mut v)
+        v.text("open", "open ›", lk.accent)
+        v.stack("qwrap", ui.Box { w: .Fill, h: .Fixed(28.0) }) { mut v =>
+            if rest.len() > 0 {
+                let off = v.measure_text(s.query, qf)
+                v.row("ghost", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: off } }) { mut v =>
+                    v.decorative()
+                    v.text("g", rest, ghost_st)
+                }
+            }
+            // An empty field shows its label as placeholder text, so the label stays empty.
+            v.field("q", "", s.query, ui.FieldSpec { w: .Fill, h: .Fixed(28.0), style: field_st }, |move t| .Query(move t))
+        }
+    }
+}
+
+fn name_stamps(name: str, hits: Vec<u64>, lk: Look, mut v: ui.View<Msg>) {
+    v.row("name", ui.Box { w: .Hug, h: .Fixed(ROW_H), align: .Center }) { mut v =>
+        let start: u64 = 0
+        let seg: u64 = 0
+        for h in hits {
+            if h > start { v.text("t$seg", name[start..h], lk.text); seg += 1 }
+            v.row("h$seg", ui.Box { style: lk.stamp, w: .Hug, h: .Hug }) { mut v => v.text("c", name[h..h + 1], lk.stamp_text) }
+            seg += 1
+            start = h + 1
+        }
+        if start < name.len() { v.text("t$seg", name[start..name.len()], lk.text) }
+    }
+}
+
+fn draw_row(s: State, i: u64, lk: Look, row_st: ui.StyleId, mut v: ui.View<Msg>) {
+    let row = s.rows[i]
+    let app = s.apps[row.app]
+    v.row("a${row.app}", ui.Box { style: row_st, w: .Fill, h: .Fixed(ROW_H), align: .Center, gap: 0.0 }) { mut v =>
+        // A row takes its own clicks, so a press on it never starts a panel drag.
+        v.on_click(.OpenNth(i))
+        let colour = v.spring("ic", if i == s.sel && !app.icon.is_none() { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+        v.spacer("gut", .Fixed(18.0), .Fixed(1.0))
+        v.text_box("ix", two_digits(i + 1), .Fixed(26.0), .Hug, lk.muted)
+        v.stack("icon", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0) }) { mut v =>
+            let sz = ui.Size { w: 18.0, h: 18.0 }
+            if !app.dither.is_none() && colour < 0.999 {
+                v.image_styled("d", sz, app.dither, v.style(ui.Style { opacity: 1.0 - colour }))
+            }
+            if !app.icon.is_none() && colour > 0.001 {
+                v.image_styled("c", sz, app.icon, v.style(ui.Style { opacity: colour }))
+            }
+        }
+        v.spacer("gap", .Fixed(10.0), .Fixed(1.0))
+        name_stamps(app.name, row.hits, lk, mut v)
+        v.spacer("fill", .Fill, .Fixed(1.0))
+        v.text("dir", tail(app.folder, 22), lk.muted)
+        let (state, st) = if app.running { ("open", lk.state_open) } else if app.pinned { ("shelf", lk.ink) } else { ("·", lk.state) }
+        v.text_box("st", state, .Fixed(52.0), .Hug, st)
+        v.spacer("end", .Fixed(10.0), .Fixed(1.0))
+    }
+}
+
+fn list(s: State, lk: Look, mut v: ui.View<Msg>) {
+    let n = s.rows.len()
+    let rel = if n > 0 { (s.sel - s.top).to_f32() * ROW_H } else { 0.0 }
+    let top_e = v.spring("bar_top", rel, TOP_EDGE)
+    let bot_e = v.spring("bar_bottom", rel + ROW_H, BOTTOM_EDGE)
+    let caret_y = v.spring("caret", rel, ui.motion.MORPH)
+    let bar_st = v.style(ui.Style { bg: .Some(tint(INK, 0.07)), radius: 6.0 })
+    let row_st = v.style(ui.Style { animate: true, fade_enter: true, fade_exit: true, enter_dy: 8.0 })
+    v.stack("list", ui.Box { w: .Fill, h: .Fixed(VIS.to_f32() * ROW_H) }) { mut v =>
+        if n > 0 {
+            v.col("barw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: top_e } }) { mut v =>
+                v.rect("bar", ui.Box { style: bar_st, w: .Fill, h: .Fixed(std.num.max<f32>(0.0, bot_e - top_e)) })
+            }
+            v.col("caretw", ui.Box { w: .Fixed(18.0), h: .Fill, pad: ui.Insets { top: caret_y, left: 4.0 } }) { mut v =>
+                v.row("cr", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center }) { mut v => v.text("c", "▸", lk.accent) }
+            }
+        } else {
+            v.row("none", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center, pad: ui.Insets { left: 44.0 } }) { mut v =>
+                v.text("t", "no match", lk.muted)
+            }
+        }
+        v.col("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let end = std.num.min<u64>(n, s.top + VIS)
+            for i in s.top..end { draw_row(s, i, lk, row_st, mut v) }
+        }
+    }
+}
+
+fn footer(s: State, lk: Look, mut v: ui.View<Msg>) {
+    let box_st = v.style(ui.Style { bg: .Some(c(ACCENT)), radius: 3.0, pad: ui.Insets.xy(4.0, 1.0) })
+    v.row("foot", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center }) { mut v =>
+        v.row("count", ui.Box { style: box_st, w: .Hug, h: .Hug, align: .Center }) { mut v =>
+            ui.kit.rolling_number(mut v, "n", s.odo, ui.kit.NumberType { column: 8.0, height: 16.0, size: 12.0, color: c(BG) })
+        }
+        v.text("lbl", count_label(s), lk.muted)
+        v.spacer("sp", .Fill, .Fixed(1.0))
+        v.text("hint", "↑↓ move · ⇥ complete · ⌘K actions · ↵ open", lk.muted)
+    }
+}
+
+fn hairline(mut v: ui.View<Msg>, key: str) {
+    v.rect(key, ui.Box { style: v.style(ui.Style { bg: .Some(tint(INK, 0.08)) }), w: .Fill, h: .Fixed(1.0) })
+}
+
+fn backdrop(s: State, mut v: ui.View<Msg>) {
+    v.canvas_static("stars", ui.Size { w: W, h: H }) { mut cx =>
+        for st in stars(W, H, 46) {
+            let ink = if st.red { tint(ACCENT, st.alpha + 0.2) } else { tint(MUTED, st.alpha) }
+            let a = ui.canvas.Pt.new(st.x, st.y)
+            let b = ui.canvas.Pt.new(st.x + 1.5, st.y)
+            let d = ui.canvas.Pt.new(st.x, st.y + 1.5)
+            let e = ui.canvas.Pt.new(st.x + 1.5, st.y + 1.5)
+            cx.tri_solid(a, b, d, ink, 0u32)
+            cx.tri_solid(b, e, d, ink, 0u32)
+        }
+    }
+    v.on_drag { ev =>
+        match ev.kind {
+            .Start => .Some(Msg.Drag(0u8))
+            .Move => .Some(Msg.Drag(1u8))
+            .End | .Cancel => .Some(Msg.Drag(2u8))
+        }
+    }
+    if s.moon.len() == MOON_FRAMES {
+        let last = if s.rows.len() > 1 { (s.rows.len() - 1).to_f32() } else { 1.0 }
+        let goal = MOON_MIN + (MOON_MAX - MOON_MIN) * s.sel.to_f32() / last
+        let angle = v.spring("moon", goal, ui.motion.SETTLE)
+        let f = ((angle - MOON_MIN) / (MOON_MAX - MOON_MIN) * (MOON_FRAMES - 1).to_f32() + 0.5)
+        let frame = std.num.min<u64>(MOON_FRAMES - 1, std.num.max<f32>(0.0, f).to_u64())
+        let side = (MOON_CELLS * MOON_CELL_PX / 2).to_f32()
+        v.col("moonw", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { right: 22.0, bottom: 46.0 } }) { mut v =>
+            v.decorative()
+            v.image_styled("moon", ui.Size { w: side, h: side }, s.moon[frame], ui.StyleId.none())
+        }
+    }
+}
+
+fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
+    match w {
+        .Panel => draw_panel(s, mut v)
+        .Guides => draw_guides(s, mut v)
+    }
+}
+
+fn draw_panel(s: State, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Down, ui.Mods {}, .Down)
+    v.key(ui.KeyIn.Up, ui.Mods {}, .Up)
+    v.key(ui.KeyIn.Char { ch: 106u32 }, ui.Mods { ctrl: true }, .Down)
+    v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { ctrl: true }, .Up)
+    v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .Menu)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .Open)
+    v.key(ui.KeyIn.Tab, ui.Mods {}, .Complete)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
+    for n in 1..10u64 { v.key(ui.KeyIn.Char { ch: (48 + n).to_u32() }, ui.Mods { cmd: true }, .OpenNth(n - 1)) }
+    let lk = look(mut v)
+    let panel_bg = v.style(ui.Style { bg: .Some(c(BG)), radius: 18.0 })
+    v.stack("root", ui.Box { style: panel_bg, w: .Fill, h: .Fill }) { mut v =>
+        backdrop(s, mut v)
+        v.col("main", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(PAD, 10.0) }) { mut v =>
+            header(s, lk, mut v)
+            hairline(mut v, "h1")
+            v.spacer("s1", .Fill, .Fixed(8.0))
+            list(s, lk, mut v)
+            v.spacer("s2", .Fill, .Fill)
+            hairline(mut v, "h2")
+            v.spacer("s3", .Fill, .Fixed(6.0))
+            footer(s, lk, mut v)
+        }
+        draw_menu(s, lk, mut v)
+    }
+}
+
+/// Uploads RGBA to the panel's GPU images; none when the panel is not open.
+fn upload(mut r: ui.app.Runner<Win, Msg>, rgba: Vec<u8>, side: u64) -> ui.ImageId needs { ui.WindowHost } {
+    let .Some(ix) = r.find_slot(Win.Panel) else { return ui.ImageId.none() }
+    let .Some(slot) = r.take_slot(ix) else { return ui.ImageId.none() }
+    let id = slot.sh.upload_image(rgba, side, side)
+    r.restore_slot(ix, move slot)
+    id
+}
+
+fn run_job(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { Mac, std.sys.Process } {
+    match s.job {
+        .None => return
+        .Pin { app } => toggle_pin(mut s, app)
+        .Trash { app } => trash_app(mut s, app)
+    }
+    s.job = Job.None
+    r.invalidate(Win.Panel)
+}
+
+/// Loads the selected app's colour icon and drops the oldest one past `COLOUR_ICONS`.
+fn load_colour(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut loaded: Vec<u64>) needs { ui.WindowHost, Mac, std.Unsafe } {
+    if s.sel >= s.rows.len() { return }
+    let a = s.rows[s.sel].app
+    if !s.apps[a].icon.is_none() || loaded.contains(a) { return }
+    if loaded.len() >= COLOUR_ICONS {
+        let old = loaded.remove(0) catch { std.NotFound { .. } => return }
+        release(mut r, s.apps[old].icon)
+        s.apps[old].icon = ui.ImageId.none()
+    }
+    loaded.push(a)
+    let rgba = icon_rgba(s.apps[a].path, ICON_PX)
+    if rgba.len() == 0 { return }
+    s.apps[a].icon = upload(mut r, rgba, ICON_PX)
+    r.invalidate(Win.Panel)
+}
+
+fn release(mut r: ui.app.Runner<Win, Msg>, id: ui.ImageId) needs { ui.WindowHost } {
+    if id.is_none() { return }
+    let .Some(ix) = r.find_slot(Win.Panel) else { return }
+    let .Some(slot) = r.take_slot(ix) else { return }
+    slot.sh.release_image(id)
+    r.restore_slot(ix, move slot)
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Signals } {
+    provide { std.Unsafe, Mac, ui.WindowHost } { run() }
+}
+
+fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Signals, std.Unsafe, Mac, ui.WindowHost } {
+    stay_out_of_dock()
+    let term = std.sys.Signals.open([std.sys.Signal.Term]) catch { std.sys.IoError { .. } => return 1 }
+    defer { term.close() catch { std.sys.IoError { .. } => {} } }
+    let term_fd = if std.sys.Signals.poll_fd(term) is .Some(fd) { fd.raw_fd() } else { -1 }
+    let input = use_latin_input()
+    let home = std.sys.Env.var("HOME") ?? ""
+    let apps = scan_apps(home)
+    let pins = read_pins()
+    let reduced = false
+    let open_n: u64 = 0
+    {
+        let running = running_paths()
+        for i in 0..apps.len() {
+            apps[i].running = running.contains(apps[i].path)
+            apps[i].pinned = is_pinned(pins, apps[i].path)
+            if apps[i].running { open_n += 1 }
+        }
+        reduced = wants_reduced_motion()
+    }
+    let rows = filter(apps, "")
+    let icon_order: Vec<u64> = []
+    for r in rows { icon_order.push(r.app) }
+    let home_origin = saved_origin()
+    let s = State { odo: ui.kit.Odometer.new(rows.len(), 3, 0.45), apps: move apps, rows: move rows, open_n, reduced, term_fd, origin: home_origin }
+    let target = ""
+    {
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        r.font(FONT, "JetBrains Mono", 0u8)
+        r.set_idle_wait_ms(4)
+        let ready = false
+        let next_icon: u64 = 0
+        let coloured: Vec<u64> = []
+        let fade_from: u64 = 0
+        let fading = false
+        let start_mouse = ui.app.Point { x: 0.0, y: 0.0 }
+        let start_origin = home_origin
+        while r.next(mut s, shell, draw, on) {
+            if s.drag_begin {
+                s.drag_begin = false
+                start_mouse = mouse()
+                start_origin = s.origin
+                if fading { fading = false; if panel_window() is .Some(pw) { Mac.set_alpha(pw, 1.0) } }
+            }
+            if s.dragging { drag_to(mut s, start_mouse, start_origin) }
+            if s.drag_end {
+                s.drag_end = false
+                save_center(s.origin)
+            }
+            if !s.shown && r.is_open(Win.Panel) {
+                // Open hidden, then fade in over 120 ms while dropping the 8 pt lift. Reduced
+                // motion shows it in place.
+                if !s.reduced {
+                    if panel_window() is .Some(pw) { Mac.set_alpha(pw, 0.0) }
+                    s.origin = ui.app.Point { x: home_origin.x, y: home_origin.y + 8.0 }
+                    fading = true
+                    fade_from = std.sys.Clock.now()
+                }
+                s.shown = true
+            } else if fading {
+                let t = std.num.min<f32>(1.0, (std.sys.Clock.now() - fade_from).to_f32() / 120_000_000.0)
+                let e = 1.0 - (1.0 - t) * (1.0 - t)
+                if panel_window() is .Some(pw) { Mac.set_alpha(pw, e.to_f64()) }
+                s.origin = ui.app.Point { x: home_origin.x, y: home_origin.y + 8.0 * (1.0 - e) }
+                if t >= 1.0 { fading = false }
+                r.invalidate(Win.Panel)
+            }
+            run_job(mut s, mut r)
+            if ready { load_colour(mut s, mut r, mut coloured) }
+            if !ready && r.is_open(Win.Panel) {
+                let k = ui.GlassKnobs.glass(ui.GlassStyle.Clear, 18.0)
+                k.tint_rgb = BG
+                // Opaque, unblurred #0a0a0a: the glass knobs only give the window its 18 pt corners.
+                k.tint_alpha = 1.0
+                let _ = ui.WindowHost.set_glass(r.window_handle(Win.Panel), [k])
+                let cr = craters()
+                for f in 0..MOON_FRAMES { s.moon.push(upload(mut r, moon_rgba(moon_angle(f), cr), MOON_CELLS * MOON_CELL_PX)) }
+                let _ = r.send(mut s, Win.Panel, .Boot, on)
+                ready = true
+            } else if ready && next_icon < icon_order.len() {
+                {
+                    let end = std.num.min<u64>(icon_order.len(), next_icon + ICONS_PER_TURN)
+                    for k in next_icon..end {
+                        let a = icon_order[k]
+                        let rgba = icon_rgba(s.apps[a].path, ICON_PX)
+                        if rgba.len() == 0 { continue }
+                        s.apps[a].dither = upload(mut r, styled_icon(rgba, ICON_PX), ICON_PX)
+                    }
+                    next_icon = end
+                }
+                r.invalidate(Win.Panel)
+                if next_icon >= icon_order.len() && !fading { r.set_idle_wait_ms(ui.app.DEFAULT_IDLE_WAIT_MS) }
+            }
+        }
+        target = s.launch.clone()
+    }
+    if input is .Some(source) { let _ = Mac.select_input(source) }
+    if target.len() > 0 {
+        let cmd = std.sys.command("/usr/bin/open")
+        cmd.args = [target]
+        let _ = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return 1 }
+    }
+    0
+}

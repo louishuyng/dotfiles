@@ -120,3 +120,19 @@ and `WifiScan.app`. The app switcher is Rust. Medians of 40 runs in milliseconds
 - Blood's `objc` package is fetched from GitHub on the first build, at the commit in `package.lock`.
 - The rebuilt `WifiScan.app` has a new signature, so macOS may ask for Location once more.
 - Rust is needed only for the app switcher, which bootstrap builds on request.
+
+## Update, 2026-12-24: the app switcher is Blood
+
+The app switcher is now Blood on [pkg/ui](https://blood-lang.org/), so the repo has no Rust left.
+pkg/ui draws the panel itself, so no AppKit view is subclassed. A few `objc` calls cover what
+pkg/ui lacks: app icons, the mouse position, screen frames and the window's alpha.
+
+- pkg/ui gives the app no Dock reopen event, so the switcher no longer stays running. Each open
+  is a new process, and the Karabiner shortcut runs `pkill -x AppSwitcher || open -a …` to toggle it.
+- The binary is 2.1 MB, up from 0.45 MB. A warm open took about 0.5 s and the first one 1.2 s (four
+  runs), because each open starts a process.
+- pkg/ui forces a Dock icon, so the switcher subclasses `NSApplication` to ignore that call.
+- While open it selects a Latin keyboard layout, then restores the previous one: Telex held letters
+  back from the search.
+- Not ported: the ⌘, theme picker and its 14 themes, the most-recently-used order and wheel
+  scrolling. ⌘K (pin, uninstall) and the saved pins work as before.

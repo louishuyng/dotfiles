@@ -1,0 +1,143 @@
+/// The app list: bundles on disk, the pinned shelf, and the fuzzy ranking.
+namespace appswitcher
+
+pub struct App {
+    name: str
+    path: str
+    folder: str
+    running: bool = false
+    pinned: bool = false
+    /// Moved to the Trash in this run; never listed again.
+    gone: bool = false
+    icon: ui.ImageId = ui.ImageId.none()
+    dither: ui.ImageId = ui.ImageId.none()
+}
+
+/// One listed app: its index in `apps` and the name's byte offsets that matched the query.
+pub struct Row { app: u64, hits: Vec<u64> }
+
+fn is_app(name: str) -> bool { name.ends_with(".app") }
+
+fn add_app(mut apps: Vec<App>, dir: str, file: str, home: str) {
+    let path = "$dir/$file"
+    for a in apps { if a.path == path { return } }
+    let name: str = file[0..file.len() - 4].clone()
+    let folder = if home.len() > 0 && dir.starts_with(home) { "~${dir[home.len()..dir.len()]}" } else { dir.clone() }
+    apps.push(App { name, path, folder })
+}
+
+/// `.app` bundles in `dir` and one level of its subfolders.
+fn scan_dir(mut apps: Vec<App>, dir: str, home: str) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.hidden { continue }
+        if is_app(e.name) {
+            add_app(mut apps, dir, e.name, home)
+        } else if e.kind is .Dir {
+            let sub = "$dir/${e.name}"
+            let inner = std.sys.Fs.list(sub) catch { std.sys.IoError { .. } => continue }
+            for f in inner {
+                if !f.hidden && is_app(f.name) { add_app(mut apps, sub, f.name, home) }
+            }
+        }
+    }
+}
+
+fn scan_apps(home: str) -> Vec<App> needs { std.sys.Fs } {
+    let apps: Vec<App> = []
+    scan_dir(mut apps, "/Applications", home)
+    scan_dir(mut apps, "/System/Applications", home)
+    scan_dir(mut apps, "/System/Applications/Utilities", home)
+    if home.len() > 0 { scan_dir(mut apps, "$home/Applications", home) }
+    add_app(mut apps, "/System/Library/CoreServices", "Finder.app", home)
+    apps
+}
+
+fn lower(b: u8) -> u8 { if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b } }
+
+fn is_word_start(b: u8) -> bool { b == 32u8 || b == 45u8 || b == 46u8 || b == 95u8 }
+
+/// Greedy left-to-right hits, +1 each, +5 in a run, +8 at a word start;
+/// then `score * 10 - len`, +15 running, +20 pinned. `.None` when a query char is never hit.
+fn score(app: App, query: [u8], mut hits: Vec<u64>) -> Option<i64> {
+    hits.clear()
+    let name = app.name
+    let n = name.len()
+    let q: u64 = 0
+    let s: i64 = 0
+    let prev_hit = false
+    for i in 0..n {
+        if q >= query.len() { break }
+        let b = lower(std.text.byte(name, i))
+        if b == query[q] {
+            s += 1
+            if prev_hit { s += 5 }
+            if i == 0 || is_word_start(std.text.byte(name, i - 1)) { s += 8 }
+            hits.push(i)
+            q += 1
+            prev_hit = true
+        } else {
+            prev_hit = false
+        }
+    }
+    if q < query.len() { return .None }
+    let total = s * 10 - n.to_i64() + (if app.running { 15 } else { 0 }) + (if app.pinned { 20 } else { 0 })
+    .Some(total)
+}
+
+fn lower_text(s: str) -> str {
+    let out = std.text.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = std.text.byte(s, i)
+        if b < 128u8 { out.push_byte(lower(b)) } else { out.push_byte(b & 127u8) }
+    }
+    out
+}
+
+fn query_key(query: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..query.len() {
+        let b = std.text.byte(query, i)
+        if b != 32u8 { out.push(lower(b)) }
+    }
+    out
+}
+
+/// Empty query: pinned by name, then running, then the rest by name. Otherwise ranked by `score`.
+fn filter(apps: Vec<App>, query: str) -> Vec<Row> {
+    let key = query_key(query)
+    let rows: Vec<Row> = []
+    if key.len() == 0 {
+        let order: Vec<(u64, str, u64)> = []
+        for i in 0..apps.len() {
+            let a = apps[i]
+            if a.gone { continue }
+            let group: u64 = if a.pinned { 0 } else if a.running { 1 } else { 2 }
+            order.push((group, lower_text(a.name), i))
+        }
+        order.sort()
+        for o in order { rows.push(Row { app: o.2, hits: [] }) }
+        return rows
+    }
+    let ranked: Vec<(i64, u64, Vec<u64>)> = []
+    for i in 0..apps.len() {
+        if apps[i].gone { continue }
+        let hits: Vec<u64> = []
+        if score(apps[i], key, mut hits) is .Some(s) { ranked.push((0 - s, i, move hits)) }
+    }
+    ranked.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { std.text.cmp(lower_text(apps[a.1].name), lower_text(apps[b.1].name)) } }
+    for r in move ranked { rows.push(Row { app: r.1, hits: move r.2 }) }
+    rows
+}
+
+/// Pins may name a bundle through a linked folder (`/Applications/Applications/Aside.app`), so two
+/// paths are the same app when their bundle file names match.
+fn same_app(a: str, b: str) -> bool {
+    let slash = std.text.rfind(b, "/") ?? 0
+    a == b || a.ends_with(b[slash..b.len()])
+}
+
+fn is_pinned(pins: Vec<str>, path: str) -> bool {
+    for p in pins { if same_app(p, path) { return true } }
+    false
+}

@@ -41,16 +41,13 @@ func buildHelpers(s *setup) {
 }
 
 func buildAppSwitcher(s *setup) {
-	if !installed("cargo") {
-		s.packages("rust")
-	}
 	folder := s.inRepo("desktop/appswitcher")
 	app := s.inHome("Applications/AppSwitcher.app")
 	program := app + "/Contents/MacOS/AppSwitcher"
-	s.runIn(folder, "cargo", "build", "--release", "--locked")
+	compiler := s.bloodCompiler(folder)
+	s.runIn(folder, compiler, "pkg", "fetch")
 	s.run("mkdir", "-p", filepath.Dir(program))
-	s.run("cp", folder+"/target/release/appswitcher", program+".new")
-	s.run("mv", "-f", program+".new", program)
+	s.bloodBuild(compiler, folder, "appswitcher.main", program)
 	s.sign(app, folder+"/Info.plist")
 	if s.err == nil {
 		_ = exec.Command("pkill", "-x", "AppSwitcher").Run()

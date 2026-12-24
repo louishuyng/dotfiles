@@ -1,0 +1,178 @@
+/// AppKit calls: running apps, the reduce-motion setting, and app icons as RGBA.
+namespace appswitcher
+
+@derive(Copy)
+@repr(transparent)
+pub struct Obj { priv raw: u64 }
+
+/// `NSRect`: four doubles, passed by value.
+@derive(Copy)
+@repr(C)
+pub struct NsRect { x: f64, y: f64, w: f64, h: f64 }
+
+/// `NSPoint`.
+@derive(Copy)
+@repr(C)
+pub struct NsPoint { x: f64, y: f64 }
+
+const UTF8: u32 = 0x0800_0100
+const SOURCE_OVER: u64 = 2
+
+extern service Mac {
+    fn make_text(allocator: Option<Obj>, @ptr bytes: [u8], length: i64, encoding: u32, external: bool) -> Option<Obj> = "CFStringCreateWithBytes"
+    @objc_class("NSWorkspace") fn workspace_class() -> Obj
+    @objc_class("NSBitmapImageRep") fn bitmap_class() -> Obj
+    @objc_class("NSGraphicsContext") fn context_class() -> Obj
+    @objc("sharedWorkspace") fn workspace(class: Obj) -> Obj
+    @objc("runningApplications") fn running(workspace: Obj) -> Obj
+    @objc("accessibilityDisplayShouldReduceMotion") fn reduce_motion(workspace: Obj) -> bool
+    @objc("count") fn count(array: Obj) -> u64
+    @objc("objectAtIndex:") fn at(array: Obj, index: u64) -> Obj
+    @objc("activationPolicy") fn policy(app: Obj) -> i64
+    @objc("bundleURL") fn bundle_url(app: Obj) -> Option<Obj>
+    @objc("path") fn path(url: Obj) -> Option<Obj>
+    @objc("UTF8String") fn utf8(string: Obj) -> Option<str>
+    @objc("iconForFile:") fn icon(workspace: Obj, path: Obj) -> Option<Obj>
+    @objc("alloc") fn alloc(class: Obj) -> Obj
+    @objc("release") fn release(object: Obj)
+    @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:")
+    fn init_bitmap(allocated: Obj, planes: Option<Obj>, width: i64, height: i64, sample_bits: i64, samples: i64, alpha: bool, planar: bool, space: Obj, row_bytes: i64, pixel_bits: i64) -> Option<Obj>
+    @objc("graphicsContextWithBitmapImageRep:") fn context(class: Obj, bitmap: Obj) -> Option<Obj>
+    @objc("setCurrentContext:") fn set_context(class: Obj, context: Option<Obj>)
+    @objc("saveGraphicsState") fn save_state(class: Obj)
+    @objc("restoreGraphicsState") fn restore_state(class: Obj)
+    @objc("drawInRect:fromRect:operation:fraction:") fn draw_image(image: Obj, move into: NsRect, move from: NsRect, op: u64, fraction: f64)
+    @objc("bitmapData") fn bitmap_data(bitmap: Obj) -> std.ffi.Ptr<u8>
+    @objc("bytesPerRow") fn row_bytes(bitmap: Obj) -> i64
+    @objc_class("NSEvent") fn event_class() -> Obj
+    @objc("mouseLocation") fn mouse_location(class: Obj) -> NsPoint
+    @objc_class("NSScreen") fn screen_class() -> Obj
+    @objc("screens") fn screens(class: Obj) -> Obj
+    @objc("frame") fn frame(object: Obj) -> NsRect
+    @objc("visibleFrame") fn visible_frame(screen: Obj) -> NsRect
+    @objc_class("NSApplication") fn app_class() -> Obj
+    @objc("sharedApplication") fn shared_app(class: Obj) -> Obj
+    @objc("windows") fn windows(app: Obj) -> Obj
+    fn current_input() -> Option<Obj> = "TISCopyCurrentKeyboardInputSource"
+    fn latin_input() -> Option<Obj> = "TISCopyCurrentASCIICapableKeyboardLayoutInputSource"
+    fn select_input(source: Obj) -> i32 = "TISSelectInputSource"
+    fn new_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Option<Obj> = "objc_allocateClassPair"
+    fn register(class: Obj) = "objc_registerClassPair"
+    fn selector(name: std.ffi.CStr) -> Obj = "sel_registerName"
+    fn add_method(class: Obj, name: Obj, code: std.ffi.CFn<fn(Obj, Obj, i64) -> bool>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    @c_symbol("appswitcher_keep_policy") fn keep_policy_fn() -> std.ffi.CFn<fn(Obj, Obj, i64) -> bool>
+    @objc("terminate") fn quit_app(app: Obj) -> bool
+    @objc_class("NSUserDefaults") fn defaults_class() -> Obj
+    @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj
+    @objc("stringArrayForKey:") fn string_array(defaults: Obj, key: Obj) -> Option<Obj>
+    @objc("setObject:forKey:") fn set_object(defaults: Obj, value: Obj, key: Obj)
+    @objc_class("NSMutableArray") fn array_class() -> Obj
+    @objc("array") fn new_array(class: Obj) -> Obj
+    @objc("addObject:") fn add_object(array: Obj, object: Obj)
+    // pkg/ui has no window alpha; the show fade needs this one call.
+    @objc("setAlphaValue:") fn set_alpha(window: Obj, alpha: f64)
+}
+
+fn ns(text: str) -> Option<Obj> needs { Mac } {
+    let bytes = std.bytes.of_str(text)
+    Mac.make_text(.None, bytes, bytes.len().to_i64(), UTF8, false)
+}
+
+/// Bundle paths of the running apps that show in the Dock (activation policy regular).
+fn running_paths() -> Vec<str> needs { Mac } {
+    let out: Vec<str> = []
+    let apps = Mac.running(Mac.workspace(Mac.workspace_class()))
+    for i in 0..Mac.count(apps) {
+        let app = Mac.at(apps, i)
+        if Mac.policy(app) != 0 { continue }
+        let .Some(url) = Mac.bundle_url(app) else { continue }
+        let .Some(p) = Mac.path(url) else { continue }
+        if Mac.utf8(p) is .Some(text) { out.push(text) }
+    }
+    out
+}
+
+@c_fn("appswitcher_keep_policy")
+pub fn keep_policy(_app: Obj, _name: Obj, _policy: i64) -> bool { true }
+
+/// pkg/ui makes every app a regular one, which shows a Dock icon. The first `sharedApplication` call
+/// picks the app object's class, so this one ignores that and keeps Info.plist's `LSUIElement`.
+fn stay_out_of_dock() needs { Mac } {
+    let .Some(class) = Mac.new_class(Mac.app_class(), c"SwitcherApplication", 0) else { return }
+    let _ = Mac.add_method(class, Mac.selector(c"setActivationPolicy:"), Mac.keep_policy_fn(), c"B@:q")
+    Mac.register(class)
+    let _ = Mac.shared_app(class)
+}
+
+/// Switches to the plain Latin layout and returns the input source to put back: Telex would turn
+/// "saf" into "sà" and hold it back from the list until ↵.
+fn use_latin_input() -> Option<Obj> needs { Mac } {
+    let before = Mac.current_input()
+    if Mac.latin_input() is .Some(latin) { let _ = Mac.select_input(latin) }
+    before
+}
+
+/// Asks every running copy of the bundle at `path` to quit.
+fn terminate(path: str) needs { Mac } {
+    let apps = Mac.running(Mac.workspace(Mac.workspace_class()))
+    for i in 0..Mac.count(apps) {
+        let app = Mac.at(apps, i)
+        let .Some(url) = Mac.bundle_url(app) else { continue }
+        let .Some(p) = Mac.path(url) else { continue }
+        if Mac.utf8(p) is .Some(text) && text == path { let _ = Mac.quit_app(app) }
+    }
+}
+
+/// Bundle paths on the shelf, from the app's own defaults.
+fn read_pins() -> Vec<str> needs { Mac } {
+    let pins: Vec<str> = []
+    let .Some(key) = ns("pins") else { return pins }
+    let .Some(list) = Mac.string_array(Mac.defaults(Mac.defaults_class()), key) else { return pins }
+    for i in 0..Mac.count(list) { if Mac.utf8(Mac.at(list, i)) is .Some(text) { pins.push(text) } }
+    pins
+}
+
+fn write_pins(pins: Vec<str>) needs { Mac } {
+    let .Some(key) = ns("pins") else { return }
+    let list = Mac.new_array(Mac.array_class())
+    for p in pins { if ns(p) is .Some(text) { Mac.add_object(list, text) } }
+    Mac.set_object(Mac.defaults(Mac.defaults_class()), list, key)
+}
+
+fn wants_reduced_motion() -> bool needs { Mac } {
+    Mac.reduce_motion(Mac.workspace(Mac.workspace_class()))
+}
+
+/// The Finder icon of `path` drawn into a `px` x `px` bitmap, as straight-alpha RGBA rows top first.
+/// Empty when AppKit cannot make the bitmap.
+fn icon_rgba(path: str, px: u64) -> Vec<u8> needs { Mac, std.Unsafe } {
+    let out: Vec<u8> = []
+    let .Some(name) = ns(path) else { return out }
+    let .Some(image) = Mac.icon(Mac.workspace(Mac.workspace_class()), name) else { return out }
+    let .Some(space) = ns("NSDeviceRGBColorSpace") else { return out }
+    let side = px.to_i64()
+    let .Some(bitmap) = Mac.init_bitmap(Mac.alloc(Mac.bitmap_class()), .None, side, side, 8, 4, true, false, space, 0, 0) else { return out }
+    defer Mac.release(bitmap)
+    let gc = Mac.context_class()
+    Mac.save_state(gc)
+    Mac.set_context(gc, Mac.context(gc, bitmap))
+    let size = px.to_f64()
+    Mac.draw_image(image, NsRect { x: 0.0, y: 0.0, w: size, h: size }, NsRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, SOURCE_OVER, 1.0)
+    Mac.restore_state(gc)
+    let stride = std.num.max<i64>(Mac.row_bytes(bitmap), 0).to_u64()
+    let data = Mac.bitmap_data(bitmap)
+    if data.is_null() || stride < px * 4 { return out }
+    for y in 0..px {
+        for x in 0..px {
+            let at = y * stride + x * 4
+            let a = data.read_at(at + 3)
+            for c in 0..3u64 {
+                let v = data.read_at(at + c).to_u64()
+                // AppKit bitmaps hold premultiplied colour; pkg/ui wants straight alpha.
+                out.push(if a == 0u8 { 0u8 } else { std.num.min<u64>(255, v * 255 / a.to_u64()).to_u8() })
+            }
+            out.push(a)
+        }
+    }
+    out
+}

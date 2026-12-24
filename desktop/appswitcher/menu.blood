@@ -1,0 +1,140 @@
+/// The ⌘K menu: pin an app to the shelf or move it to the Trash.
+namespace appswitcher
+
+const MENU_W: f32 = 268.0
+const MENU_ROW: f32 = 30.0
+
+/// `armed`: the Trash row was chosen once and needs a second ↵.
+pub struct Menu { open: bool = false, sel: u64 = 0, armed: bool = false }
+
+/// Work for the main loop: message handlers cannot call AppKit or start processes.
+pub enum Job { None, Pin { app: u64 }, Trash { app: u64 } }
+
+fn selected_app(s: State) -> Option<u64> { if s.sel < s.rows.len() { .Some(s.rows[s.sel].app) } else { .None } }
+
+/// /System is a sealed volume, so its apps cannot be removed.
+fn can_trash(path: str) -> bool { !path.starts_with("/System/") }
+
+fn menu_len(app: App) -> u64 { if can_trash(app.path) { 2 } else { 1 } }
+
+fn toggle_menu(mut s: State) {
+    let open = !s.menu.open && s.rows.len() > 0
+    s.menu = Menu { open }
+    s.note = ""
+}
+
+fn move_menu(mut s: State, down: bool) {
+    let .Some(a) = selected_app(s) else { return }
+    s.menu.armed = false
+    if down { s.menu.sel = std.num.min<u64>(s.menu.sel + 1, menu_len(s.apps[a]) - 1) } else if s.menu.sel > 0 { s.menu.sel -= 1 }
+}
+
+fn pick_menu(mut s: State, i: u64) {
+    let .Some(a) = selected_app(s) else { return }
+    s.menu.sel = i
+    if i == 0 {
+        s.job = Job.Pin { app: a }
+    } else if s.menu.armed {
+        s.job = Job.Trash { app: a }
+    } else {
+        s.menu.armed = true
+        return
+    }
+    s.menu = Menu {}
+}
+
+/// Lists the apps again after a change and keeps `app` selected when it is still listed.
+fn relist(mut s: State, app: u64) {
+    let old = s.sel
+    s.rows = filter(s.apps, s.query)
+    let _ = s.odo.set(s.rows.len(), s.reduced)
+    let at = std.num.min<u64>(old, if s.rows.len() > 0 { s.rows.len() - 1 } else { 0 })
+    for i in 0..s.rows.len() { if s.rows[i].app == app { at = i } }
+    s.sel = 0
+    s.top = 0
+    select(mut s, at)
+}
+
+fn toggle_pin(mut s: State, app: u64) needs { Mac } {
+    let path = s.apps[app].path.clone()
+    let pins = read_pins()
+    if is_pinned(pins, path) {
+        pins.retain(|p| !same_app(p, path))
+    } else {
+        pins.push(path)
+    }
+    write_pins(pins)
+    s.apps[app].pinned = !s.apps[app].pinned
+    relist(mut s, app)
+}
+
+/// Quits the app, then moves its bundle to the Trash with macOS's own `trash`.
+fn trash_app(mut s: State, app: u64) needs { Mac, std.sys.Process } {
+    let path = s.apps[app].path.clone()
+    terminate(path)
+    let cmd = std.sys.command("/usr/bin/trash")
+    cmd.args = [path.clone()]
+    let moved = false
+    try {
+        let out = std.sys.Process.run_status(cmd)?
+        moved = out.status is .Code(0)
+    } catch { std.sys.IoError { .. } => {} }
+    if !moved {
+        s.note = "could not move ${s.apps[app].name} to Trash"
+        return
+    }
+    if s.apps[app].pinned {
+        let pins = read_pins()
+        pins.retain(|p| !same_app(p, path))
+        write_pins(pins)
+    }
+    if s.apps[app].running && s.open_n > 0 { s.open_n -= 1 }
+    s.apps[app].gone = true
+    relist(mut s, app)
+}
+
+fn draw_menu(s: State, lk: Look, mut v: ui.View<Msg>) {
+    if !s.menu.open { return }
+    let .Some(a) = selected_app(s) else { return }
+    let app = s.apps[a]
+    let box_st = v.style(ui.Style {
+        bg: .Some(tint(INK, 0.05)), border: .Some(tint(INK, 0.16)), border_w: 1.0, radius: 8.0
+        pad: ui.Insets.xy(6.0, 6.0), fade_enter: true, enter_dy: 8.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5
+    })
+    let bar_st = v.style(ui.Style { bg: .Some(tint(INK, 0.13)), radius: 5.0 })
+    let bar_y = v.spring("menu_bar", s.menu.sel.to_f32() * MENU_ROW, ui.motion.MORPH)
+    let rows = menu_len(app)
+    v.col("menuw", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { right: PAD, bottom: 46.0 } }) { mut v =>
+        v.col("menu", ui.Box { style: box_st, w: .Fixed(MENU_W), h: .Hug }) { mut v =>
+            v.row("title", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                v.text("t", app.name, lk.muted)
+            }
+            v.stack("items", ui.Box { w: .Fill, h: .Fixed(rows.to_f32() * MENU_ROW) }) { mut v =>
+                v.col("barw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: bar_y } }) { mut v =>
+                    v.rect("bar", ui.Box { style: bar_st, w: .Fill, h: .Fixed(MENU_ROW) })
+                }
+                v.col("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    menu_row(0, if app.pinned { "unpin from shelf" } else { "pin to shelf" }, lk.text, mut v)
+                    if rows > 1 { menu_row(1, if s.menu.armed { "↵ again to move to Trash" } else { "uninstall…" }, lk.accent, mut v) }
+                }
+            }
+        }
+    }
+}
+
+fn menu_row(i: u64, label: str, st: ui.StyleId, mut v: ui.View<Msg>) {
+    v.row("m$i", ui.Box { w: .Fill, h: .Fixed(MENU_ROW), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        v.on_click(.MenuPick(i))
+        v.text("l", label, st)
+    }
+}
+
+test "apps on the sealed system volume cannot be moved to the Trash" {
+    assert !can_trash("/System/Applications/Notes.app")
+    assert can_trash("/Applications/Zed.app")
+}
+
+test "a pin matches the same bundle through a linked folder" {
+    assert same_app("/Applications/Applications/Aside.app", "/Applications/Aside.app")
+    assert !same_app("/Applications/Rex Beta.app", "/Applications/Rex.app")
+}

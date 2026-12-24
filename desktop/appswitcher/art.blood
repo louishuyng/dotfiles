@@ -1,0 +1,132 @@
+/// Pixel art made as RGBA: the dithered icon style, the moon, the header drop, and the stars.
+namespace appswitcher
+
+pub const INK: u32 = 0xf2f2f2
+pub const MUTED: u32 = 0x8a8a8a
+pub const ACCENT: u32 = 0xe8324c
+pub const BG: u32 = 0x0a0a0a
+
+const BAYER: [u64; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+fn bayer(x: u64, y: u64) -> f32 { (BAYER[(y % 4) * 4 + x % 4].to_f32() + 0.5) / 16.0 }
+
+/// Channel `v` at `alpha` over the panel's #0a0a0a, mixed in sRGB. pkg/ui blends in linear light,
+/// which makes faint ink look several times brighter than it would on the web.
+fn over_bg(v: u8, alpha: u8) -> u8 { (10 + (v.to_u64() - std.num.min<u64>(v.to_u64(), 10)) * alpha.to_u64() / 255).to_u8() }
+
+/// The icon style: an ordered 4x4 dither of the icon's luminance in ink. The selected row draws the
+/// colour icon instead, so this is the only per-pixel step to change for another style.
+fn styled_icon(rgba: Vec<u8>, px: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..px {
+        for x in 0..px {
+            let at = (y * px + x) * 4
+            let a = if at + 3 < rgba.len() { rgba[at + 3] } else { 0u8 }
+            if a <= 128u8 {
+                out.push(0u8); out.push(0u8); out.push(0u8); out.push(0u8)
+                continue
+            }
+            let lum = (0.299 * rgba[at].to_f32() + 0.587 * rgba[at + 1].to_f32() + 0.114 * rgba[at + 2].to_f32()) / 255.0
+            let on = 0.06 + 0.7 * std.f32.pow(lum, 1.6) > bayer(x, y)
+            let ink = if on { 0xf2u8 } else { over_bg(0xf2u8, 30u8) }
+            out.push(ink); out.push(ink); out.push(ink); out.push(255u8)
+        }
+    }
+    out
+}
+
+/// The header mark, 8 x 10 cells: `#` full accent, `+` accent at 45%, `.` clear.
+pub const DROP: [str; 10] = ["...##...", "...##...", "..####..", "..####..", ".##+###.", "##+#####", "########", "########", ".######.", "..####.."]
+
+/// A tiny linear congruential generator: the art is the same on every launch.
+struct Lcg { state: u64 }
+
+@overflow(wrap)
+fn Lcg.next(mut r: Lcg) -> f32 {
+    r.state = r.state * 6364136223846793005 + 1442695040888963407
+    (r.state >> 40).to_f32() / 16777216.0
+}
+
+pub struct Star { x: f32, y: f32, red: bool, alpha: f32 }
+
+fn stars(w: f32, h: f32, n: u64) -> Vec<Star> {
+    let r = Lcg { state: 7 }
+    let out: Vec<Star> = []
+    for i in 0..n {
+        out.push(Star { x: r.next() * w, y: r.next() * h, red: i % 11 == 3, alpha: 0.18 + 0.32 * r.next() })
+    }
+    out
+}
+
+pub const MOON_CELLS: u64 = 40
+/// Device pixels per dither cell: pkg/ui samples images bilinearly, so the cells are baked in as blocks.
+pub const MOON_CELL_PX: u64 = 3
+pub const MOON_FRAMES: u64 = 25
+pub const MOON_MIN: f32 = -1.2
+pub const MOON_MAX: f32 = 1.2
+
+struct Crater { u: f32, v: f32, r: f32 }
+
+fn craters() -> Vec<Crater> {
+    let r = Lcg { state: 42 }
+    let out: Vec<Crater> = []
+    while out.len() < 16 {
+        let u = r.next() * 1.8 - 0.9
+        let v = r.next() * 1.8 - 0.9
+        if u * u + v * v > 0.8 { continue }
+        out.push(Crater { u, v, r: 0.06 + 0.14 * r.next() })
+    }
+    out
+}
+
+/// One moon frame lit from `angle` radians (negative from the left), RGBA `side` x `side`.
+fn moon_rgba(angle: f32, cr: Vec<Crater>) -> Vec<u8> {
+    let cells = MOON_CELLS
+    let side = cells * MOON_CELL_PX
+    let half = cells.to_f32() * 0.5
+    let (ls, lc) = std.f32.sin_cos(angle)
+    let ly: f32 = -0.35
+    let ln = (ls * ls + ly * ly + lc * lc).sqrt()
+    let out: Vec<u8> = []
+    for _ in 0..side * side * 4 { out.push(0u8) }
+    for cy in 0..cells {
+        for cx in 0..cells {
+            let nx = (cx.to_f32() + 0.5 - half) / (half - 0.5)
+            let ny = (cy.to_f32() + 0.5 - half) / (half - 0.5)
+            let r2 = nx * nx + ny * ny
+            if r2 > 1.0 { continue }
+            let nz = (1.0 - r2).sqrt()
+            let lambert = std.num.max<f32>(0.0, (nx * ls + ny * ly + nz * lc) / ln)
+            let shade: f32 = 1.0
+            let red = false
+            for k in 0..cr.len() {
+                let c = cr[k]
+                let du = nx - c.u
+                let dv = ny - c.v
+                let d = (du * du + dv * dv).sqrt()
+                if d < c.r {
+                    shade = shade * 0.62
+                    if k == 0 { red = true }
+                } else if d < c.r * 1.3 {
+                    shade = shade * 1.22
+                }
+            }
+            let tone = 0.04 + 0.9 * lambert * shade
+            let on = tone > bayer(cx, cy)
+            let (rr, gg, bb): (u8, u8, u8) = if red { (0xe8u8, 0x32u8, 0x4cu8) } else { (0xf2u8, 0xf2u8, 0xf2u8) }
+            let alpha: u8 = 255u8
+            if !on { rr = over_bg(rr, 16u8); gg = over_bg(gg, 16u8); bb = over_bg(bb, 16u8) }
+            for py in 0..MOON_CELL_PX {
+                for px in 0..MOON_CELL_PX {
+                    let at = ((cy * MOON_CELL_PX + py) * side + cx * MOON_CELL_PX + px) * 4
+                    out[at] = rr; out[at + 1] = gg; out[at + 2] = bb; out[at + 3] = alpha
+                }
+            }
+        }
+    }
+    out
+}
+
+fn moon_angle(frame: u64) -> f32 {
+    MOON_MIN + (MOON_MAX - MOON_MIN) * frame.to_f32() / (MOON_FRAMES - 1).to_f32()
+}

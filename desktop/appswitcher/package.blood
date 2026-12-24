@@ -1,0 +1,65 @@
+Package {
+    name: "appswitcher"
+    version: "0.1.0"
+    entry: "appswitcher.main"
+    toolchain: "0.0.22"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "CFStringCreateWithBytes",
+            "NSWorkspace",
+            "NSBitmapImageRep",
+            "NSGraphicsContext",
+            "sharedWorkspace",
+            "runningApplications",
+            "count",
+            "objectAtIndex:",
+            "activationPolicy",
+            "bundleURL",
+            "path",
+            "UTF8String",
+            "iconForFile:",
+            "alloc",
+            "release",
+            "initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:",
+            "graphicsContextWithBitmapImageRep:",
+            "setCurrentContext:",
+            "saveGraphicsState",
+            "restoreGraphicsState",
+            "drawInRect:fromRect:operation:fraction:",
+            "bitmapData",
+            "bytesPerRow",
+            "accessibilityDisplayShouldReduceMotion",
+            "NSEvent",
+            "NSScreen",
+            "NSApplication",
+            "mouseLocation",
+            "screens",
+            "frame",
+            "visibleFrame",
+            "sharedApplication",
+            "windows",
+            "setAlphaValue:",
+            "TISCopyCurrentKeyboardInputSource",
+            "TISCopyCurrentASCIICapableKeyboardLayoutInputSource",
+            "TISSelectInputSource",
+            "objc_allocateClassPair",
+            "objc_registerClassPair",
+            "sel_registerName",
+            "class_addMethod",
+            "appswitcher_keep_policy",
+            "terminate",
+            "NSUserDefaults",
+            "standardUserDefaults",
+            "stringArrayForKey:",
+            "setObject:forKey:",
+            "NSMutableArray",
+            "array",
+            "addObject:",
+        ]
+        macos: Link { frameworks: ["AppKit", "Carbon"] }
+    }
+}
