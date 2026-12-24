@@ -45,7 +45,6 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         "list" => open_list(bar, first)
         "list-here" => show_list_here(bar, first)
         "watch-rex" | "watch-spaces" | "watch-media" => watch_main(bar, args[0])
-        "pictures" => draw_pictures(bar)
         "spaces" => show_workspace(bar)
         "front-app" => show_front_app(bar, sender)
         "media" => show_media(bar, sender)
@@ -54,14 +53,11 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         "month" => show_calendar(bar, "month", parse_integer(first) ?? 0)
         "clock-tick" => {
             let _ = draw_clock()
+            draw_hourglass(bar)
             start_loop(bar, "clock-loop")
         }
         "clock-loop" => clock_loop(bar)
-        "blink" => blink_loop(bar)
-        "disc" => disc_loop(bar)
-        "cat" => cat_loop(bar)
-        "logo" => logo_loop(bar)
-        "pilo-anim" => pilo_loop(bar)
+        "reels" => reel_loop(bar)
         "output" => if args.len() == 4 {
             switch_output(bar, args)
         }

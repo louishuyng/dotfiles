@@ -1,0 +1,316 @@
+/// Icons right of the notch. Where one has a level, 0 is fine, 1 means watch it, 2 means act now.
+/// Sizes are in units of the drawing; its frame says how many points it takes.
+namespace dotbin
+
+const HEART: Frame = Frame { left: 7.8, width: 37.8, middle: 23.7, points: 19 }
+const EYE: Frame = Frame { left: 1.0, width: 46.0, middle: 22.5, points: 23 }
+const SYRINGE: Frame = Frame { left: 0.4, width: 79.4, middle: 16.0, points: 42 }
+const WHALE: Frame = Frame { left: 2.0, width: 45.4, middle: 24.4, points: 24 }
+const ANCHOR: Frame = Frame { left: 2.4, width: 43.2, middle: 23.4, points: 21 }
+const CHAIN: Frame = Frame { left: 5.0, width: 38.0, middle: 24.0, points: 22 }
+const TOWER: Frame = Frame { left: 5.0, width: 38.0, middle: 24.0, points: 18 }
+const HOURGLASS: Frame = Frame { left: 8.0, width: 32.0, middle: 24.4, points: 17 }
+const MARK: Frame = Frame { left: 3.0, width: 34.0, middle: 20.0, points: 18 }
+/// Grok's solid disc looks as big as the others at a point less.
+const DISC_MARK: Frame = Frame { left: 3.0, width: 34.0, middle: 20.0, points: 17 }
+
+/// Blood, until it is a warning.
+fn level_ink(level: i64) -> Ink {
+    if level == 1 { .Gold } else { .Red }
+}
+
+/// A small gold triangle or red disc: shape as well as colour tells the level.
+fn Plate.badge(mut p: Plate, x: f64, y: f64, level: i64) {
+    if level == 1 {
+        let triangle: Vec<Vec<(f64, f64)>> = [[(x, y - 5.0), (x + 5.6, y + 4.4), (x - 5.6, y + 4.4)]]
+        p.cut(rim(triangle, 6.0))
+        p.cut(triangle)
+        p.fill(triangle, .Flat(.Gold, 190.0))
+        p.fill(rim(triangle, 1.6), .Flat(.Gold, 190.0))
+    } else if level == 2 {
+        p.cut(oval(x, y, 8.4, 8.4))
+        p.fill(oval(x, y, 5.6, 5.6), .Flat(.Red, 170.0))
+    }
+}
+
+/// The machine: it beats with the CPU, and blood fills `filled` of it with the memory. `beat` is its size.
+fn heart_icon(light: bool, level: i64, filled: f64, beat: f64, marked: bool) -> Plate {
+    let p = icon_plate(HEART, light, level)
+    let still = p.place
+    p.move_by(24.0, 26.0)
+    p.stretch(beat, beat)
+    p.move_by(-24.0, -26.0)
+    let ink = level_ink(level)
+    // Vessels.
+    p.line(curve((22.0, 16.0), (20.0, 2.0), (34.0, 2.0), (34.0, 12.0)), 5.6, .Paper, 200.0)
+    p.cut(stroke(curve((22.0, 16.0), (20.5, 4.0), (33.0, 4.0), (34.0, 12.0)), 2.0))
+    p.line([(14.0, 14.0), (13.0, 4.0)], 5.0, .Paper, 150.0)
+    p.line([(36.0, 17.0), (43.0, 12.0)], 4.2, .Paper, 170.0)
+    let body: Vec<Vec<(f64, f64)>> = [joined(curve((10.0, 15.0), (16.0, 8.0), (36.0, 10.0), (40.0, 20.0)),
+        joined(curve((40.0, 20.0), (44.0, 32.0), (34.0, 42.0), (27.0, 46.0)), curve((27.0, 46.0), (14.0, 40.0), (2.0, 27.0), (10.0, 15.0))))]
+    p.cut(rim(body, 3.0))
+    p.fill(body, .Slope(.Paper, (8.0, 12.0), (38.0, 44.0), [235.0, 170.0, 70.0]))
+    p.pour(body, ink, 10.0, 46.0, filled)
+    p.keep_inside(body)
+    for vein in [[(20.0f64, 14.0f64), (25.0, 23.0), (22.0, 31.0), (27.0, 42.0)], [(25.0, 23.0), (32.0, 27.0), (33.0, 33.0), (33.0, 33.0)]] {
+        p.cut(stroke(vein.to_vec(), 1.3))
+    }
+    p.mask = []
+    p.place = still
+    if marked {
+        p.badge(40.0, 40.0, level)
+    }
+    p
+}
+
+fn agent_level(state: str) -> i64 {
+    match state {
+        "blocked" => 2
+        "stalled" => 1
+        _ => 0
+    }
+}
+
+/// The agents' eye: it reads while they run, stares when one waits on you, droops when one is stuck.
+/// `look` moves the pupil sideways and `swell` opens it.
+fn eye_icon(light: bool, state: str, open: f64, look: f64, swell: f64, marked: bool) -> Plate {
+    let p = icon_plate(EYE, light, agent_level(state))
+    let lids: Vec<Vec<(f64, f64)>> = [joined(
+        bow((2.0, 25.0), (24.0, 25.0 - 40.0 * open), (46.0, 25.0)),
+        bow((46.0, 25.0), (24.0, 25.0 + 36.0 * open), (2.0, 25.0)),
+    )]
+    p.keep_inside(lids)
+    // On a light bar the bar itself is the white of the eye.
+    if !light {
+        p.fill(bar_box(0.0, 0.0, 48.0, 48.0), .Glow(.Paper, (20.0, 18.0), 30.0, 255.0, 90.0))
+    }
+    let x = 24.0 + look
+    let y: f64 = if state == "stalled" { 29.0 } else { 25.0 }
+    let ink = level_ink(agent_level(state))
+    p.cut(oval(x, y, 10.6, 10.6))
+    p.fill(oval(x, y, 9.8, 9.8), .Glow(ink, (x, y + 3.0), 11.0, 235.0, 80.0))
+    // Fibres of the iris.
+    for i in 0..14u64 {
+        let angle = i.to_f64() / 14.0 * TAU
+        p.fill(stroke([(x + angle.cos() * 5.5, y + angle.sin() * 5.5), (x + angle.cos() * 8.8, y + angle.sin() * 8.8)], 0.7), .Flat(ink, 60.0))
+    }
+    let pupil = if state == "blocked" { 3.0 + swell * 1.4 } else { 4.2 }
+    p.cut(oval(x, y, pupil, pupil))
+    if light {
+        p.fill(oval(x, y, pupil, pupil), .Flat(.Paper, 0.0))
+    }
+    p.fill(oval(x - 3.0, y - 3.6, 1.3, 1.3), .Flat(.Paper, 255.0))
+    p.mask = []
+    p.fill(rim(lids, 1.6), p.quiet(225.0))
+    // The fold above the lid.
+    p.fill(stroke(bow((7.0, 15.5 - 8.0 * open), (24.0, 16.0 - 26.0 * open), (41.0, 15.5 - 8.0 * open)), 1.1), .Flat(.Paper, 110.0))
+    if marked {
+        p.badge(41.0, 41.0, agent_level(state))
+    }
+    p
+}
+
+/// The eye asleep; `breath` goes from -1 to 1.
+fn shut_eye_icon(light: bool, breath: f64) -> Plate {
+    let p = icon_plate(EYE, light, 0)
+    p.fill(stroke(bow((4.0, 23.0), (24.0, 38.0 + breath * 1.5), (44.0, 23.0)), 2.0), p.quiet(225.0))
+    let lashes: Vec<(f64, f64, f64)> = [(12.0, 29.0, -2.0), (20.0, 31.5, -1.0), (28.0, 31.5, 1.0), (36.0, 29.0, 2.0)]
+    for (x, y, lean) in lashes {
+        p.fill(stroke([(x, y + breath * 0.7), (x + lean, y + 4.6 + breath * 0.7)], 1.3), .Flat(.Paper, 150.0))
+    }
+    p
+}
+
+/// The battery as a syringe. `bubbles` is how far they are along, for charging.
+fn syringe_icon(light: bool, percent: f64, level: i64, bubbles: Option<f64>, marked: bool) -> Plate {
+    let p = icon_plate(SYRINGE, light, level)
+    p.line([(62.0, 16.0), (79.0, 16.0)], 1.5, .Paper, 235.0)
+    p.fill([[(56.0, 10.0), (64.0, 14.0), (64.0, 18.0), (56.0, 22.0)]], .Slope(.Paper, (0.0, 10.0), (0.0, 22.0), [250.0, 130.0]))
+    p.line([(2.0, 8.0), (2.0, 24.0)], 3.0, .Paper, 220.0)
+    let edge = 14.0 + 38.0 * (1.0 - percent / 100.0)
+    p.line([(2.0, 16.0), (edge, 16.0)], 3.0, .Paper, 170.0)
+    p.line([(12.0, 4.0), (12.0, 28.0)], 2.6, .Paper, 230.0)
+    p.fill(round_box(12.0, 6.0, 45.0, 20.0, 3.0), .Slope(.Paper, (0.0, 6.0), (0.0, 26.0), [240.0, 140.0, 190.0]))
+    p.cut(round_box(13.8, 7.8, 41.4, 16.4, 1.8))
+    p.fill(bar_box(edge, 9.2, 54.0 - edge, 13.6), .Slope(level_ink(level), (0.0, 9.0), (0.0, 23.0), [250.0, 200.0, 110.0]))
+    p.fill(bar_box(edge - 3.0, 8.6, 3.4, 14.8), .Flat(.Paper, 215.0))
+    for i in 0..4u64 {
+        p.cut(bar_box(20.0 + i.to_f64() * 9.0, 7.0, 1.2, 6.0))
+    }
+    if bubbles is .Some(along) {
+        p.keep_inside(bar_box(edge + 1.0, 9.2, 53.0 - edge, 13.6))
+        for i in 0..3u64 {
+            let place = along + i.to_f64() / 3.0
+            let share = place - place.floor()
+            p.cut(oval(54.0 - share * (54.0 - edge), 19.5 - (i % 2).to_f64() * 5.0, 1.2 + share * 0.6, 1.2 + share * 0.6))
+        }
+        p.mask = []
+        let bolt: Vec<Vec<(f64, f64)>> = [[(38.0, 0.0), (24.0, 18.0), (32.0, 18.0), (28.0, 32.0), (44.0, 12.5), (35.0, 12.5)]]
+        p.cut(rim(bolt, 4.0))
+        p.fill(bolt, p.quiet(255.0))
+    }
+    if marked {
+        p.badge(34.0, 16.0, level)
+    }
+    p
+}
+
+/// Alpha between the four nearest pixels of a mark.
+fn art_alpha(art: [str; 40], x: f64, y: f64) -> f64 {
+    if x < 0.0 || y < 0.0 || x > 39.0 || y > 39.0 {
+        return 0.0
+    }
+    let total: f64 = 0.0
+    let (left, top) = (x.floor(), y.floor())
+    for (dx, dy) in [(0u64, 0u64), (1, 0), (0, 1), (1, 1)] {
+        let column = std.num.min(left.to_u64() + dx, 39)
+        let row = std.num.min(top.to_u64() + dy, 39)
+        let share = (1.0 - (x - left - dx.to_f64()).abs()) * (1.0 - (y - top - dy.to_f64()).abs())
+        total += std.f64.max(share, 0.0) * (std.num.parse_u64_radix(art[row][column..column + 1], 16) ?? 0).to_f64() / 15.0
+    }
+    // Printing it a little smaller blurs its edges, so they are drawn back in.
+    unit((total - 0.5) * 1.7 + 0.5)
+}
+
+/// A brand's mark that fills from the bottom by the share of its plan used. `tilt` slants the surface
+/// and `drop` is how far a drip has fallen.
+fn mark_icon(light: bool, frame: Frame, art: [str; 40], used: i64, level: i64, tilt: f64, drop: Option<f64>, marked: bool) -> Plate {
+    let p = icon_plate(frame, light, level)
+    for y in 0..p.height {
+        for x in 0..p.width {
+            let (across, down) = ((x.to_f64() + 0.5 - p.place.e) / p.place.a - 0.5, (y.to_f64() + 0.5 - p.place.f) / p.place.d - 0.5)
+            p.dabs[y * p.width + x] = Dab { ink: .Paper, value: 205.0 - (across + down) * 0.9, alpha: art_alpha(art, across, down) }
+        }
+    }
+    let top = 37.0 - 34.0 * used.to_f64() / 100.0
+    p.draw([[(0.0, top + tilt), (40.0, top - tilt), (40.0, 40.0), (0.0, 40.0)]], .Slope(level_ink(level), (0.0, top), (40.0, 40.0), [255.0, 170.0]), .Atop)
+    if drop is .Some(fallen) {
+        p.fill(oval(20.0, 31.0 + 8.0 * fallen * fallen, 2.2, 2.8), .Flat(.Red, 255.0))
+    }
+    if marked {
+        p.badge(33.0, 33.0, level)
+    }
+    p
+}
+
+/// The Wi-Fi tower, sending `waves` to each side.
+fn tower_icon(light: bool, level: i64, waves: u64, marked: bool) -> Plate {
+    let p = icon_plate(TOWER, light, level)
+    let ink = level_ink(level)
+    p.line([(24.0, 14.0), (12.0, 46.0)], 2.4, .Paper, 235.0)
+    p.line([(24.0, 14.0), (36.0, 46.0)], 2.4, .Paper, 160.0)
+    for (y, w) in [(24.0f64, 3.8f64), (33.0, 7.2), (42.0, 10.6)] {
+        p.line([(24.0 - w, y), (24.0 + w, y)], 1.6, .Paper, 200.0)
+    }
+    p.line([(20.4, 24.0), (31.0, 33.0), (13.6, 42.0)], 1.2, .Paper, 150.0)
+    p.line([(27.6, 24.0), (17.0, 33.0), (34.4, 42.0)], 1.2, .Paper, 150.0)
+    p.bead(24.0, 11.0, 3.8, 255.0, ink)
+    for i in 0..waves {
+        let r = 8.0 + i.to_f64() * 5.0
+        for side in [0.0f64, TAU / 2.0] {
+            p.line(arc(24.0, 11.0, r, r, side - 0.6, side + 0.6), 2.0, ink, 250.0 - i.to_f64() * 30.0)
+        }
+    }
+    if marked {
+        p.badge(41.0, 41.0, level)
+    }
+    p
+}
+
+/// A swing that dies out, `t` seconds after its push.
+fn ring(t: f64, speed: f64, decay: f64) -> f64 {
+    (speed * t).sin() * (-decay * t).exp()
+}
+
+/// Docker's whale with its containers, which sink when one is unhealthy.
+fn whale_icon(light: bool, level: i64, swing: f64, marked: bool) -> Plate {
+    let p = icon_plate(WHALE, light, level)
+    let ink = level_ink(level)
+    let still = p.place
+    p.move_by(24.0, 30.0)
+    p.turn_by(swing)
+    p.move_by(-24.0, -30.0)
+    for (x, y) in [(9.0f64, 15.0f64), (17.0, 15.0), (25.0, 15.0), (13.0, 7.0), (21.0, 7.0)] {
+        let sunk = if level == 2 { 5.0 } else { 0.0 }
+        p.fill(round_box(x, y + sunk, 6.6, 6.6, 0.8), .Slope(ink, (x, y), (x + 6.0, y + 7.0), [245.0, 160.0]))
+        p.cut(stroke([(x + 2.4, y + sunk + 1.8), (x + 2.4, y + sunk + 5.0)], 0.9))
+        p.cut(stroke([(x + 4.4, y + sunk + 1.8), (x + 4.4, y + sunk + 5.0)], 0.9))
+    }
+    let body: Vec<Vec<(f64, f64)>> = [joined(curve((2.0, 24.0), (14.0, 24.0), (26.0, 24.0), (35.0, 24.0)),
+        joined(curve((35.0, 24.0), (39.0, 22.0), (38.0, 16.0), (37.0, 13.0)),
+        joined(curve((37.0, 13.0), (43.0, 15.0), (42.0, 17.0), (47.0, 15.0)),
+        joined(curve((47.0, 15.0), (48.0, 22.0), (43.0, 24.0), (42.0, 28.0)), curve((42.0, 28.0), (36.0, 48.0), (4.0, 46.0), (2.0, 24.0))))))]
+    p.cut(rim(body, 2.4))
+    p.fill(body, .Slope(.Paper, (4.0, 22.0), (34.0, 44.0), [250.0, 185.0, 70.0]))
+    p.keep_inside(body)
+    for i in 0..4u64 {
+        let y = 33.0 + i.to_f64() * 2.8
+        p.cut(stroke(bow((3.0, y), (16.0, y + 4.5), (31.0, y - 1.0)), 0.9))
+    }
+    p.mask = []
+    p.cut(oval(10.0, 29.5, 1.5, 1.5))
+    p.place = still
+    if marked {
+        p.badge(41.0, 41.0, level)
+    }
+    p
+}
+
+/// The anchor of the open ports, `above` the ground. A rope runs down it while a server is `live`.
+fn anchor_icon(light: bool, live: bool, above: f64) -> Plate {
+    let p = icon_plate(ANCHOR, light, 0)
+    p.move_by(0.0, -above)
+    p.fill(rim(oval(24.0, 7.0, 4.2, 4.2), 2.8), .Flat(.Paper, 240.0))
+    p.line([(24.0, 11.0), (24.0, 43.0)], 4.2, .Paper, 220.0)
+    p.line([(14.0, 17.0), (34.0, 17.0)], 3.4, .Paper, 200.0)
+    let arms = arc(24.0, 26.0, 17.0, 17.0, 0.12, TAU / 2.0 - 0.12)
+    p.line(arms, 4.0, .Paper, 170.0)
+    p.fill([[(35.0, 32.0), (43.5, 22.0), (45.5, 34.0)]], .Flat(.Paper, 225.0))
+    p.fill([[(13.0, 32.0), (4.5, 22.0), (2.5, 34.0)]], .Flat(.Paper, 240.0))
+    let rope = curve((27.0, 6.0), (46.0, 8.0), (10.0, 24.0), (24.0, 28.0))
+    if live {
+        p.cut(stroke(rope.clone(), 5.0))
+        p.line(rope, 2.8, .Red, 225.0)
+        p.cut(stroke(curve((24.0, 28.0), (32.0, 31.0), (34.0, 34.0), (24.0, 38.0)), 5.0))
+        p.line(curve((24.0, 28.0), (32.0, 31.0), (34.0, 34.0), (24.0, 38.0)), 2.8, .Red, 190.0)
+    }
+    p
+}
+
+/// Tailscale's two links, `away` from the middle; `on` joins them.
+fn chain_icon(light: bool, on: bool, away: f64) -> Plate {
+    let p = icon_plate(CHAIN, light, 0)
+    p.move_by(24.0, 24.0)
+    p.turn_by(-0.7)
+    // Apart they would reach past the cell, so they shrink as they part.
+    let size = 18.9 / (away * 0.765 + 12.0)
+    p.stretch(size, size)
+    p.fill(rim(round_box(-away - 11.0, -7.0, 22.0, 14.0, 7.0), 4.0), .Slope(.Paper, (-away, -8.0), (-away, 8.0), [255.0, 130.0]))
+    let other = round_box(away - 11.0, -7.0, 22.0, 14.0, 7.0)
+    p.cut(rim(other.clone(), 6.6))
+    p.fill(rim(other, 4.0), .Slope(if on { .Red } else { .Paper }, (away, -8.0), (away, 8.0), if on { [255.0, 150.0] } else { [150.0, 80.0] }))
+    if on {
+        p.keep_inside(bar_box(-3.0, 0.0, 8.0, 12.0))
+        p.cut(rim(round_box(-away - 11.0, -7.0, 22.0, 14.0, 7.0), 6.6))
+        p.fill(rim(round_box(-away - 11.0, -7.0, 22.0, 14.0, 7.0), 4.0), .Flat(.Paper, 170.0))
+        p.mask = []
+    }
+    p
+}
+
+/// The day as an hourglass, `gone` of it run through.
+fn hourglass_icon(light: bool, gone: f64) -> Plate {
+    let p = icon_plate(HOURGLASS, light, 0)
+    let glass: Vec<Vec<(f64, f64)>> = [[(12.0, 6.0), (36.0, 6.0), (35.0, 15.0), (26.0, 24.0), (35.0, 33.0), (36.0, 42.0), (12.0, 42.0), (13.0, 33.0), (22.0, 24.0), (13.0, 15.0)]]
+    p.fill(rim(glass.clone(), 1.8), .Flat(.Paper, 190.0))
+    p.keep_inside([[(14.6, 8.0), (33.4, 8.0), (33.0, 14.4), (24.4, 22.6), (23.6, 22.6), (15.0, 14.4)]])
+    let top = 10.0 + 11.0 * gone
+    p.fill(bar_box(12.0, top, 24.0, 24.0 - top), .Slope(.Red, (16.0, 10.0), (30.0, 22.0), [250.0, 160.0]))
+    p.mask = []
+    p.line([(24.0, 22.0), (24.0, 34.0)], 1.3, .Red, 235.0)
+    p.fill([joined(bow((14.6, 40.4), (24.0, 37.0 - 20.0 * gone), (33.4, 40.4)), [(14.6, 40.4)])], .Slope(.Red, (16.0, 32.0), (32.0, 41.0), [255.0, 150.0]))
+    for y in [2.5f64, 42.0] {
+        p.fill(round_box(8.0, y, 32.0, 4.4, 1.6), .Slope(.Paper, (8.0, 0.0), (40.0, 0.0), [255.0, 120.0]))
+    }
+    p
+}

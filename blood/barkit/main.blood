@@ -2,13 +2,14 @@
 /// one build and one set of permissions.
 namespace barkit
 
-const USAGE: str = "usage: barkit artfit | audio | axmenu | chromejs | clickaway | discpng | displays | events | newwin | notch | textpng | textspans ..."
+const USAGE: str = "usage: barkit appicon | artfit | audio | axmenu | chromejs | clickaway | displays | events | newwin | notch | signal | textpng | textspans ..."
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
     let rest = args.view_of()[std.num.min(args.len(), 1)..].to_vec()
     provide {
         Accessibility,
+        AppIcons,
         Application,
         AudioEvents,
         Bluetooth,
@@ -19,16 +20,17 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         Dates,
         EventKit,
         Foundation,
-        Paths,
         Screens,
         Scripting,
         TextDrawing,
+        WifiSignal,
         Windows,
         objc.BlockSys,
         objc.DarwinBlockRuntime,
         objc.Runtime,
     } {
         match args.get_cloned(0) ?? "" {
+            "appicon" => appicon(rest)
             "artfit" => artfit(rest)
             "audio" => audio(rest)
             "axmenu" => axmenu(rest)
@@ -37,11 +39,11 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
                 clickaway()
                 0
             }
-            "discpng" => discpng(rest)
             "displays" => displays()
             "events" => events(rest)
             "newwin" => newwin(rest)
             "notch" => notch(rest)
+            "signal" => wifi_signal()
             "textpng" => textpng(rest)
             "textspans" => textspans(rest)
             _ => {

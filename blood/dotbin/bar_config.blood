@@ -15,7 +15,10 @@ struct Theme {
     err: str
     warn: str
     info: str
+    /// Connected, charging: good news, where the accent would read as danger.
+    good: str
     accent: str
+    light: bool
 }
 
 struct Bar {
@@ -101,10 +104,12 @@ fn light_theme() -> Theme {
         text2: "0xff59635c"
         text3: "0xff6e7a72"
         line: "0xffd3dad4"
-        err: "0xffb03a30"
+        err: "0xffb3132e"
         warn: "0xff8a6410"
         info: "0xff2a5f7d"
-        accent: "0xff1a7f37"
+        good: "0xff3a782e"
+        accent: "0xffdc1f3a"
+        light: true
     }
 }
 
@@ -117,10 +122,12 @@ fn dark_theme() -> Theme {
         text2: "0xff8b968e"
         text3: "0xff6b776f"
         line: "0xff3c3c3c"
-        err: "0xffe0685f"
+        err: "0xfff0435c"
         warn: "0xffe0b64a"
         info: "0xff7fb8d9"
-        accent: "0xff7ee787"
+        good: "0xff7ab25a"
+        accent: "0xffdc1f3a"
+        light: false
     }
 }
 

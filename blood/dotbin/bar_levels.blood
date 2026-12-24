@@ -1,0 +1,116 @@
+/// How serious a reading is: 0 is fine, 1 means watch it, 2 means act now.
+namespace dotbin
+
+/// How far a reading must come back past a threshold before its level drops, so one that hovers does not flicker.
+const SLACK: i64 = 5
+/// Polls in a row, 5 s apart, before a busy CPU counts: a build that spikes for a moment is no news.
+const CPU_POLLS: i64 = 3
+
+fn step_level(value: i64, watch: i64, act: i64) -> i64 {
+    if value >= act { 2 } else if value >= watch { 1 } else { 0 }
+}
+
+/// Rises at once and falls only past `SLACK`.
+fn next_level(before: i64, value: i64, watch: i64, act: i64) -> i64 {
+    let now = step_level(value, watch, act)
+    if now >= before { now } else { std.num.min(before, step_level(value + SLACK, watch, act)) }
+}
+
+/// macOS asks for Low Power Mode at 20 % and warns again at 10 %. Plugged in, there is nothing to do.
+fn battery_level(before: i64, percent: i64, on_ac: bool) -> i64 {
+    if on_ac { 0 } else { next_level(before, -percent, -20, -10) }
+}
+
+/// Calls need -67 dBm; below -75 dBm a Mac looks for another access point.
+fn signal_level(before: i64, dbm: i64) -> i64 {
+    next_level(before, -dbm, 68, 76)
+}
+
+/// The three states of Activity Monitor's memory pressure graph, from kern.memorystatus_vm_pressure_level.
+fn pressure_level(reading: i64) -> i64 {
+    match reading {
+        4 => 2
+        2 => 1
+        _ => 0
+    }
+}
+
+/// Usage of a plan: also worth watching when it runs out before the window resets.
+fn usage_level(percent: str, elapsed: str) -> i64 {
+    let used = parse_integer(percent) ?? return 0
+    let level = step_level(used, 80, 95)
+    if parse_integer(elapsed) is .Some(share) && ahead_of_pace(used, share) { std.num.max(level, 1) } else { level }
+}
+
+/// Early in a window a few percent say nothing yet.
+fn ahead_of_pace(used: i64, share: i64) -> bool {
+    used >= 50 && used > share
+}
+
+/// The worst container: "Up 3 minutes (unhealthy)", "Restarting (1) 5 seconds ago", "Up 2 seconds (health: starting)".
+fn container_level(statuses: Vec<str>) -> i64 {
+    let worst: i64 = 0
+    for status in statuses {
+        if status.contains("(unhealthy)") {
+            return 2
+        }
+        if status.contains("(health: starting)") || status.starts_with("Restarting") {
+            worst = 1
+        }
+    }
+    worst
+}
+
+fn disk_level(used_percent: i64) -> i64 {
+    step_level(used_percent, 75, 90)
+}
+
+/// Text in the colour of its level.
+fn level_color(theme: Theme, level: i64) -> str {
+    match level {
+        0 => theme.text.clone()
+        1 => theme.warn.clone()
+        _ => theme.err.clone()
+    }
+}
+
+/// A CPU level that rises only when `CPU_POLLS` readings in a row are above it, to the lowest of them.
+struct Rise {
+    level: i64
+    polls: i64 = 0
+    lowest: i64 = 0
+}
+
+fn next_rise(before: Rise, value: i64) -> Rise {
+    let now = next_level(before.level, value, 70, 90)
+    if now <= before.level {
+        return Rise { level: now }
+    }
+    let lowest = if before.polls == 0 { now } else { std.num.min(before.lowest, now) }
+    if before.polls + 1 >= CPU_POLLS { Rise { level: lowest } } else { Rise { level: before.level, polls: before.polls + 1, lowest: lowest } }
+}
+
+fn nth_number(words: Vec<str>, i: u64) -> i64 {
+    parse_integer(words.get_cloned(i) ?? "") ?? 0
+}
+
+fn cpu_level(bar: Bar, value: i64) -> i64 needs { std.sys.Fs } {
+    let saved = bar.cached("level.cpu").split(" ")
+    let before = Rise { level: nth_number(saved, 0), polls: nth_number(saved, 1), lowest: nth_number(saved, 2) }
+    let now = next_rise(before, value)
+    bar.store("level.cpu", "${now.level} ${now.polls} ${now.lowest}\n")
+    now.level
+}
+
+fn saved_level(bar: Bar, name: str) -> i64 needs { std.sys.Fs } {
+    parse_integer(bar.cached("level.$name")) ?? 0
+}
+
+/// Keeps a level for the next reading; whether it just became one to act on.
+fn save_level(bar: Bar, name: str, level: i64) -> bool needs { std.sys.Fs } {
+    let before = saved_level(bar, name)
+    if level != before {
+        bar.store("level.$name", "$level\n")
+    }
+    level == 2 && before != 2
+}

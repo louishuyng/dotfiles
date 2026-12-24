@@ -16,7 +16,9 @@ fn show_tailscale(bar: Bar) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let status = parse_json(run_within(program, ["status", "--json"], 5) ?? "") ?? empty_object()
     let (state, network) = split_once(tailscale_state(status).trim(), "\t")
     let on = state == "Running"
-    let _ = sketchybar(["--set", "ts", "drawing=on", "icon.background.image=${bar.cache}/px/ts_${if on { "on" } else { "off" }}.png"])
+    let args: Vec<str> = ["--set", "ts", "drawing=on"]
+    set_reel(mut args, bar, "ts", chain_reel(bar, on))
+    let _ = sketchybar(args)
     let rows = tailscale_popup_rows(bar, status, on)
     draw_popup(bar, "ts", "TAILSCALE", rows, PopupLook { width: TAILSCALE_WIDTH })
     decorate_tailscale(bar, status, on, network)
@@ -90,7 +92,7 @@ fn decorate_tailscale(bar: Bar, status: std.json.Value, on: bool, network: str) 
             continue
         }
         if online == "1" {
-            set(mut args, "ts.p.$i", ["icon.color=${colors.accent}"])
+            set(mut args, "ts.p.$i", ["icon.color=${colors.good}"])
             set_right_text(mut args, bar, "ts.p.$i", TAILSCALE_WIDTH, address, colors.text2)
         } else {
             set_right_text(mut args, bar, "ts.p.$i", TAILSCALE_WIDTH, "offline", colors.text3)

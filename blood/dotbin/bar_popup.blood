@@ -55,7 +55,7 @@ fn keep_spaces(text: str) -> str {
 
 /// The item whose background is the underline of `parent`'s popup.
 fn underline_of(parent: str) -> str {
-    if parent == "bat" || parent == "agent" { "$parent.u" } else { parent.clone() }
+    if parent == "agent" { "agent.u" } else { parent.clone() }
 }
 
 fn Bar.open_popup(bar: Bar) -> str needs { std.sys.Fs } {
@@ -101,10 +101,22 @@ fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
         set(mut args, "media", ["update_freq=2"])
     }
     set(mut args, parent, ["popup.drawing=on"])
-    set(mut args, underline_of(parent), ["background.drawing=on"])
+    set(mut args, underline_of(parent), tape_properties(bar, underline_of(parent)))
     close_popups(bar, parent, args)
     bar.store("popup_open", "$parent\n")
     spawn_detached(bar.barkit(), ["clickaway", bar.command("close")])
+}
+
+/// The torn red tape under an open cell, as wide as `item`.
+fn tape_properties(bar: Bar, item: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let shown = parse_json(run("sketchybar", ["--query", item.clone()])) ?? empty_object()
+    let width: i64 = 24
+    if first_member(shown, "bounding_rects") is .Some(found) {
+        width = std.num.max((number_in(found.1, ["size", "0"]) ?? 24.0).to_i64(), 8)
+    }
+    let light = bar.theme.light
+    let path = icon_frame(bar, "tape_$width") { => tape_icon(light, width.to_u64()) }
+    ["background.drawing=on", "background.image=$path", "background.image.scale=0.5", "background.image.drawing=on"]
 }
 
 /// The row fields as one line, which is also how the last drawn rows are remembered.

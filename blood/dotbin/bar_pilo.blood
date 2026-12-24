@@ -1,4 +1,4 @@
-/// Pilo: the coding agents alive in Rex as a small face, one popup row per session.
+/// Pilo: the coding agents alive in Rex as an eye, one popup row per session.
 namespace dotbin
 
 const PILO_WIDTH: i64 = 500
@@ -26,7 +26,7 @@ fn show_pilo(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.
         return
     }
     if bar.setting("PILO_ISLAND", "1") != "1" {
-        bar.store("pilo", "off\n")
+        bar.forget("reels/pilo")
         let _ = sketchybar(["--set", "pilo", "drawing=off", "--set", "pilo.ul", "drawing=off"])
         return
     }
@@ -34,15 +34,10 @@ fn show_pilo(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.
     let summary = lines[0].split("\t")
     let state = summary[0].clone()
     let args: Vec<str> = []
-    // A bar that was just built shows the idle face, whatever the record says.
-    if bar.booting || bar.cached("pilo") != state {
-        bar.store("pilo", "$state\n")
-        set(mut args, "pilo", ["background.image=${bar.cache}/px/pilo_${state}_1.png"])
-    }
+    set_reel(mut args, bar, "pilo", eye_reel(bar, state, save_level(bar, "pilo", agent_level(state))))
     set(mut args, "pilo", ["drawing=on"])
     set(mut args, "pilo.ul", ["drawing=on"])
     let _ = sketchybar(args)
-    start_loop_once(bar, "pilo-anim")
     draw_pilo_popup(bar, lines, summary.get_cloned(1) ?? "0", summary.get_cloned(2) ?? "0")
 }
 
@@ -54,18 +49,15 @@ fn agent_click(bar: Bar, address: str) -> str {
 fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs { std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
     let rows: Vec<PopupRow> = []
-    let states: Vec<str> = []
     let extra: Vec<str> = []
     for i in 1..lines.len() {
         let fields = lines[i].split("\t")
         let state = fields.get_cloned(2) ?? ""
         rows.push(popup_row(fields[0], fields.get_cloned(1) ?? "", state_color(colors, state), agent_click(bar, fields.get_cloned(3) ?? "")))
-        set(mut extra, "pilo.ul.p.${rows.len() - 1}", face_properties(bar, "pilo_s_${state}_1"))
-        states.push(state)
+        set(mut extra, "pilo.ul.p.${rows.len() - 1}", face_properties(bar, eye_reel(bar, state, false).steps[0].picture))
     }
     let legend = rows.len()
     append_legend_title(mut rows)
-    append(mut states, ["-", "-", "-", "-"])
     for (state, meaning) in [
         ("running", "working"),
         ("blocked", "waiting on you - approve in the pane"),
@@ -73,9 +65,8 @@ fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs 
         ("idle", "idle - waiting for your prompt"),
         ("unbound", "no session - no agent open in rex"),
     ] {
-        set(mut extra, "pilo.ul.p.${rows.len()}", face_properties(bar, "pilo_s_${state}_1"))
+        set(mut extra, "pilo.ul.p.${rows.len()}", face_properties(bar, eye_reel(bar, state, false).steps[0].picture))
         rows.push(popup_row(state, meaning, state_color(colors, state), ""))
-        states.push(state.clone())
     }
     let widest: u64 = 0
     for row in mut rows {
@@ -83,7 +74,6 @@ fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs 
         row.value = keep_spaces(row.value)
     }
     set_legend_title(mut extra, bar, "pilo.ul.p", legend, (PILO_NAME_WIDTH.to_f64() + widest.to_f64() * 6.9).to_i64())
-    bar.store("pilo_rows", "${std.text.join(states, "\n")}\n")
     if popup_alignment() is .Some(side) {
         set(mut extra, "pilo.ul", ["popup.align=$side"])
     }

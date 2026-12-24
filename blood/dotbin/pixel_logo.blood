@@ -21,12 +21,12 @@ fn mix_colors(from: u32, to: u32, share: f64) -> u32 {
 }
 
 fn draw_logo(bar: Bar) needs { std.sys.Fs } {
-    let folder = chosen_logo(bar).folder
     let accent = color_of(bar.theme.accent)
-    match base_name(folder) {
-        "logo" => draw_loop(folder, accent, color_of(bar.theme.text), color_of(bar.theme.text3))
-        "logo_skull" => draw_skull(folder, SKULL_ART, accent)
-        "logo_hoodie" => draw_skull(folder, HOODIE_ART, accent)
+    let folder = "${bar.cache}/px"
+    match bar.setting("LOGO", "") {
+        "loop" => draw_loop("$folder/logo", accent, color_of(bar.theme.text), color_of(bar.theme.text3))
+        "skull" => draw_skull("$folder/logo_skull", SKULL_ART, accent)
+        "hoodie" => draw_skull("$folder/logo_hoodie", HOODIE_ART, accent)
         _ => {}
     }
 }

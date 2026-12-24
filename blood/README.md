@@ -41,7 +41,8 @@ fake terminals and a fake bar. Why Blood, and what it costs: [ADR 0013](../docs/
 | `events YYYY-MM-01 [IDS] \| today \| calid NAME` | Apple Calendar's events |
 | `newwin EXCLUDED [INCLUDED]`, `clickaway COMMAND` | Says when a large window is new; runs a command on a click outside the bar |
 | `notch [DISPLAY]`, `displays` | The notch's edges; the UUIDs of the displays |
-| `textpng`, `textspans`, `discpng`, `artfit` | Text, the spinning record and square album art as images |
+| `textpng`, `textspans`, `artfit` | Text and square album art as images |
+| `appicon PATH.app`, `signal` | An app's icon as pixels for `dotbin` to engrave; the Wi-Fi signal in dBm |
 | `chromejs PID URL-PART SCRIPT` | JavaScript in a tab of one Chrome |
 
 Build it and the Wi-Fi app, from `blood/barkit`. `pkg fetch` gets Blood's `objc` package at the

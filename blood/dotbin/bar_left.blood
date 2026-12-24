@@ -6,8 +6,8 @@ namespace dotbin
 struct LeftChange {
     item: str
     text: str
-    /// Empty leaves the icon alone.
-    icon: str
+    /// The property with its new picture; empty leaves the old one.
+    picture: str
     old_width: i64
     width: i64
 }
@@ -65,10 +65,15 @@ fn short_app_name(app: str) -> str {
     }
 }
 
-/// An app's glyph in sketchybar-app-font, from the map that ships with the font.
-fn app_glyph(map: str, app: str) -> str {
-    let after = split_once(map, "[ [[$app]] ] = \"").1
-    if app.is_empty() || !after.starts_with(":") { ":default:" } else { split_once(after, "\"").0 }
+/// The path of an app's bundle in `lsappinfo info`; "" when it has none.
+fn bundle_path(text: str) -> str {
+    let after = split_once(first_line(text), "\"LSBundlePath\"=\"").1
+    split_once(after, "\"").0
+}
+
+fn front_app_picture(bar: Bar, app: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let front = run("lsappinfo", ["front"]).trim().clone()
+    play_reel(bar, "front_app", app_reel(bar, app, bundle_path(run("lsappinfo", ["info", "-only", "bundlepath", front]))))
 }
 
 fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -88,19 +93,18 @@ fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std
         // Read under the lock: a queued event must not bring back an earlier app.
         let front = front_app_name()
         let app = if front.is_empty() { setting("INFO", "") } else { front }
-        let glyph = app_glyph(read_file("${bar.config_dir}/helpers/app_icons.lua") ?? "", app)
-        resize_left(bar, "front_app", "front_app.last", short_app_name(app), glyph)
+        resize_left(bar, "front_app", "front_app.last", short_app_name(app), front_app_picture(bar, app))
     }
 }
 
 /// Changes a left cell's text and moves the media island along. The caller holds the lock.
-fn resize_left(bar: Bar, item: str, cache: str, text: str, icon: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn resize_left(bar: Bar, item: str, cache: str, text: str, picture: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if text.is_empty() {
         return
     }
     if text == bar.cached(cache) {
-        if !icon.is_empty() {
-            let _ = sketchybar(["--set", item.clone(), "icon=$icon"])
+        if !picture.is_empty() {
+            let _ = sketchybar(["--set", item.clone(), picture.clone()])
         }
         return
     }
@@ -110,15 +114,15 @@ fn resize_left(bar: Bar, item: str, cache: str, text: str, icon: str) needs { st
     let change = LeftChange {
         item: item.clone()
         text: text.clone()
-        icon: icon.clone()
+        picture: picture.clone()
         old_width: parse_integer(drawn) ?? 0
         width: text_width(text) + (parse_integer(padding) ?? 0)
     }
     if bar.booting {
         let args: Vec<str> = []
         set(mut args, item, ["label=$text", "label.width=${change.width}"])
-        if !icon.is_empty() {
-            args.push("icon=$icon")
+        if !picture.is_empty() {
+            args.push(picture.clone())
         }
         let _ = sketchybar(args)
     } else {

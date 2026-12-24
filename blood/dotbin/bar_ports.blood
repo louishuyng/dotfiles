@@ -167,8 +167,13 @@ fn show_ports(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.
     if ports.len() > PORT_ROWS {
         rows.push(popup_row("…", "+${ports.len() - PORT_ROWS} more · show all ↗", bar.theme.text2, bar.command("list ports")))
     }
+    if ports.is_empty() {
+        rows.push(popup_row("_", "Nothing listens", bar.theme.text3, ""))
+    }
     draw_popup(bar, "ports", "PORTS", rows, PopupLook {})
-    let _ = sketchybar(["--set", "ports", if ports.is_empty() { "drawing=off" } else { "drawing=on" }])
+    let args: Vec<str> = []
+    set_reel(mut args, bar, "ports", anchor_reel(bar, !ports.is_empty()))
+    let _ = sketchybar(args)
 }
 
 /// Confirms, then stops what listens on `port`. A container is stopped through Docker: its listening

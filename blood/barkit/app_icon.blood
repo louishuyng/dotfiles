@@ -1,0 +1,44 @@
+/// An app's icon as text, for `dotbin` to print in the bar's own ink.
+namespace barkit
+
+/// The icon is read at 2x of the 22 pt it takes on the bar.
+const APP_ICON_SIDE: i64 = 44
+
+extern service AppIcons {
+    @objc("iconForFile:") fn icon(workspace: Obj, path: Obj) -> Obj
+    @objc("drawInRect:") fn draw(image: Obj, move area: objc.CgRect)
+    @objc("redComponent") fn red(color: Obj) -> f64
+    @objc("greenComponent") fn green(color: Obj) -> f64
+    @objc("blueComponent") fn blue(color: Obj) -> f64
+}
+
+fn hex_byte(share: f64) -> str {
+    let digits = "0123456789abcdef"
+    let value = std.num.clamp((share * 255.0).to_i64(), 0, 255).to_u64()
+    "${digits[value / 16..value / 16 + 1]}${digits[value % 16..value % 16 + 1]}"
+}
+
+/// `appicon PATH.app`: 44 rows of 44 pixels, each two hex digits of grey and two of alpha.
+fn appicon(args: Vec<str>) -> u8 needs { AppIcons, Canvas, Foundation, TextDrawing, Windows, std.sys.Stdio } {
+    if args.len() != 1 {
+        return 1
+    }
+    let .Some(bitmap) = new_bitmap(APP_ICON_SIDE, APP_ICON_SIDE) else { return 1 }
+    let _ = draw_on(bitmap)
+    let side = APP_ICON_SIDE.to_f64()
+    AppIcons.draw(AppIcons.icon(Windows.workspace(Windows.workspace_class()), string(args[0])), objc.CgRect.new(0.0, 0.0, side, side))
+    let text = ""
+    for y in 0..APP_ICON_SIDE {
+        for x in 0..APP_ICON_SIDE {
+            let .Some(color) = TextDrawing.color_at(bitmap, x, y) else {
+                text.push("0000")
+                continue
+            }
+            let grey = 0.3 * AppIcons.red(color) + 0.59 * AppIcons.green(color) + 0.11 * AppIcons.blue(color)
+            text.push("${hex_byte(grey)}${hex_byte(TextDrawing.alpha(color))}")
+        }
+        text.push("\n")
+    }
+    print(text)
+    0
+}

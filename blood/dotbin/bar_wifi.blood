@@ -125,6 +125,7 @@ fn show_wifi(bar: Bar, sender: str) needs { std.sys.Fs, std.sys.Process } {
     rows.push(popup_row("open", keep_spaces("Wi-Fi Settings ↗"), colors.text2, "open 'x-apple.systempreferences:com.apple.wifi-settings-extension'"))
     draw_popup(bar, "wifi", "WI-FI", rows, PopupLook { width: WIFI_WIDTH })
     decorate_wifi(bar, current_row(networks, name), scanning && !networks.is_empty())
+    draw_tower(bar, !address.is_empty())
     slide_labels(bar, [
         if address.is_empty() {
             CellLabel { item: "wifi", text: "off", color: colors.err.clone() }
@@ -134,11 +135,22 @@ fn show_wifi(bar: Bar, sender: str) needs { std.sys.Fs, std.sys.Process } {
     ])
 }
 
+/// The signal's level; a Mac without a network is one to act on.
+fn draw_tower(bar: Bar, connected: bool) needs { std.sys.Fs, std.sys.Process } {
+    let dbm = if connected { parse_integer(run(bar.barkit(), ["signal"])) ?? 0 } else { 0 }
+    // 0 is no reading, not a perfect one.
+    let level = if !connected { 2 } else if dbm == 0 { 0 } else { signal_level(saved_level(bar, "wifi"), dbm) }
+    let args: Vec<str> = []
+    set_reel(mut args, bar, "wifi", tower_reel(bar, level, connected, save_level(bar, "wifi", level)))
+    let _ = sketchybar(args)
+}
+
+/// A longer name pushes a failed CI run under the notch.
 fn short_network(name: str) -> str {
     if name.is_empty() {
         "on"
-    } else if char_count(name) > 16 {
-        "${take_chars(name, 15)}$ELLIPSIS"
+    } else if char_count(name) > 12 {
+        "${take_chars(name, 11)}$ELLIPSIS"
     } else {
         name.clone()
     }
@@ -183,6 +195,9 @@ fn open_wifi(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
     }
     bar.store("wifiscan.busy", "")
     show_wifi(bar, "routine")
+    let args: Vec<str> = []
+    set_reel(mut args, bar, "wifi", seeking_reel(bar))
+    let _ = sketchybar(args)
     let _ = run_within(scan_program(bar), [], 20)
     bar.forget("wifiscan.busy")
     show_wifi(bar, "routine")

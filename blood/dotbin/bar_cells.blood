@@ -81,7 +81,7 @@ fn show_ci(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
     let rows: Vec<PopupRow> = []
     let failed = ""
     if last.get_cloned(0) is .Some(latest) {
-        rows.push(popup_row("run", "open last run", bar.theme.err, "open ${shell_quote(text_at(latest, "url"))}"))
+        rows.push(popup_row("run", keep_spaces("#${shown_at(latest, "number", "")} · open last run"), bar.theme.err, "open ${shell_quote(text_at(latest, "url"))}"))
         if text_at(latest, "conclusion") == "failure" {
             failed = shown_at(latest, "number", "")
         }
@@ -91,7 +91,7 @@ fn show_ci(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
         rows.push(popup_row("#${shown_at(pull, "number", "")}", title, "", "open ${shell_quote(text_at(pull, "url"))}"))
     }
     draw_popup(bar, "ci", "CI", rows, PopupLook {})
-    show_with_gap("ci", if failed.is_empty() { [] } else { ["label=ci ✗ #$failed"] })
+    show_with_gap("ci", if failed.is_empty() { [] } else { ["label=✗ ci"] })
 }
 
 /// `gh` reads the repository from the working folder.
@@ -106,16 +106,24 @@ fn gh_list(folder: str, args: Vec<str>) -> Vec<std.json.Value> needs { std.sys.P
 
 fn show_containers(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
     let rows: Vec<PopupRow> = []
+    let statuses: Vec<str> = []
     for line in run("docker", ["ps", "--format", "{{.Names}}\t{{.Status}}"]).split("\n") {
         let (name, status) = split_once(line, "\t")
         if !name.is_empty() {
             let word = status.split(" ")[0].clone()
-            rows.push(popup_row(word, name, bar.theme.text, "open -a ${shell_quote(bar.setting("TERMINAL_APP", "Terminal"))}"))
+            statuses.push(status.clone())
+            rows.push(popup_row(word, name, level_color(bar.theme, container_level([status])), "open -a ${shell_quote(bar.setting("TERMINAL_APP", "Terminal"))}"))
         }
     }
     let count = rows.len()
     draw_popup(bar, "docker", "DOCKER", rows, PopupLook {})
-    show_with_gap("docker", if count == 0 { [] } else { ["label=$count"] })
+    let level = container_level(statuses)
+    let picture = play_reel(bar, "docker", whale_reel(bar, count, level, save_level(bar, "docker", level)))
+    let shown: Vec<str> = if count == 0 { [] } else { ["label=$count"] }
+    if count > 0 && !picture.is_empty() {
+        shown.push(picture)
+    }
+    show_with_gap("docker", shown)
 }
 
 /// `text` around the first `separator`; all of it on the left when there is none.

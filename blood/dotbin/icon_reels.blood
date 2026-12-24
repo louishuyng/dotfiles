@@ -1,0 +1,270 @@
+/// What each icon plays for a state. A frame's name holds everything it depends on.
+namespace dotbin
+
+const BLINKS: u64 = 5
+/// Frames of the spider's stride.
+const STRIDE: u64 = 8
+
+/// Three seconds of a badge that blinks, for a level that has just become one to act on.
+fn blinking(bar: Bar, name: str, draw: (bool) -> Plate) -> Vec<Step> needs { std.sys.Fs } {
+    let marked = icon_frame(bar, name) { => draw(true) }
+    let bare = icon_frame(bar, "${name}_bare") { => draw(false) }
+    let steps: Vec<Step> = []
+    for _ in 0..BLINKS {
+        steps.push(Step { picture: marked.clone(), ms: 2 * GRID_MS })
+        steps.push(Step { picture: bare.clone(), ms: GRID_MS })
+    }
+    steps
+}
+
+/// Three strides, and then a rest, which costs far less than a constant walk.
+fn spider_reel(bar: Bar) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let steps: Vec<Step> = []
+    for i in 0..3 * STRIDE {
+        let at = i % STRIDE
+        steps.push(Step { picture: icon_frame(bar, "spider_$at") { => spider_icon(light, at.to_f64() / STRIDE.to_f64()) }, ms: GRID_MS / 2 })
+    }
+    steps.push(Step { picture: icon_frame(bar, "spider_rest") { => spider_icon(light, -1.0) }, ms: 30 * GRID_MS })
+    Reel { steps: steps }
+}
+
+fn cursor_reel(bar: Bar) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let lit = icon_frame(bar, "cursor_on") { => cursor_icon(light, true) }
+    let dark = icon_frame(bar, "cursor_off") { => cursor_icon(light, false) }
+    Reel { steps: [Step { picture: lit, ms: 6 * GRID_MS }, Step { picture: dark, ms: 4 * GRID_MS }] }
+}
+
+/// Frames until the reels' three spokes look the same again.
+const CASSETTE_TURNS: u64 = 4
+
+/// The reels of the cassette turn while music plays.
+fn cassette_reel(bar: Bar, plays: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let steps: Vec<Step> = []
+    for i in 0..if plays { CASSETTE_TURNS } else { 1 } {
+        let turn = i.to_f64() / CASSETTE_TURNS.to_f64() * TAU / 3.0
+        steps.push(Step { picture: icon_frame(bar, "cassette_$i") { => cassette_icon(light, turn) }, ms: 2 * GRID_MS })
+    }
+    Reel { steps: steps }
+}
+
+fn play_button_reel(bar: Bar, plays: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    still(icon_frame(bar, if plays { "pause" } else { "play" }) { => play_icon(light, plays) })
+}
+
+/// The speaker's rings come out again on every change of volume.
+fn speaker_reel(bar: Bar, level: i64, muted: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let waves = if muted { 0 } else { speaker_waves(level) }
+    let first: Vec<Step> = []
+    for i in 0..waves {
+        first.push(Step { picture: icon_frame(bar, "speaker_$i") { => speaker_icon(light, i, false) }, ms: GRID_MS / 2 })
+    }
+    let name = if muted { "speaker_muted" } else { "speaker_$waves" }
+    let reel = reel_after(first, [Step { picture: icon_frame(bar, name) { => speaker_icon(light, waves, muted) }, ms: GRID_MS }])
+    reel.tag = "$level $muted"
+    reel
+}
+
+fn gauge_reel(bar: Bar, level: i64, muted: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let lit = if muted { 0 } else { ((std.num.clamp(level, 0, 100) + 19) / 20).to_u64() }
+    still(icon_frame(bar, "gauge_$lit") { => gauge_icon(light, lit) })
+}
+
+/// The app's own icon, uncovered from the top.
+fn app_reel(bar: Bar, app: str, bundle: str) -> Reel needs { std.sys.Fs, std.sys.Process } {
+    let light = bar.theme.light
+    let name = "app_${short_hash("$app $bundle")}"
+    let pixels = if stat_target("${bar.cache}/icons/${if light { "light" } else { "dark" }}/$name.png").is_some() || bundle.is_empty() {
+        ""
+    } else {
+        run_within(bar.barkit(), ["appicon", bundle.clone()], 3) ?? ""
+    }
+    let partly = icon_frame(bar, "${name}_1") { => app_icon(light, pixels, 0.35) }
+    let mostly = icon_frame(bar, "${name}_2") { => app_icon(light, pixels, 0.75) }
+    let whole = icon_frame(bar, name) { => app_icon(light, pixels, 1.0) }
+    reel_after([Step { picture: partly, ms: GRID_MS / 2 }, Step { picture: mostly, ms: GRID_MS / 2 }], [Step { picture: whole, ms: GRID_MS }])
+}
+
+/// How long the heart rests between beats: the busier the machine, the shorter.
+fn heart_pause(cpu: i64) -> i64 {
+    if cpu >= 90 { 200 } else if cpu >= 70 { 600 } else if cpu >= 50 { 1000 } else if cpu >= 20 { 1400 } else { 2000 }
+}
+
+/// `tenths` of the heart are full.
+fn heart_reel(bar: Bar, level: i64, tenths: u64, cpu: i64, fresh: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let filled = tenths.to_f64() / 10.0
+    let name = "heart_${level}_$tenths"
+    let first = if fresh { blinking(bar, name) { mark => heart_icon(light, level, filled, 1.0, mark) } } else { [] }
+    let rest = icon_frame(bar, name) { => heart_icon(light, level, filled, 1.0, level > 0) }
+    let beat = icon_frame(bar, "${name}_beat") { => heart_icon(light, level, filled, 1.07, level > 0) }
+    reel_after(first, [
+        Step { picture: rest.clone(), ms: heart_pause(cpu) }
+        Step { picture: beat.clone(), ms: GRID_MS }
+        Step { picture: rest, ms: GRID_MS }
+        Step { picture: beat, ms: GRID_MS }
+    ])
+}
+
+/// Where the eye looks as it reads a line.
+const EYE_LOOKS: [f64; 4] = [-8.0, -3.0, 3.0, 8.0]
+
+fn eye_reel(bar: Bar, state: str, fresh: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let steps: Vec<Step> = []
+    let first: Vec<Step> = []
+    match state {
+        "running" => {
+            for i in 0..2 * EYE_LOOKS.len() {
+                let at = i % EYE_LOOKS.len()
+                steps.push(Step { picture: icon_frame(bar, "eye_run_$at") { => eye_icon(light, "running", 0.8, EYE_LOOKS[at], 0.0, false) }, ms: 2 * GRID_MS })
+            }
+            steps.push(Step { picture: icon_frame(bar, "eye_run_blink") { => eye_icon(light, "running", 0.1, 0.0, 0.0, false) }, ms: GRID_MS })
+        }
+        "blocked" => {
+            if fresh {
+                first = blinking(bar, "eye_blocked_0") { mark => eye_icon(light, "blocked", 1.08, 0.0, 0.0, mark) }
+            }
+            for i in 0..2u64 {
+                steps.push(Step { picture: icon_frame(bar, "eye_blocked_$i") { => eye_icon(light, "blocked", 1.08, 0.0, i.to_f64(), true) }, ms: 2 * GRID_MS })
+            }
+        }
+        "stalled" => steps.push(Step { picture: icon_frame(bar, "eye_stalled") { => eye_icon(light, "stalled", 0.38, 0.0, 0.0, true) }, ms: GRID_MS })
+        "idle" => for (i, breath) in [(0i64, -1.0f64), (1, 0.0), (2, 1.0), (1, 0.0)] {
+            steps.push(Step { picture: icon_frame(bar, "eye_idle_$i") { => shut_eye_icon(light, breath) }, ms: 5 * GRID_MS })
+        }
+        _ => return still(icon_frame(bar, "eye_idle_1") { => shut_eye_icon(light, 0.0) })
+    }
+    if bar.setting("PILO_ANIM", "1") == "0" { still(steps[0].picture) } else { reel_after(first, steps) }
+}
+
+const BUBBLE_FRAMES: u64 = 8
+
+/// The syringe bubbles while the Mac charges, and its plunger gives a push when the charge changes.
+fn syringe_reel(bar: Bar, percent: i64, level: i64, charging: bool, fresh: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let name = "syringe_${percent}_$level"
+    let share = percent.to_f64()
+    let steps: Vec<Step> = []
+    if charging {
+        for i in 0..BUBBLE_FRAMES {
+            let along = i.to_f64() / BUBBLE_FRAMES.to_f64()
+            steps.push(Step { picture: icon_frame(bar, "${name}_c$i") { => syringe_icon(light, share, level, .Some(along), false) }, ms: 2 * GRID_MS })
+        }
+        return Reel { steps: steps }
+    }
+    let first: Vec<Step> = []
+    if fresh {
+        first = blinking(bar, name) { mark => syringe_icon(light, share, level, .None, mark) }
+    } else {
+        for (i, push) in [(0i64, 6.0f64), (1, 2.0)] {
+            let pushed = std.f64.min(share + push, 100.0)
+            first.push(Step { picture: icon_frame(bar, "${name}_p$i") { => syringe_icon(light, pushed, level, .None, level > 0) }, ms: GRID_MS })
+        }
+    }
+    reel_after(first, [Step { picture: icon_frame(bar, name) { => syringe_icon(light, share, level, .None, level > 0) }, ms: GRID_MS }])
+}
+
+/// The mark of Claude, Codex or Grok, `used` percent full. One about to run out drips.
+fn mark_reel(bar: Bar, brand: str, used: i64, level: i64, fresh: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let (art, frame) = match brand {
+        "claude" => (CLAUDE_MARK, MARK)
+        "codex" => (CODEX_MARK, MARK)
+        _ => (GROK_MARK, DISC_MARK)
+    }
+    let marked = level > 0
+    let name = "${brand}_${used}_$level"
+    let first: Vec<Step> = []
+    if fresh {
+        first = blinking(bar, name) { mark => mark_icon(light, frame, art, used, level, 0.0, .None, mark) }
+    } else {
+        for (i, tilt) in [(0i64, 2.0f64), (1, -1.0)] {
+            first.push(Step { picture: icon_frame(bar, "${name}_t$i") { => mark_icon(light, frame, art, used, level, tilt, .None, marked) }, ms: GRID_MS })
+        }
+    }
+    let rest = Step { picture: icon_frame(bar, name) { => mark_icon(light, frame, art, used, level, 0.0, .None, marked) }, ms: 5 * GRID_MS }
+    let steps: Vec<Step> = []
+    if level == 2 {
+        for i in 0..4u64 {
+            steps.push(Step { picture: icon_frame(bar, "${name}_d$i") { => mark_icon(light, frame, art, used, level, 0.0, .Some(i.to_f64() / 3.0), marked) }, ms: GRID_MS })
+        }
+    }
+    steps.push(rest)
+    reel_after(first, steps)
+}
+
+/// The tower of a connected Mac sends three waves, one when the signal is worth watching, none without a network.
+fn tower_reel(bar: Bar, level: i64, connected: bool, fresh: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let marked = level > 0
+    let waves: u64 = if !connected { 0 } else if level == 0 { 3 } else { 1 }
+    let name = "tower_${level}_$waves"
+    let first: Vec<Step> = []
+    if fresh {
+        first = blinking(bar, name) { mark => tower_icon(light, level, waves, mark) }
+    } else {
+        for i in 0..waves {
+            first.push(Step { picture: icon_frame(bar, "tower_${level}_${i}_up") { => tower_icon(light, level, i, marked) }, ms: GRID_MS })
+        }
+    }
+    reel_after(first, [Step { picture: icon_frame(bar, name) { => tower_icon(light, level, waves, marked) }, ms: GRID_MS }])
+}
+
+/// The waves go out one after another while the Mac looks for networks.
+fn seeking_reel(bar: Bar) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let steps: Vec<Step> = []
+    for i in 0..4u64 {
+        steps.push(Step { picture: icon_frame(bar, "tower_seek_$i") { => tower_icon(light, 0, i, false) }, ms: 2 * GRID_MS })
+    }
+    Reel { steps: steps }
+}
+
+/// Docker's whale rolls when the number of containers changes.
+fn whale_reel(bar: Bar, count: u64, level: i64, fresh: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let marked = level > 0
+    let name = "whale_$level"
+    let first: Vec<Step> = []
+    if fresh {
+        first = blinking(bar, name) { mark => whale_icon(light, level, 0.0, mark) }
+    } else if level < 2 {
+        for i in 1..11u64 {
+            let swing = ring(i.to_f64() / 5.0, 6.0, 1.3) * 0.2
+            first.push(Step { picture: icon_frame(bar, "${name}_$i") { => whale_icon(light, level, swing, marked) }, ms: GRID_MS })
+        }
+    }
+    let reel = reel_after(first, [Step { picture: icon_frame(bar, name) { => whale_icon(light, level, 0.0, marked) }, ms: GRID_MS }])
+    reel.tag = "$count"
+    reel
+}
+
+/// The anchor drops when a server starts to listen, and is roped to it.
+fn anchor_reel(bar: Bar, live: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let first: Vec<Step> = []
+    for (i, above) in [(0i64, 8.0f64), (1, 3.0)] {
+        first.push(Step { picture: icon_frame(bar, "anchor_drop_$i") { => anchor_icon(light, false, above) }, ms: GRID_MS / 2 })
+    }
+    reel_after(if live { first } else { [] }, [Step { picture: icon_frame(bar, "anchor_$live") { => anchor_icon(light, live, 0.0) }, ms: GRID_MS }])
+}
+
+/// The links of Tailscale's chain slide into each other, or apart.
+fn chain_reel(bar: Bar, on: bool) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let half = icon_frame(bar, "chain_half") { => chain_icon(light, false, 11.0) }
+    let rest = icon_frame(bar, "chain_$on") { => chain_icon(light, on, if on { 9.0 } else { 13.0 }) }
+    reel_after([Step { picture: half, ms: GRID_MS }], [Step { picture: rest, ms: GRID_MS }])
+}
+
+/// `hour` of the day is how much of the blood has run through.
+fn hourglass_reel(bar: Bar, hour: i64) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    still(icon_frame(bar, "hourglass_$hour") { => hourglass_icon(light, hour.to_f64() / 23.0) })
+}

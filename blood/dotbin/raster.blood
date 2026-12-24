@@ -1,0 +1,387 @@
+/// Shapes with soft edges on a small plate, and the engraver's screen that turns a plate into a bar
+/// icon: smooth edges and light, with shadows cut into hairlines.
+///
+/// A shape is a list of closed outlines; where they overlap it stays filled.
+namespace dotbin
+
+const TAU: f64 = 6.283185307179586
+/// Rows a pixel is cut into to measure how much of it a shape covers.
+const CUTS: u64 = 8
+/// Points an icon's picture is high; what it shows sits in the middle.
+const PICTURE_HEIGHT: i64 = 28
+/// Points of a picture to the right of its icon, where a badge may reach.
+const OVERHANG: i64 = 2
+/// Values under this are in shadow, where the hairlines start.
+const SHADE: f64 = 0.62
+/// Under this it is solid ink, which is not shaded.
+const SOLID: f64 = 0.15
+/// How much of the darkest shadow a hairline takes away.
+const HAIRLINE: f64 = 0.55
+
+/// Grey engraving, blood, and the gold of a warning. Paper turns over on a light bar.
+@derive(Copy, Eq)
+enum Ink {
+    Paper
+    Red
+    Gold
+}
+
+/// Values are brightness, from 0 to 255.
+enum Paint {
+    Flat(Ink, f64)
+    /// Centre, radius, and the values at the centre and the edge.
+    Glow(Ink, (f64, f64), f64, f64, f64)
+    /// Evenly spaced values along a line.
+    Slope(Ink, (f64, f64), (f64, f64), Vec<f64>)
+}
+
+enum Blend {
+    Over
+    /// Takes away what is there.
+    Cut
+    /// Draws only on what is there.
+    Atop
+}
+
+/// x' = a·x + c·y + e and y' = b·x + d·y + f.
+@derive(Copy)
+struct Transform {
+    a: f64 = 1.0
+    b: f64 = 0.0
+    c: f64 = 0.0
+    d: f64 = 1.0
+    e: f64 = 0.0
+    f: f64 = 0.0
+}
+
+@derive(Copy)
+struct Dab {
+    ink: Ink
+    value: f64
+    alpha: f64
+}
+
+struct Plate {
+    width: u64
+    height: u64
+    dabs: Vec<Dab>
+    light: bool
+    place: Transform
+    /// How much of each pixel may be drawn on; empty for all of it.
+    mask: Vec<f64>
+    /// Paper is printed in dark blood: the whole icon says act now.
+    alarm: bool = false
+}
+
+/// What of a drawing shows on the bar, in its own units. Gaps are measured from this, not from the
+/// drawing's margins, so all of them look equal.
+@derive(Copy)
+struct Frame {
+    left: f64
+    width: f64
+    /// The height that goes to the middle of the bar.
+    middle: f64
+    /// Points that `width` takes on the bar.
+    points: i64
+}
+
+/// A plate for the icon in `frame`, at a level of 0 to 2.
+fn icon_plate(frame: Frame, light: bool, level: i64) -> Plate {
+    let p = pixel_plate(((frame.points + OVERHANG) * 2).to_u64(), (PICTURE_HEIGHT * 2).to_u64(), light)
+    let scale = (frame.points * 2).to_f64() / frame.width
+    p.place = Transform { a: scale, d: scale, e: -frame.left * scale, f: PICTURE_HEIGHT.to_f64() - frame.middle * scale }
+    p.alarm = level == 2
+    p
+}
+
+/// A plate drawn on in pixels.
+fn pixel_plate(width: u64, height: u64, light: bool) -> Plate {
+    let dabs: Vec<Dab> = []
+    for _ in 0..width * height {
+        dabs.push(Dab { ink: .Paper, value: 0.0, alpha: 0.0 })
+    }
+    Plate { width: width, height: height, dabs: dabs, light: light, place: Transform {}, mask: [] }
+}
+
+fn Transform.at(p: Transform, spot: (f64, f64)) -> (f64, f64) {
+    (p.a * spot.0 + p.c * spot.1 + p.e, p.b * spot.0 + p.d * spot.1 + p.f)
+}
+
+/// Pixels to a unit.
+fn Plate.scale(p: Plate) -> f64 {
+    (p.place.a * p.place.d - p.place.b * p.place.c).abs().sqrt()
+}
+
+fn Plate.move_by(mut p: Plate, x: f64, y: f64) {
+    let (e, f) = p.place.at((x, y))
+    p.place.e = e
+    p.place.f = f
+}
+
+fn Plate.turn_by(mut p: Plate, angle: f64) {
+    let m = p.place
+    let (s, c) = (angle.sin(), angle.cos())
+    p.place = Transform { a: m.a * c + m.c * s, b: m.b * c + m.d * s, c: m.c * c - m.a * s, d: m.d * c - m.b * s, e: m.e, f: m.f }
+}
+
+fn Plate.stretch(mut p: Plate, x: f64, y: f64) {
+    let m = p.place
+    p.place = Transform { a: m.a * x, b: m.b * x, c: m.c * y, d: m.d * y, e: m.e, f: m.f }
+}
+
+fn unit(x: f64) -> f64 {
+    std.num.clamp(x, 0.0, 1.0)
+}
+
+/// Part of an ellipse as points.
+fn arc(x: f64, y: f64, rx: f64, ry: f64, from: f64, to: f64) -> Vec<(f64, f64)> {
+    let points: Vec<(f64, f64)> = []
+    let steps: u64 = 28
+    for i in 0..steps + 1 {
+        let angle = from + (to - from) * i.to_f64() / steps.to_f64()
+        points.push((x + rx * angle.cos(), y + ry * angle.sin()))
+    }
+    points
+}
+
+fn oval(x: f64, y: f64, rx: f64, ry: f64) -> Vec<Vec<(f64, f64)>> {
+    [arc(x, y, rx, ry, 0.0, TAU)]
+}
+
+fn round_box(x: f64, y: f64, width: f64, height: f64, radius: f64) -> Vec<Vec<(f64, f64)>> {
+    let points: Vec<(f64, f64)> = []
+    let (left, top, right, bottom) = (x + radius, y + radius, x + width - radius, y + height - radius)
+    let corners: Vec<(f64, f64, f64)> = [(right, bottom, 0.0), (left, bottom, 1.0), (left, top, 2.0), (right, top, 3.0)]
+    for (cx, cy, quarter) in corners {
+        for i in 0..7u64 {
+            let angle = (quarter + i.to_f64() / 6.0) * TAU / 4.0
+            points.push((cx + radius * angle.cos(), cy + radius * angle.sin()))
+        }
+    }
+    [points]
+}
+
+fn bar_box(x: f64, y: f64, width: f64, height: f64) -> Vec<Vec<(f64, f64)>> {
+    [[(x, y), (x + width, y), (x + width, y + height), (x, y + height)]]
+}
+
+/// A curve from `a` to `d` pulled towards `b` and `c`.
+fn curve(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> Vec<(f64, f64)> {
+    let points: Vec<(f64, f64)> = []
+    for i in 0..15u64 {
+        let t = i.to_f64() / 14.0
+        let u = 1.0 - t
+        let (p, q, r, s) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+        points.push((p * a.0 + q * b.0 + r * c.0 + s * d.0, p * a.1 + q * b.1 + r * c.1 + s * d.1))
+    }
+    points
+}
+
+/// A curve with one control point.
+fn bow(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> Vec<(f64, f64)> {
+    let first = (a.0 + (b.0 - a.0) * 2.0 / 3.0, a.1 + (b.1 - a.1) * 2.0 / 3.0)
+    let second = (c.0 + (b.0 - c.0) * 2.0 / 3.0, c.1 + (b.1 - c.1) * 2.0 / 3.0)
+    curve(a, first, second, c)
+}
+
+fn joined(first: Vec<(f64, f64)>, second: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let points = first.clone()
+    for spot in second {
+        points.push(spot)
+    }
+    points
+}
+
+/// A line with round ends and corners: one capsule for each stretch.
+fn stroke(points: Vec<(f64, f64)>, width: f64) -> Vec<Vec<(f64, f64)>> {
+    let shape: Vec<Vec<(f64, f64)>> = []
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        let along = (b.1 - a.1).atan2(b.0 - a.0)
+        let radius = width / 2.0
+        let quarter = TAU / 4.0
+        shape.push(joined(arc_tip(b, radius, along - quarter), arc_tip(a, radius, along + quarter)))
+    }
+    shape
+}
+
+/// Half a circle from `angle` on.
+fn arc_tip(centre: (f64, f64), radius: f64, angle: f64) -> Vec<(f64, f64)> {
+    let points: Vec<(f64, f64)> = []
+    for i in 0..9u64 {
+        let at = angle + TAU / 2.0 * i.to_f64() / 8.0
+        points.push((centre.0 + radius * at.cos(), centre.1 + radius * at.sin()))
+    }
+    points
+}
+
+/// The outline of a shape as a line.
+fn rim(shape: Vec<Vec<(f64, f64)>>, width: f64) -> Vec<Vec<(f64, f64)>> {
+    let points = shape[0].clone()
+    points.push(points[0])
+    stroke(points, width)
+}
+
+/// How much of each pixel `shape` covers.
+fn Plate.coverage(p: Plate, shape: Vec<Vec<(f64, f64)>>) -> Vec<f64> {
+    let cover: Vec<f64> = []
+    for _ in 0..p.width * p.height {
+        cover.push(0.0)
+    }
+    let edges: Vec<((f64, f64), (f64, f64))> = []
+    for outline in shape {
+        for i in 0..outline.len() {
+            let from = p.place.at(outline[i])
+            let to = p.place.at(outline[(i + 1) % outline.len()])
+            if from.1 != to.1 {
+                edges.push((from, to))
+            }
+        }
+    }
+    for row in 0..p.height * CUTS {
+        let y = (row.to_f64() + 0.5) / CUTS.to_f64()
+        let crossings: Vec<(f64, i64)> = []
+        for (from, to) in edges {
+            if (from.1 <= y) != (to.1 <= y) {
+                crossings.push((from.0 + (to.0 - from.0) * (y - from.1) / (to.1 - from.1), if from.1 < to.1 { 1 } else { -1 }))
+            }
+        }
+        crossings.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+        let depth: i64 = 0
+        for i in 0..crossings.len() {
+            depth += crossings[i].1
+            if depth != 0 && i + 1 < crossings.len() {
+                p.cover_span(mut cover, row / CUTS, crossings[i].0, crossings[i + 1].0)
+            }
+        }
+    }
+    cover
+}
+
+fn Plate.cover_span(p: Plate, mut cover: Vec<f64>, row: u64, from: f64, to: f64) {
+    let left = std.num.clamp(from, 0.0, p.width.to_f64())
+    let right = std.num.clamp(to, 0.0, p.width.to_f64())
+    let x = left.to_u64()
+    while x < p.width && x.to_f64() < right {
+        let part = std.f64.min(right, x.to_f64() + 1.0) - std.f64.max(left, x.to_f64())
+        cover[row * p.width + x] = cover[row * p.width + x] + part / CUTS.to_f64()
+        x += 1
+    }
+}
+
+/// Keeps what follows inside `shape`, until the mask is emptied.
+fn Plate.keep_inside(mut p: Plate, shape: Vec<Vec<(f64, f64)>>) {
+    p.mask = p.coverage(shape)
+}
+
+fn values_at(values: Vec<f64>, share: f64) -> f64 {
+    let place = unit(share) * (values.len() - 1).to_f64()
+    let i = std.num.min(place.to_u64(), values.len() - 1)
+    let next = std.num.min(i + 1, values.len() - 1)
+    values[i] + (values[next] - values[i]) * (place - i.to_f64())
+}
+
+fn Plate.shade_at(p: Plate, paint: Paint, x: f64, y: f64) -> (Ink, f64) {
+    match paint {
+        .Flat(ink, value) => (ink, value)
+        .Glow(ink, centre, radius, inner, outer) => {
+            let at = p.place.at(centre)
+            let away = ((x - at.0) * (x - at.0) + (y - at.1) * (y - at.1)).sqrt()
+            (ink, inner + (outer - inner) * unit(away / (radius * p.scale())))
+        }
+        .Slope(ink, from, to, values) => {
+            let (a, b) = (p.place.at(from), p.place.at(to))
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+            (ink, values_at(values, ((x - a.0) * dx + (y - a.1) * dy) / (dx * dx + dy * dy)))
+        }
+    }
+}
+
+fn Plate.draw(mut p: Plate, shape: Vec<Vec<(f64, f64)>>, paint: Paint, blend: Blend) {
+    let cover = p.coverage(shape)
+    for i in 0..cover.len() {
+        let share = unit(cover[i]) * if p.mask.is_empty() { 1.0 } else { unit(p.mask[i]) }
+        if share <= 0.0 {
+            continue
+        }
+        let old = p.dabs[i]
+        if blend is .Cut {
+            p.dabs[i].alpha = old.alpha * (1.0 - share)
+            continue
+        }
+        let (ink, value) = p.shade_at(paint, (i % p.width).to_f64() + 0.5, (i / p.width).to_f64() + 0.5)
+        let added = share * if blend is .Atop { old.alpha } else { 1.0 }
+        let alpha = added + old.alpha * (1.0 - share)
+        if alpha > 0.0 {
+            // The edge between two inks belongs to the one that covers more of the pixel.
+            let part = added / alpha
+            let keeps = part < 0.5 && old.ink != ink
+            p.dabs[i] = Dab { ink: if keeps { old.ink } else { ink }, value: old.value + (value - old.value) * part, alpha: alpha }
+        }
+    }
+}
+
+fn Plate.fill(mut p: Plate, shape: Vec<Vec<(f64, f64)>>, paint: Paint) {
+    p.draw(shape, paint, .Over)
+}
+
+fn Plate.cut(mut p: Plate, shape: Vec<Vec<(f64, f64)>>) {
+    p.draw(shape, .Flat(.Paper, 0.0), .Cut)
+}
+
+/// A small ball, lit from the upper left.
+fn Plate.bead(mut p: Plate, x: f64, y: f64, radius: f64, bright: f64, ink: Ink) {
+    p.fill(oval(x, y, radius, radius), .Glow(ink, (x - radius * 0.35, y - radius * 0.4), radius * 1.6, bright, bright * 0.35))
+}
+
+/// Liquid in `shape`, `share` of the way up from `bottom` to `top`.
+fn Plate.pour(mut p: Plate, shape: Vec<Vec<(f64, f64)>>, ink: Ink, top: f64, bottom: f64, share: f64) {
+    let edge = bottom - (bottom - top) * share
+    p.keep_inside(shape)
+    p.fill([joined(bow((0.0, edge + 1.0), (24.0, edge - 1.5), (100.0, edge + 1.0)), [(100.0, 100.0), (0.0, 100.0)])], .Slope(ink, (8.0, top), (40.0, bottom), [235.0, 180.0, 110.0]))
+    p.fill(stroke([(2.0, edge + 0.6), (46.0, edge + 0.6)], 1.0), .Flat(ink, 255.0))
+    p.mask = []
+}
+
+/// A line of one tone.
+fn Plate.line(mut p: Plate, points: Vec<(f64, f64)>, width: f64, ink: Ink, value: f64) {
+    p.fill(stroke(points, width), .Flat(ink, value))
+}
+
+/// Grey that keeps its contrast with the bar on both themes.
+fn Plate.quiet(p: Plate, value: f64) -> Paint {
+    .Flat(.Paper, if p.light { 255.0 - value } else { value })
+}
+
+fn rgb(red: u32, green: u32, blue: u32) -> u32 {
+    0xFF000000 | (red << 16) | (green << 8) | blue
+}
+
+/// Shadow, middle and highlight of an ink, from https://blood-lang.org.
+fn ink_ramp(ink: Ink, light: bool, alarm: bool) -> (u32, u32, u32) {
+    match ink {
+        .Paper if alarm => if light { (rgb(74, 6, 18), rgb(150, 16, 38), rgb(196, 44, 66)) } else { (rgb(56, 6, 16), rgb(150, 18, 40), rgb(208, 40, 64)) }
+        .Paper => if light { (rgb(16, 16, 16), rgb(84, 82, 80), rgb(150, 147, 143)) } else { (rgb(44, 43, 42), rgb(164, 162, 158), rgb(250, 249, 245)) }
+        .Red => if light { (rgb(96, 6, 22), rgb(196, 22, 48), rgb(230, 70, 90)) } else { (rgb(92, 8, 24), rgb(220, 31, 58), rgb(242, 62, 86)) }
+        .Gold => if light { (rgb(112, 74, 4), rgb(176, 118, 10), rgb(204, 150, 44)) } else { (rgb(96, 74, 28), rgb(214, 178, 96), rgb(250, 228, 170)) }
+    }
+}
+
+/// The plate as pixels: tones run smoothly, and every other row is thinned where they are in shadow.
+fn Plate.print(p: Plate) -> Picture {
+    let picture = blank_picture(p.width, p.height)
+    for y in 0..p.height {
+        for x in 0..p.width {
+            let dab = p.dabs[y * p.width + x]
+            let value = unit(dab.value / 255.0)
+            let (shadow, middle, highlight) = ink_ramp(dab.ink, p.light, p.alarm)
+            let color = if value < 0.6 { mix_colors(shadow, middle, value / 0.6) } else { mix_colors(middle, highlight, (value - 0.6) / 0.4) }
+            let cut = if y % 2 == 1 && value > SOLID { HAIRLINE * unit((SHADE - value) / SHADE * 1.6) } else { 0.0 }
+            let alpha = (unit(dab.alpha) * (1.0 - cut) * 255.0).round_ties_even().to_u32()
+            if alpha > 0 {
+                picture.paint(x, y, (color & 0xFFFFFF) | (alpha << 24))
+            }
+        }
+    }
+    picture
+}

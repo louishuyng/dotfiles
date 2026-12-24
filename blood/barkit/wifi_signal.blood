@@ -1,0 +1,15 @@
+/// The strength of the current Wi-Fi network. Unlike its name, macOS gives this without the Location permission.
+namespace barkit
+
+extern service WifiSignal {
+    @objc("sharedWiFiClient") fn client(class: Obj) -> Obj
+    @objc("interface") fn card(client: Obj) -> Option<Obj>
+    @objc("rssiValue") fn strength(card: Obj) -> i64
+}
+
+/// `signal`: dBm, or 0 without a network.
+fn wifi_signal() -> u8 needs { Foundation, WifiSignal, std.sys.Stdio } {
+    let client = WifiSignal.client(framework_class(c"/System/Library/Frameworks/CoreWLAN.framework/CoreWLAN", "CWWiFiClient"))
+    print("${if WifiSignal.card(client) is .Some(card) { WifiSignal.strength(card) } else { 0 }}\n")
+    0
+}

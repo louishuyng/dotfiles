@@ -24,37 +24,15 @@ struct Output {
     connected: bool
 }
 
-fn volume_glyph(volume: Volume) -> str {
-    if volume.kind == "bluetooth" {
-        if volume.muted { "\u{F07CE}" } else { GLYPH_HEADPHONES }
-    } else if volume.muted {
-        GLYPH_MUTED
-    } else if volume.level <= 33 {
-        "\u{F057F}"
-    } else if volume.level <= 66 {
-        "\u{F0580}"
-    } else {
-        "\u{F057E}"
-    }
-}
-
-/// Five gauge cells, each worth 20 % and lit from its first point.
-fn set_gauge(mut args: Vec<str>, name: str, level: i64, lit: str, unlit: str) {
-    for i in 1..6i64 {
-        let color = if i <= (level + 19) / 20 { lit } else { unlit }
-        set(mut args, "$name.$i", ["background.color=$color"])
-    }
-}
-
 fn has_slider() -> bool needs { std.sys.Process } {
     !run("sketchybar", ["--query", "vol.slider"]).trim().is_empty()
 }
 
-fn draw_volume(bar: Bar, volume: Volume) needs { std.sys.Process } {
+fn draw_volume(bar: Bar, volume: Volume) needs { std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
     let args: Vec<str> = []
-    set(mut args, "vol", ["icon=${volume_glyph(volume)}", "icon.color=${if volume.muted { colors.text3 } else { colors.text2 }}"])
-    set_gauge(mut args, "vol", volume.level, colors.text, colors.line)
+    set_reel(mut args, bar, "vol", speaker_reel(bar, volume.level, volume.muted))
+    set_reel(mut args, bar, "vol.gauge", gauge_reel(bar, volume.level, volume.muted))
     if has_slider() {
         let color = if volume.muted { colors.text3 } else { colors.text }
         let text = if volume.muted { "off" } else { "${volume.level}%" }

@@ -1,0 +1,109 @@
+namespace dotbin
+
+test "a level rises at once and falls only past the slack" {
+    assert next_level(0, 80, 80, 95) == 1
+    assert next_level(0, 95, 80, 95) == 2
+    assert next_level(2, 91, 80, 95) == 2
+    assert next_level(2, 89, 80, 95) == 1
+    assert next_level(1, 76, 80, 95) == 1
+    assert next_level(1, 74, 80, 95) == 0
+    assert next_level(2, 10, 80, 95) == 0
+}
+
+test "the battery warns at 20 and 10 percent, and never on power" {
+    assert (battery_level(0, 21, false), battery_level(0, 20, false), battery_level(0, 11, false), battery_level(0, 10, false)) == (0, 1, 1, 2)
+    assert battery_level(2, 5, true) == 0
+}
+
+test "the signal warns below -67 dBm and is lost below -75" {
+    assert (signal_level(0, -67), signal_level(0, -68), signal_level(0, -75), signal_level(0, -76)) == (0, 1, 1, 2)
+}
+
+test "memory follows the three states of macOS" {
+    assert (pressure_level(1), pressure_level(2), pressure_level(4), pressure_level(0)) == (0, 1, 2, 0)
+}
+
+test "a plan is worth watching at 80 percent, or when it runs ahead of its window" {
+    assert (usage_level("79", "90"), usage_level("80", "90"), usage_level("95", "99")) == (0, 1, 2)
+    assert usage_level("60", "40") == 1
+    assert usage_level("20", "5") == 0
+    assert usage_level(UNKNOWN, "") == 0
+}
+
+test "the worst container decides, and one without a health check is fine" {
+    assert container_level(["Up 36 minutes", "Up 2 hours (healthy)"]) == 0
+    assert container_level(["Up 2 seconds (health: starting)"]) == 1
+    assert container_level(["Restarting (1) 5 seconds ago", "Up 3 minutes (unhealthy)"]) == 2
+}
+
+test "a CPU spike is no news until it lasts three polls" {
+    let once = next_rise(Rise { level: 0 }, 95)
+    let twice = next_rise(once, 72)
+    assert (once.level, twice.level) == (0, 0)
+    // The lowest of the three counts.
+    assert next_rise(twice, 95).level == 1
+    let calm = next_rise(twice, 20)
+    assert (calm.level, calm.polls) == (0, 0)
+}
+
+test "the disk's share comes from its text" {
+    assert disk_percent("750 / 1000 GB · 250 GB free") == 75
+    assert disk_percent("") == 0
+    assert (disk_level(74), disk_level(75), disk_level(90)) == (0, 1, 2)
+}
+
+fn step_of(picture: str) -> Step {
+    Step { picture: picture.clone(), ms: 200 }
+}
+
+test "a reel survives its file" {
+    let reel = reel_after([step_of("/a b.png")], [step_of("/c.png"), step_of("/d.png")])
+    reel.tag = "2"
+    let .Some(back) = parse_reel(reel_text(reel)) else {
+        assert false
+        return
+    }
+    assert (back.loop_from, back.tag, back.steps.len()) == (1, "2", 3)
+    assert back.steps[0].picture == "/a b.png"
+    assert parse_reel("").is_none()
+    assert parse_reel("1\t\n200\t/a.png\n").is_none()
+}
+
+test "the first steps play once and the rest go round" {
+    let reel = reel_after([step_of("a")], [step_of("b"), step_of("c")])
+    assert (next_step(reel, 0), next_step(reel, 1), next_step(reel, 2)) == (1, 2, 1)
+    let playing = take_reel("cpu", still("a"), .None, true, 1050)
+    assert playing.due == NEVER
+}
+
+test "a new reel starts over unless it leads to the same loop" {
+    let old = take_reel("cpu", reel_after([step_of("x")], [step_of("a"), step_of("b")]), .None, true, 1050)
+    assert (old.at, old.due) == (0, 1200)
+    old.at = 2
+    let same = take_reel("cpu", Reel { steps: [step_of("a"), step_of("b")] }, .Some(old.clone()), true, 5000)
+    assert same.at == 2
+    let other = take_reel("cpu", Reel { steps: [step_of("c"), step_of("d")] }, .Some(old), true, 5000)
+    assert (other.at, other.due) == (0, 5200)
+}
+
+test "a frame's drawing takes its points, and its middle is the picture's" {
+    let plate = icon_plate(Frame { left: 4.0, width: 40.0, middle: 10.0, points: 20 }, false, 2)
+    assert (plate.width, plate.height, plate.alarm) == (44, 56, true)
+    assert (plate.place.at((4.0, 10.0)), plate.place.at((44.0, 10.0))) == ((0.0, 28.0), (40.0, 28.0))
+}
+
+test "half a pixel covered is half drawn, and overlaps stay filled" {
+    let plate = pixel_plate(4, 4, false)
+    let cover = plate.coverage([bar_box(0.0, 0.0, 1.5, 4.0)[0].clone(), bar_box(0.5, 0.0, 1.0, 4.0)[0].clone()])
+    assert ((cover[0] * 100.0).to_i64(), (cover[1] * 100.0).to_i64(), (cover[2] * 100.0).to_i64()) == (100, 50, 0)
+}
+
+test "hairlines cut the shadows and leave the light whole" {
+    let plate = pixel_plate(4, 4, false)
+    plate.fill(bar_box(0.0, 0.0, 4.0, 4.0), .Flat(.Red, 50.0))
+    let shadow = plate.print()
+    assert shadow.at(0, 0) >> 24 == 255
+    assert shadow.at(0, 1) >> 24 < 160
+    plate.fill(bar_box(0.0, 0.0, 4.0, 4.0), .Flat(.Red, 250.0))
+    assert plate.print().at(0, 1) >> 24 == 255
+}

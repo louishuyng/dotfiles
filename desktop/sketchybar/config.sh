@@ -10,7 +10,7 @@ BAR_OPACITY=100  # bar opacity % (100 = opaque, 0 = transparent). Run sketchybar
 BAR_BLUR=0       # blur behind the bar (0 = off). macOS 27: with blur on, the bar turns opaque after wake or a monitor change — keep off
 POPUP_OPACITY=85   # popup opacity %
 POPUP_BLUR=20   # popups are redrawn on every open, so no blur problem
-LOGO=golang                                    # logo left of the workspace name (omarchy style): skull (pixel skull in a tactical helmet, eyes flicker on) | hoodie (the same skull in a hood) | loop (DevOps infinity loop) | dolphin (frames in assets/logo/dolphin) | laravel (Laravel mark with a light sweep, frames in assets/logo/laravel) | golang (ettercap icon from Kali, walks left and right, frames in assets/logo/golang). Run sketchybar --reload after changing
+LOGO=spider                                    # logo left of the workspace name (omarchy style): spider (its body is a router, drawn by dotbin; it walks, then rests) | skull (pixel skull in a tactical helmet, eyes flicker on) | hoodie (the same skull in a hood) | loop (DevOps infinity loop) | dolphin (frames in assets/logo/dolphin) | laravel (Laravel mark with a light sweep, frames in assets/logo/laravel) | golang (the old ettercap icon from Kali, frames in assets/logo/golang). Run sketchybar --reload after changing
 TERMINAL_APP="Rex"                      # terminal opened from popups
 CAL_NEXT=0                                    # next-event text on the left island ("10:00 standup +8m"). 0 = off, 1 = on. Separate from the calendar popup
 CAL_WINDOW_MIN=60                             # only events within this many minutes are shown on the bar
@@ -18,9 +18,9 @@ CWD_FILE="$HOME/.cache/sketchybar/cwd"
 WORK_DIR="$HOME"                    # ports popup: shows only servers started under this folder — change it (your projects folder)
 HOLIDAY_CAL="Ngày lễ ở Việt Nam"                              # name of a subscribed holiday calendar in Calendar.app, e.g. "US Holidays" or "대한민국 공휴일"; empty = no holidays
 
-# pilo circle: live agents in Rex as a small pixel character. 0 = off
+# pilo cell: live agents in Rex as an eye. 0 = off
 PILO_ISLAND=1
-PILO_ANIM=1                                   # pilo circle motion. 0 = still image (macOS Reduce Motion also stops it)
+PILO_ANIM=1                                   # the eye moves. 0 = still image (macOS Reduce Motion also stops it)
 
 # auto-maximize new windows (Rectangle, keeping the window gap). 0 = off. Excluded apps are a regex (app names)
 AUTOMAX=0

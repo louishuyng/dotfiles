@@ -27,7 +27,7 @@ fn show_media(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys
 /// A control lights up under the pointer, unless nothing plays and it cannot be pressed.
 fn highlight_control(bar: Bar, item: str, lit: bool) needs { std.sys.Fs, std.sys.Process } {
     if bar.cached("media_state") != "none" {
-        let _ = sketchybar(["--set", item.clone(), "label.color=${if lit { bar.theme.text } else { bar.theme.text3 }}"])
+        let _ = sketchybar(["--set", item.clone(), "background.drawing=${if lit { "on" } else { "off" }}", "background.color=${bar.theme.bg2}"])
     }
 }
 
@@ -58,20 +58,15 @@ fn fill_with(bar: Bar, app: str, title: str) needs { std.sys.Clock, std.sys.Fs, 
 
 fn show_nothing_playing(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
-    stop_loop(bar, "disc")
     fill_with(bar, "media", "—")
     let last = bar.cached("media_last").split("\t")
     let app = last.get_cloned(1) ?? ""
     let resume = if app.is_empty() { "" } else { bar.command("play toggle") }
     let args: Vec<str> = []
     set(mut args, "media", ["update_freq=5", "label.color=${colors.text}"])
-    set(mut args, "media.play", [
-        "label=▶", "label.y_offset=0", "label.color=${if app.is_empty() { colors.line } else { colors.text3 }}", "click_script=$resume",
-    ])
-    for item in ["media.prev", "media.next"] {
-        set(mut args, item, ["label.color=${colors.line}", "click_script="])
-    }
-    set(mut args, "media.disc", ["background.image=${bar.cache}/disc/idle.png"])
+    set(mut args, "media.play", ["click_script=$resume"])
+    set_reel(mut args, bar, "media.play", play_button_reel(bar, false))
+    set_reel(mut args, bar, "media.disc", cassette_reel(bar, false))
     let _ = sketchybar(args)
     let rows: Vec<PopupRow> = [
         popup_row("last", fit(or_dash(last.get_cloned(2) ?? ""), 170.0), colors.text2, "")
@@ -111,29 +106,17 @@ fn show_track(bar: Bar, track: Track, is_open: bool) needs { std.sys.Clock, std.
     let title = bare_title(track.title)
     bar.store("media_last", "${track.state}\t${track.app}\t$title\t${track.artist}\t${track.elapsed}\t${track.duration}\t${track.source}\n")
     let plays = track.state == "playing"
-    if plays {
-        start_loop_once(bar, "disc")
-    } else {
-        stop_loop(bar, "disc")
-    }
     fill_with(bar, track.app, if track.artist.is_empty() { title } else { "$title · ${track.artist}" })
-    let color = if plays { colors.text2 } else { colors.text3 }
     let args: Vec<str> = []
-    if !plays {
-        set(mut args, "media.disc", ["background.image=${bar.cache}/disc/paused.png"])
-    }
+    set_reel(mut args, bar, "media.disc", cassette_reel(bar, plays))
+    set_reel(mut args, bar, "media.play", play_button_reel(bar, plays))
     // The elapsed time shows only in the popup.
     let fast = plays && is_open
     if fast {
         bar.store("media_sig.fast", "")
     }
     set(mut args, "media", ["label.color=${colors.text}", "update_freq=${if fast { 2i64 } else { 5i64 }}"])
-    set(mut args, "media.play", [
-        if plays { "label=❚❚" } else { "label=▶" }, if plays { "label.y_offset=1" } else { "label.y_offset=0" },
-        "label.color=$color", "click_script=${bar.command("play toggle")}",
-    ])
-    set(mut args, "media.prev", ["label.color=$color", "click_script=${bar.command("play prev")}"])
-    set(mut args, "media.next", ["label.color=$color", "click_script=${bar.command("play next")}"])
+    set(mut args, "media.play", ["click_script=${bar.command("play toggle")}"])
     let _ = sketchybar(args)
     draw_popup(bar, "media", "MEDIA", track_rows(bar, track, title), PopupLook { width: MEDIA_WIDTH })
     decorate_track(bar, track)

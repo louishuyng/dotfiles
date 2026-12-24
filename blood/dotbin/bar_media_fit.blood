@@ -4,10 +4,16 @@ namespace dotbin
 /// About 20 Latin characters.
 const TITLE_MAX: i64 = 150
 const TITLE_MIN: i64 = 20
-/// Disc, control, divider, volume and the padding between them.
-const MEDIA_FIXED: i64 = 137
-/// Glyph, gauge and padding: all that shows while nothing plays.
-const VOLUME_ONLY: i64 = 63
+const PLAY_GAP: i64 = DIVIDER_GAP
+const GAUGE_GAP: i64 = 4
+/// What the volume's underline spans.
+const SPEAKER_AND_GAUGE: i64 = SPEAKER.points + GAUGE_GAP + GAUGE.points
+/// Speaker, gauge and padding: all that shows while nothing plays.
+const VOLUME_ONLY: i64 = DIVIDER_GAP + SPEAKER_AND_GAUGE + DIVIDER_GAP
+/// From the island's edge to the title.
+const HIT_WIDTH: i64 = DIVIDER_GAP + CASSETTE.points + TEXT_GAP
+/// Cassette, control, divider, volume and the padding between them.
+const MEDIA_FIXED: i64 = HIT_WIDTH + PLAY_GAP + PLAY.points + DIVIDER_GAP + DIVIDER_WIDTH + VOLUME_ONLY
 const ISLAND_GAP: i64 = 5
 
 struct MediaFit {
@@ -61,12 +67,16 @@ fn fill_media(bar: Bar, title: str, change: Option<LeftChange>) needs { std.sys.
     // Without frames the cells' own padding already keeps the islands apart.
     let between = if bar.setting("BAR_STYLE", "") == "omarchy" { 0 } else { ISLAND_GAP }
     let notch = parse_integer(bar.cached("notch_l")) ?? 785
-    let fit_now = fit_media(left_island_end(bar, growth), notch, text_width(title), between, playing)
+    let left_end = left_island_end(bar, growth)
+    let room = fit_media(left_end, notch, text_width(title), between, playing).title
+    let text = fit(title, room.to_f64())
+    // A shortened title is narrower than its room, which would leave a hole before the control.
+    let fit_now = fit_media(left_end, notch, text_width(text), between, playing)
     let args: Vec<str> = []
     if change is .Some(left) {
         set(mut args, left.item, ["label=${left.text}", "label.width=${left.old_width}"])
-        if !left.icon.is_empty() {
-            args.push("icon=${left.icon}")
+        if !left.picture.is_empty() {
+            args.push(left.picture.clone())
         }
     }
     let shown = if playing { "drawing=on" } else { "drawing=off" }
@@ -75,7 +85,7 @@ fn fill_media(bar: Bar, title: str, change: Option<LeftChange>) needs { std.sys.
     }
     // The volume alone sits far from the notch, where a right-aligned popup would leave the screen.
     set(mut args, "vol.ul", [if playing { "popup.align=right" } else { "popup.align=left" }])
-    set(mut args, "media", ["label=${fit(title, fit_now.title.to_f64())}"])
+    set(mut args, "media", ["label=$text"])
     // A label changed inside --animate draws one blank frame, so a new name applies at once.
     if change.is_none() && !bar.booting && bar.cached("media_iw") != "${fit_now.island}" {
         append(mut args, ["--animate", "tanh", "12"])

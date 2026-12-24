@@ -51,6 +51,8 @@ fn start_bar() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     let bar = load_bar()
     trim_logs()
     forget_last_run(bar)
+    forget_reels(bar)
+    bar.store("motion", if reduces_motion() { "off\n" } else { "on\n" })
     let flat = bar.setting("BAR_STYLE", "") == "omarchy"
     let layout = BarLayout {
         flat: flat
@@ -62,12 +64,11 @@ fn start_bar() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     let _ = sketchybar(["--bar", "y_offset=${bar_offset(layout)}"])
     let _ = sketchybar(["--update"])
     bar.store("displays", "${display_setup()}\n")
-    for name in ["watch-spaces", "watch-media", "watch-rex", "blink"] {
+    for name in ["watch-spaces", "watch-media", "watch-rex"] {
         start_loop(bar, name)
     }
-    start_loop(bar, "cat")
-    if flat {
-        start_loop(bar, "logo")
+    if moves(bar) {
+        start_loop(bar, "reels")
     }
     watch_audio(bar)
     bar.store("ready", "${wall_seconds().to_i64()}\n")
@@ -79,8 +80,6 @@ fn bar_offset(layout: BarLayout) -> i64 {
 
 fn build_bar(bar: Bar, layout: BarLayout) needs { std.sys.Fs, std.sys.Process } {
     let _ = sketchybar(frame_args(bar, layout))
-    draw_pictures(bar)
-    draw_discs(bar)
     let args: Vec<str> = []
     add_defaults(mut args, bar)
     add_events(mut args, bar)
@@ -88,7 +87,7 @@ fn build_bar(bar: Bar, layout: BarLayout) needs { std.sys.Fs, std.sys.Process } 
     add_volume_items(mut args, bar, layout)
     add_media_items(mut args, bar, layout)
     add_right_items(mut args, bar)
-    add_tool_items(mut args, bar)
+    add_tool_items(mut args, bar, layout)
     add_brackets(mut args, bar, layout)
     if layout.flat {
         flatten_items(mut args, bar)
@@ -111,18 +110,6 @@ fn frame_args(bar: Bar, layout: BarLayout) -> Vec<str> {
         "blur_radius=0", "border_width=0", "corner_radius=0", "shadow=off", "margin=${bar_offset(layout)}", "y_offset=$away",
         "padding_left=0", "padding_right=0", "notch_width=${layout.notch_width}", "display=${bar.setting("BAR_DISPLAY", "main")}", "topmost=window",
     ]
-}
-
-/// The spinning disc: eight turns in the accent colour, and one each for paused and idle.
-fn draw_discs(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
-    let folder = "${bar.cache}/disc"
-    let _ = ensure_folder("$folder/play")
-    let _ = ensure_folder("$folder/tmp")
-    let _ = status_of(bar.barkit(), ["discpng", bar.theme.accent.clone(), "18", "8", "$folder/play"])
-    for (name, color) in [("paused", bar.theme.text3.clone()), ("idle", bar.theme.line.clone())] {
-        let _ = status_of(bar.barkit(), ["discpng", color.clone(), "18", "1", "$folder/tmp"])
-        let _ = try std.sys.Fs.rename("$folder/tmp/disc-0.png", "$folder/$name.png")
-    }
 }
 
 /// Each cell runs once, all together. They set only what shows on the bar: popups wait for the update after it.

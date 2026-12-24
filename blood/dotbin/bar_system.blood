@@ -1,4 +1,4 @@
-/// Load of the machine: the cat's pace, the battery gauge and the SYSTEM popup.
+/// Load of the machine: the heart, the battery and the SYSTEM popup.
 namespace dotbin
 
 const DISK_CACHE_SECONDS: f64 = 60.0
@@ -32,6 +32,14 @@ fn disk_text(info: str) -> str {
     "${gigabytes(total - free)} / ${gigabytes(total)} GB · ${gigabytes(free)} GB free"
 }
 
+/// How full the disk is, from the numbers of `disk_text`.
+fn disk_percent(text: str) -> i64 {
+    let fields = words(text)
+    let used = std.num.parse_f64(fields.get_cloned(0) ?? "") ?? 0.0
+    let total = std.num.parse_f64(fields.get_cloned(2) ?? "") ?? 0.0
+    if total > 0.0 { (used / total * 100.0).to_i64() } else { 0 }
+}
+
 fn gigabytes(bytes: f64) -> str {
     std.text.fmt_f64_fixed(bytes / 1e9, 0)
 }
@@ -54,50 +62,50 @@ fn disk_usage(bar: Bar) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Proces
 }
 
 fn show_system(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let colors = bar.theme
     let cpu = cpu_load()
     let memory = memory_load()
-    let battery = parse_battery(run("pmset", ["-g", "batt"]))
-    let level = battery.percent ?? 0
-    bar.store("cat", "$cpu $memory\n")
-    let gauge = if battery.on_ac { colors.accent } else if level <= 20 { colors.err } else { colors.text }
+    let pressure = pressure_level(parse_integer(run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"])) ?? 1)
+    draw_syringe(bar, parse_battery(run("pmset", ["-g", "batt"])))
+    let busy = cpu_level(bar, cpu)
+    let level = std.num.max(busy, pressure)
+    let tenths = (std.num.clamp(memory, 0, 100) / 10).to_u64()
     let args: Vec<str> = []
-    set_gauge(mut args, "bat", level, gauge, colors.line)
+    set_reel(mut args, bar, "cpu", heart_reel(bar, level, tenths, cpu, save_level(bar, "machine", level)))
     let _ = sketchybar(args)
     // The rows cost most of a run, so a periodic one builds them only while the popup shows.
     if sender == "forced" || sender == "mouse.entered" || bar.open_popup() == "cpu.ul" {
-        draw_system_popup(bar, cpu, memory)
+        draw_system_popup(bar, cpu, memory, busy, pressure)
     }
 }
 
-fn draw_system_popup(bar: Bar, cpu: i64, memory: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn draw_system_popup(bar: Bar, cpu: i64, memory: i64, busy: i64, pressure: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
     let bytes = parse_integer(run("sysctl", ["-n", "hw.memsize"])) ?? 0
     let total = bytes / 1_073_741_824
     let used = std.text.fmt_f64_fixed(memory.to_f64() * total.to_f64() / 100.0, 1)
     let disk = disk_usage(bar)
     let rows: Vec<PopupRow> = [
-        popup_row("cpu", "$cpu%", if cpu >= 80 { colors.warn } else { colors.text }, "")
-        popup_row("mem", "$memory%  $used/${total}G", if memory >= 80 { colors.warn } else { colors.text }, "")
-        popup_row("ssd", if disk.is_empty() { "-" } else { disk }, colors.text, "")
+        popup_row("cpu", "$cpu%", level_color(colors, busy), "")
+        popup_row("mem", "$memory%  $used/${total}G", level_color(colors, pressure), "")
+        popup_row("ssd", if disk.is_empty() { "-" } else { disk }, level_color(colors, disk_level(disk_percent(disk))), "")
         popup_row("open", "Activity Monitor ↗", colors.text2, "open -a \"Activity Monitor\"")
     ]
     append_legend_title(mut rows)
-    rows.push(popup_row("calm", "cpu under 50%, mem under 80%", colors.text, ""))
-    rows.push(popup_row("fast", "cpu 50~79%", colors.info, ""))
-    rows.push(popup_row("busy", "cpu or mem at 80% or more", colors.warn, ""))
+    rows.push(popup_row("ok", "cpu under 70%, memory pressure green", colors.text, ""))
+    rows.push(popup_row("watch", "cpu 70~89%, or memory pressure yellow", colors.warn, ""))
+    rows.push(popup_row("act", "cpu 90%+, or memory pressure red", colors.err, ""))
     let longest: u64 = 0
     for row in mut rows {
         longest = std.num.max(longest, char_count(row.value))
         row.value = keep_spaces(row.value)
     }
     let extra: Vec<str> = []
-    set_legend_title(mut extra, bar, "cpu.ul.p", 4, (64.0 + longest.to_f64() * 6.9).to_i64())
-    let faces = ["cat_1", "cat_3_fast", "cat_1_warn"]
-    for i in 0..faces.len() {
-        set(mut extra, "cpu.ul.p.${i + 8}", face_properties(bar, faces[i]))
+    set_legend_title(mut extra, bar, "cpu.ul.p", 4, (72.0 + longest.to_f64() * 6.9).to_i64())
+    for level in 0..3i64 {
+        let heart = heart_reel(bar, level, [5u64, 7, 9][level.to_u64()], 0, false)
+        set(mut extra, "cpu.ul.p.${level + 8}", face_properties(bar, heart.steps[0].picture))
     }
-    draw_popup(bar, "cpu.ul", "SYSTEM", rows, PopupLook { key_width: 76, extra: extra })
+    draw_popup(bar, "cpu.ul", "SYSTEM", rows, PopupLook { key_width: 84, extra: extra })
     let args: Vec<str> = []
     for i in 0..4u64 {
         set(mut args, "cpu.ul.p.$i", ["icon.y_offset=-1"])
@@ -125,10 +133,13 @@ fn set_legend_title(mut args: Vec<str>, bar: Bar, rows: str, first: u64, width: 
     set(mut args, "$rows.${first + 3}", ["label.font=$BAR_FONT:Bold:11.0", "label.color=${bar.theme.text2}"])
 }
 
-/// A small pixel picture before a row's key.
+/// A bar icon in a popup row, which is 24 pt high: less than the picture on the bar.
+const ROW_ICON_SCALE: str = "0.42"
+
+/// An icon before a row's key.
 fn face_properties(bar: Bar, picture: str) -> Vec<str> {
     [
-        "background.image=${bar.cache}/px/$picture.png", "background.image.scale=0.5", "background.image.drawing=on",
-        "background.image.padding_left=12", "icon.padding_left=36", "icon.color=${bar.theme.text2}",
+        "background.image=$picture", "background.image.scale=$ROW_ICON_SCALE", "background.image.drawing=on",
+        "background.image.padding_left=12", "icon.padding_left=38", "icon.color=${bar.theme.text2}",
     ]
 }

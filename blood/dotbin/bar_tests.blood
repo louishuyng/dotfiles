@@ -43,7 +43,7 @@ test "pmset output gives the charge, its source and the time left" {
 
 test "the media title takes the free width within its limits" {
     let roomy = fit_media(200, 600, 100, 10, true)
-    assert (roomy.title, roomy.notch_gap, roomy.island) == (100, 158, 237)
+    assert (roomy.title, roomy.notch_gap, roomy.island) == (100, 151, 244)
     assert fit_media(200, 600, 400, 10, true).title == 150
     let tight = fit_media(400, 500, 100, 10, true)
     assert (tight.title, tight.notch_gap) == (20, 5)
@@ -61,16 +61,6 @@ test "a menu opens to its items, and a disabled one cannot be pressed" {
     assert rows[3].row.click == ""
 }
 
-test "the logo walks out both ways and comes home" {
-    assert walk_offsets(2) == [1, 2, 1, 0, -1, -2, -1, 0]
-}
-
-test "a face changes only on its own ticks" {
-    assert face_frame("running", 3) == .Some(2)
-    assert face_frame("running", 4) == .None
-    assert face_frame("done", 20) == .None
-}
-
 test "each listening port is listed once" {
     let row = "node 41 me 20u IPv4 0x1 0t0 TCP 127.0.0.1:3000 (LISTEN)\n"
     let found = parse_listeners("COMMAND PID USER\n$row${row}java 42 me 9u IPv6 0x2 0t0 TCP *:8080 (LISTEN)\n")
@@ -85,8 +75,8 @@ test "each listening port is listed once" {
 test "the front app is read from both shapes of lsappinfo" {
     assert parse_app_name("\"LSDisplayName\"=\"Rex\"") == "Rex"
     assert parse_app_name("\"Rex\" ASN:0x0-0x1:") == "Rex"
-    let map = "app_icons = {\n[ [[Rex]] ] = \":rex:\",\n}"
-    assert (app_glyph(map, "Rex"), app_glyph(map, "Other")) == (":rex:", ":default:")
+    assert bundle_path("\"LSBundlePath\"=\"/Applications/Rex.app\"\n") == "/Applications/Rex.app"
+    assert bundle_path("") == ""
 }
 
 test "a stream is read in whole lines, and only news passes" {

@@ -1,0 +1,206 @@
+/// Icons left of the notch: the spider, the cursor, the front app, the cassette and the speaker.
+/// Sizes are in units of the drawing; its frame says how many points it takes.
+namespace dotbin
+
+const SPIDER: Frame = Frame { left: 3.0, width: 94.0, middle: 29.0, points: 47 }
+const TAPE: Frame = Frame { left: 1.0, width: 12.0, middle: 14.0, points: 6 }
+const CASSETTE: Frame = Frame { left: 1.0, width: 46.0, middle: 24.0, points: 24 }
+const PLAY: Frame = Frame { left: 5.0, width: 20.0, middle: 14.0, points: 10 }
+const SPEAKER: Frame = Frame { left: 2.0, width: 41.0, middle: 24.0, points: 22 }
+const GAUGE: Frame = Frame { left: 2.0, width: 37.4, middle: 14.0, points: 20 }
+
+/// Legs of one side, from the body out: hip, knee, ankle and foot.
+const SPIDER_LEGS: [[(f64, f64); 4]; 4] = [
+    [(12.0, 20.0), (22.0, 8.0), (32.0, 5.0), (38.0, 11.0)],
+    [(13.0, 25.0), (28.0, 15.0), (40.0, 17.0), (46.0, 27.0)],
+    [(13.0, 31.0), (28.0, 32.0), (38.0, 41.0), (40.0, 52.0)],
+    [(11.0, 37.0), (19.0, 42.0), (25.0, 48.0), (25.0, 55.0)],
+]
+
+/// The spider whose body is a router. `step` is how far through a stride it is, from 0 to 1; below 0 it stands.
+fn spider_icon(light: bool, step: f64) -> Plate {
+    let p = icon_plate(SPIDER, light, 0)
+    let walks = step >= 0.0
+    p.move_by(50.0, if walks { (step * TAU * 2.0).sin().abs() * -1.4 } else { 0.0 })
+    for side in [1.0f64, -1.0] {
+        for i in 0..4u64 {
+            let leg = SPIDER_LEGS[i]
+            let beat = step * TAU + if (i + if side > 0.0 { 1 } else { 0 }) % 2 == 1 { TAU / 2.0 } else { 0.0 }
+            let lift = if walks { std.f64.max(beat.sin(), 0.0) * 4.0 } else { 0.0 }
+            let reach = if walks { beat.cos() * 2.2 } else { 0.0 }
+            let knee = (leg[1].0 * side + reach * 0.4, leg[1].1 - lift * 0.5)
+            let ankle = (leg[2].0 * side + reach * 0.8, leg[2].1 - lift * 0.8)
+            let foot = (leg[3].0 * side + reach, leg[3].1 - lift)
+            p.line([(leg[0].0 * side, leg[0].1), knee], 3.0, .Red, 235.0)
+            p.line([knee, ankle], 2.4, .Red, 190.0)
+            p.line([ankle, foot], 1.7, .Red, 150.0)
+        }
+    }
+    p.cut(round_box(-15.5, 14.5, 31.0, 27.0, 6.0))
+    p.fill(round_box(-14.0, 16.0, 28.0, 24.0, 5.0), .Slope(.Paper, (-14.0, 16.0), (14.0, 40.0), [255.0, 200.0, 90.0]))
+    for i in 0..3u64 {
+        let y = 21.0 + i.to_f64() * 5.0
+        p.cut(stroke([(-9.5, y), (3.0, y)], 1.6))
+        p.cut(oval(8.5, y, 2.1, 2.1))
+        p.fill(oval(8.5, y, 1.5, 1.5), .Flat(.Red, 235.0))
+    }
+    p.cut(oval(0.0, 44.0, 7.6, 6.8))
+    p.fill(oval(0.0, 44.0, 6.4, 5.6), .Glow(.Red, (-2.0, 41.0), 9.0, 250.0, 120.0))
+    for x in [-2.0f64, 2.0] {
+        p.fill(oval(x, 44.6, 1.1, 1.1), .Flat(.Paper, 255.0))
+        p.line([(x, 48.5), (x * 0.6, 52.5)], 1.6, .Red, 170.0)
+    }
+    p
+}
+
+/// A strip of torn red tape.
+fn cursor_icon(light: bool, lit: bool) -> Plate {
+    let p = icon_plate(TAPE, light, 0)
+    let tape: Vec<Vec<(f64, f64)>> = [[(1.0, 4.0), (5.0, 2.0), (9.0, 4.0), (13.0, 2.0), (13.0, 25.0), (9.0, 24.0), (5.0, 26.0), (1.0, 24.0)]]
+    p.fill(tape, .Flat(.Red, if lit { 160.0 } else { 40.0 }))
+    p
+}
+
+/// Torn tape `points` wide, for the line under a cell whose popup is open.
+fn tape_icon(light: bool, points: u64) -> Plate {
+    let p = pixel_plate(points * 2, 6, light)
+    let top: Vec<(f64, f64)> = []
+    let bottom: Vec<(f64, f64)> = []
+    let steps = points / 6 + 2
+    for i in 0..steps + 1 {
+        let x = i.to_f64() / steps.to_f64() * (points * 2).to_f64()
+        // Uneven teeth, the same on every open.
+        top.push((x, [1.2f64, 0.0, 1.6, 0.4, 0.8][i * 3 % 5]))
+        bottom.push(((points * 2).to_f64() - x, [5.0f64, 6.0, 4.6, 5.6][i * 3 % 4]))
+    }
+    p.fill([joined(top, bottom)], .Flat(.Red, 160.0))
+    p
+}
+
+/// A line of dots `points` high that shrink to its ends, between two groups of the bar.
+fn divider_icon(light: bool, points: u64) -> Plate {
+    let p = pixel_plate(6, points * 2, light)
+    let height = (points * 2).to_f64()
+    let count = points * 2 / 5
+    for i in 0..count {
+        let y = (i.to_f64() + 0.5) * height / count.to_f64()
+        let radius = 1.5 * (y / height * TAU / 2.0).sin().sqrt()
+        p.fill(oval(3.0, y, radius, radius), .Flat(.Paper, 135.0))
+    }
+    p
+}
+
+/// The cassette, its reels at the angle `turn`.
+fn cassette_icon(light: bool, turn: f64) -> Plate {
+    let p = icon_plate(CASSETTE, light, 0)
+    p.fill(round_box(1.0, 8.0, 46.0, 32.0, 4.0), .Slope(.Paper, (1.0, 8.0), (47.0, 40.0), [250.0, 195.0, 85.0]))
+    p.cut(round_box(6.0, 12.0, 36.0, 19.0, 2.0))
+    p.fill(bar_box(7.4, 13.4, 33.2, 4.0), .Flat(.Red, 225.0))
+    for (x, r) in [(15.0f64, 5.6f64), (33.0, 4.4)] {
+        p.fill(oval(x, 23.6, r, r), .Flat(.Red, 120.0))
+        p.fill(oval(x, 23.6, 3.4, 3.4), .Flat(.Paper, 240.0))
+        for i in 0..3u64 {
+            let a = turn + i.to_f64() / 3.0 * TAU
+            p.cut(stroke([(x, 23.6), (x + a.cos() * 3.0, 23.6 + a.sin() * 3.0)], 1.1))
+        }
+    }
+    p.cut([[(13.0, 40.0), (16.0, 34.0), (32.0, 34.0), (35.0, 40.0)]])
+    p.fill(stroke([(16.0, 37.6), (32.0, 37.6)], 1.4), .Flat(.Paper, 150.0))
+    p
+}
+
+fn play_icon(light: bool, plays: bool) -> Plate {
+    let p = icon_plate(PLAY, light, 0)
+    if plays {
+        for x in [5.0f64, 16.5] {
+            p.fill(round_box(x, 4.0, 6.5, 20.0, 1.2), p.quiet(230.0))
+        }
+    } else {
+        p.fill([[(5.0, 3.0), (25.0, 14.0), (5.0, 25.0)]], .Slope(.Red, (5.0, 3.0), (20.0, 25.0), [255.0, 130.0]))
+    }
+    p
+}
+
+/// Rings the speaker gives off at a volume.
+fn speaker_waves(level: i64) -> u64 {
+    if level <= 0 { 0 } else if level < 34 { 1 } else if level < 67 { 2 } else { 3 }
+}
+
+fn speaker_icon(light: bool, waves: u64, muted: bool) -> Plate {
+    let p = icon_plate(SPEAKER, light, if muted { 2 } else { 0 })
+    p.fill([[(2.0, 17.0), (10.0, 17.0), (22.0, 6.0), (22.0, 42.0), (10.0, 31.0), (2.0, 31.0)]], .Slope(.Paper, (2.0, 8.0), (20.0, 42.0), [255.0, 200.0, 90.0]))
+    p.cut(stroke([(10.6, 17.0), (10.6, 31.0)], 1.2))
+    p.fill(oval(22.0, 24.0, 4.0, 18.0), .Flat(.Paper, 240.0))
+    p.cut(oval(22.4, 24.0, 2.4, 15.6))
+    p.fill(oval(22.2, 24.0, 1.7, 8.0), .Flat(.Red, 235.0))
+    for i in 0..waves {
+        let r = 10.0 + i.to_f64() * 4.8
+        p.line(arc(22.0, 24.0, r, r, -0.75, 0.75), 2.4, .Red, 245.0 - i.to_f64() * 45.0)
+    }
+    if muted {
+        p.line([(30.0, 18.0), (42.0, 30.0)], 2.8, .Red, 235.0)
+        p.line([(42.0, 18.0), (30.0, 30.0)], 2.8, .Red, 235.0)
+    }
+    p
+}
+
+/// Five rising bars, each worth 20 %.
+fn gauge_icon(light: bool, lit: u64) -> Plate {
+    let p = icon_plate(GAUGE, light, 0)
+    for i in 0..5u64 {
+        let height = 8.0 + i.to_f64() * 4.0
+        p.fill(round_box(2.0 + i.to_f64() * 8.0, 26.0 - height, 5.4, height, 1.0), if i < lit { .Flat(.Red, 200.0) } else { p.quiet(80.0) })
+    }
+    p
+}
+
+/// Pixels of an app's icon, 22 pt with the margin macOS icons have around them.
+const APP_PIXELS: u64 = 44
+/// Of that margin, what is cut off on the left and the right.
+const APP_MARGIN: u64 = 2
+const APP_POINTS: i64 = 20
+
+/// An app's own icon in the bar's paper, from `barkit appicon`: a line for each row, and for each pixel two
+/// hex digits of grey and two of alpha. `shown` of it is uncovered, from the top. An app without one gets a blank tile.
+fn app_icon(light: bool, pixels: str, shown: f64) -> Plate {
+    let p = pixel_plate(APP_PIXELS - 2 * APP_MARGIN, (PICTURE_HEIGHT * 2).to_u64(), light)
+    p.move_by(-APP_MARGIN.to_f64(), (p.height - APP_PIXELS).to_f64() / 2.0)
+    let rows = pixels.trim_end().split("\n")
+    if rows.len() == APP_PIXELS {
+        stamp_app(mut p, rows)
+    } else {
+        p.fill(round_box(4.0, 4.0, 36.0, 36.0, 8.0), .Slope(.Paper, (4.0, 4.0), (36.0, 40.0), [230.0, 110.0]))
+    }
+    let edge = shown * 44.0
+    if edge < 44.0 {
+        p.cut(bar_box(0.0, edge, 44.0, 44.0 - edge))
+        p.fill(bar_box(2.0, edge, 40.0, 1.4), .Flat(.Red, 200.0))
+    }
+    p
+}
+
+fn stamp_app(mut p: Plate, rows: Vec<str>) {
+    let greys: Vec<f64> = []
+    let above = (p.height - APP_PIXELS) / 2
+    for y in 0..APP_PIXELS {
+        for x in APP_MARGIN..APP_PIXELS - APP_MARGIN {
+            let bits = if rows[y].len() == APP_PIXELS * 4 { std.num.parse_u64_radix(rows[y][x * 4..x * 4 + 4], 16) ?? 0 } else { 0 }
+            // The soft shadow around the icon would print as a smudge.
+            let alpha = unit(((bits % 256).to_f64() - 110.0) / 140.0)
+            p.dabs[(y + above) * p.width + x - APP_MARGIN] = Dab { ink: .Paper, value: (bits / 256).to_f64(), alpha: alpha }
+            if alpha == 1.0 {
+                greys.push((bits / 256).to_f64())
+            }
+        }
+    }
+    if greys.is_empty() {
+        return
+    }
+    greys.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let low = greys[greys.len() * 3 / 100]
+    let high = std.f64.max(greys[greys.len() * 97 / 100], low + 1.0)
+    for dab in mut p.dabs {
+        // Greys are stretched to the ink's whole range.
+        dab.value = 20.0 + 235.0 * unit((dab.value - low) / (high - low))
+    }
+}

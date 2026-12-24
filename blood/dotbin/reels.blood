@@ -1,0 +1,185 @@
+/// Moving icons. A cell writes the frames its icon plays as a reel, and one loop plays the reels of
+/// every cell, so frames that fall on the same tick go to SketchyBar in one command.
+namespace dotbin
+
+/// Steps start on multiples of this, which is what makes them fall together.
+const GRID_MS: i64 = 200
+const NEVER: i64 = 9_000_000_000_000_000
+
+@derive(Eq)
+struct Step {
+    picture: str
+    ms: i64
+}
+
+struct Reel {
+    steps: Vec<Step>
+    /// Steps before this one play once, when the reel is new.
+    loop_from: u64 = 0
+    /// A new tag plays them again though the icon ends up the same.
+    tag: str = ""
+}
+
+fn still(picture: str) -> Reel {
+    Reel { steps: [Step { picture: picture.clone(), ms: GRID_MS }] }
+}
+
+/// Plays `first` once and then `rest` over and over.
+fn reel_after(first: Vec<Step>, rest: Vec<Step>) -> Reel {
+    let steps = first.clone()
+    for step in rest {
+        steps.push(step.clone())
+    }
+    Reel { steps: steps, loop_from: first.len() }
+}
+
+fn reel_text(reel: Reel) -> str {
+    let text = "${reel.loop_from}\t${reel.tag}\n"
+    for step in reel.steps {
+        text.push("${step.ms}\t${step.picture}\n")
+    }
+    text
+}
+
+fn parse_reel(text: str) -> Option<Reel> {
+    let (head, rest) = split_once(text, "\n")
+    let (from, tag) = split_once(head, "\t")
+    let steps: Vec<Step> = []
+    for line in filled_lines(rest) {
+        let (ms, picture) = split_once(line, "\t")
+        steps.push(Step { picture: picture, ms: parse_integer(ms)? })
+    }
+    let loop_from = parse_integer(from)?.to_u64()
+    if loop_from < steps.len() { .Some(Reel { steps: steps, loop_from: loop_from, tag: tag }) } else { .None }
+}
+
+/// Whether both end up in the same loop, so the one playing can go on.
+fn same_loop(a: Reel, b: Reel) -> bool {
+    a.tag == b.tag && a.steps[a.loop_from..].to_vec() == b.steps[b.loop_from..].to_vec()
+}
+
+/// The path of icon frame `name`, drawn on first use.
+fn icon_frame(bar: Bar, name: str, draw: () -> Plate) -> str needs { std.sys.Fs } {
+    let folder = "${bar.cache}/icons/${if bar.theme.light { "light" } else { "dark" }}"
+    let path = "$folder/$name.png"
+    if stat_target(path).is_none() {
+        let _ = ensure_folder(folder)
+        save_picture(path, draw().print(), 1)
+    }
+    path
+}
+
+fn moves(bar: Bar) -> bool needs { std.sys.Fs } {
+    bar.cached("motion") != "off"
+}
+
+/// Hands `item` its reel; the property that shows its first frame, or "" when it has this reel already.
+fn play_reel(bar: Bar, item: str, reel: Reel) -> str needs { std.sys.Fs } {
+    let text = reel_text(reel)
+    if read_file("${bar.cache}/reels/$item") == .Some(text.clone()) {
+        return ""
+    }
+    let _ = ensure_folder("${bar.cache}/reels")
+    bar.store("reels/$item", text)
+    let first = if bar.booting || !moves(bar) { reel.loop_from } else { 0 }
+    "icon.background.image=${reel.steps[first].picture}"
+}
+
+fn set_reel(mut args: Vec<str>, bar: Bar, item: str, reel: Reel) needs { std.sys.Fs } {
+    let picture = play_reel(bar, item, reel)
+    if !picture.is_empty() {
+        set(mut args, item, [picture])
+    }
+}
+
+/// Drawn frames and reels of the last run: a rebuilt `dotbin` may draw them differently.
+fn forget_reels(bar: Bar) needs { std.sys.Fs } {
+    for folder in ["reels", "icons/dark", "icons/light"] {
+        for entry in std.sys.Fs.list("${bar.cache}/$folder") ?? [] {
+            bar.forget("$folder/${entry.name}")
+        }
+    }
+}
+
+struct Playing {
+    item: str
+    reel: Reel
+    at: u64
+    /// When its next step starts, in milliseconds.
+    due: i64
+}
+
+fn next_step(reel: Reel, at: u64) -> u64 {
+    if at + 1 < reel.steps.len() { at + 1 } else { reel.loop_from }
+}
+
+/// Starts a step that was meant for `start`.
+fn schedule(mut playing: Playing, start: i64) {
+    let ends = next_step(playing.reel, playing.at) == playing.at
+    playing.due = if ends { NEVER } else { start + playing.reel.steps[playing.at].ms }
+}
+
+/// What plays once `item` is handed `reel`: the old one goes on when it leads to the same loop, and a
+/// loop of the same length keeps its place, so a cat does not lose its step.
+fn take_reel(item: str, reel: Reel, old: Option<Playing>, booted: bool, now: i64) -> Playing {
+    let at: u64 = if booted { 0 } else { reel.loop_from }
+    if old is .Some(known) {
+        if same_loop(known.reel, reel) {
+            return known.clone()
+        }
+        if reel.loop_from == 0 && known.reel.loop_from == 0 && known.reel.steps.len() == reel.steps.len() {
+            at = known.at
+        }
+    }
+    let playing = Playing { item: item.clone(), reel: reel.clone(), at: at, due: 0 }
+    schedule(mut playing, now - now % GRID_MS)
+    playing
+}
+
+fn load_reels(bar: Bar, old: Vec<Playing>, booted: bool, now: i64) -> Vec<Playing> needs { std.sys.Fs } {
+    let all: Vec<Playing> = []
+    for entry in std.sys.Fs.list("${bar.cache}/reels") ?? [] {
+        let .Some(reel) = parse_reel(read_file("${bar.cache}/reels/${entry.name}") ?? "") else { continue }
+        let known: Option<Playing> = .None
+        for playing in old {
+            if playing.item == entry.name {
+                known = .Some(playing.clone())
+            }
+        }
+        all.push(take_reel(entry.name, reel, known, booted, now))
+    }
+    all
+}
+
+fn wall_ms() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1_000_000
+}
+
+fn reel_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "reels")
+    let all: Vec<Playing> = []
+    let loaded: i64 = 0
+    let running = true
+    while running && owns_loop(bar, "reels") {
+        let now = wall_ms()
+        // A new reel replaces its file, which changes the folder.
+        let changed = if stat_target("${bar.cache}/reels") is .Some(folder) { folder.modified.ns } else { 0 }
+        if changed != loaded {
+            all = load_reels(bar, all, loaded != 0, now)
+            loaded = changed
+        }
+        let args: Vec<str> = []
+        let next = now - now % GRID_MS + GRID_MS
+        for playing in mut all {
+            if playing.due <= now {
+                playing.at = next_step(playing.reel, playing.at)
+                // After a pause, such as a locked screen, it goes on from now.
+                schedule(mut playing, if now - playing.due > GRID_MS { now - now % GRID_MS } else { playing.due })
+                set(mut args, playing.item, ["icon.background.image=${playing.reel.steps[playing.at].picture}"])
+            }
+            next = std.num.min(next, playing.due)
+        }
+        running = sketchybar(args)
+        sleep_ms(std.num.max(next - wall_ms(), 10))
+    }
+}
