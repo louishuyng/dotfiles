@@ -32,10 +32,10 @@ const popup = (command) => () => {
   run("pane.zoom");
 };
 
-// Scripts, not async mod code: this popup closes right after the key, which drops any
+// A process, not async mod code: this popup closes right after the key, which drops any
 // work still awaiting in it; a started exec keeps running.
-const script = (name, ...args) => () => exec(`${home()}/.dotfiles/terminals/herdr-app/scripts/${name}`, args);
-const smallSplit = (direction) => script("pane-split.sh", direction)();
+const dotbin = (...args) => () => exec(`${home()}/.local/bin/dotbin`, args);
+const smallSplit = (direction) => dotbin("app", "split", direction)();
 
 function scrollback() {
   const t = focused()?.terminal;
@@ -98,12 +98,12 @@ const KEYS = {
   R: popup("serpl"),
   "ctrl-r": popup("tuicr"),
   g: popup("lazygit"),
-  n: popup("~/.dotfiles/terminals/notes/note.sh"),
-  p: popup("~/.dotfiles/terminals/playzones/playzone-picker.sh"),
+  n: popup("~/.local/bin/dotbin note"),
+  p: popup("~/.local/bin/dotbin playzone"),
   // Scrollback in nvim (the CLI's edit_scrollback); `[` too, as the copy-mode key.
   v: () => scrollback(),
   "[": () => scrollback(),
-  T: () => exec(`${home()}/.dotfiles/terminals/herdr/scripts/toggle-appearance.sh`),
+  T: dotbin("appearance"),
   // ctrl-a twice: hand ctrl-a to the program (beginning of line), like tmux send-prefix.
   "ctrl-a": () => {
     const t = focused()?.terminal;
@@ -119,10 +119,10 @@ for (let n = 1; n <= 9; n++) KEYS[String(n)] = go("tab.select", { index: n });
 // H/J/K/L move the focused pane's border, as tmux's resize-pane.
 const REPEAT_MS = 1000;
 const RESIZE = {
-  H: script("pane-resize.sh", "left"),
-  J: script("pane-resize.sh", "down"),
-  K: script("pane-resize.sh", "up"),
-  L: script("pane-resize.sh", "right"),
+  H: dotbin("app", "resize", "left"),
+  J: dotbin("app", "resize", "down"),
+  K: dotbin("app", "resize", "up"),
+  L: dotbin("app", "resize", "right"),
 };
 
 // ctrl-a tab: the tab shown before this one (tmux last-window), recorded by tmux-tabs.

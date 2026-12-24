@@ -1,14 +1,22 @@
-# Playzone registry.
-# Each [[playzone]] block describes a scripted action surfaced in the
-# playzone picker (prefix p in tmux).
+# Playzones: a command opened in a project's folder, picked with prefix p.
+#
+# The picker (`dotbin playzone`) opens the folder in its session, or splits the tab already
+# there, and runs the command. The session must have a root in terminals/sesh/sesh.toml.
 #
 # Fields:
-#   name        — unique identifier, primary label in the picker
-#   description — secondary label shown next to the name
-#   script      — path to the script, relative to this file's directory
-
+#   name         unique, shown first in the picker
+#   description  shown next to the name
+#   session      sesh session, herdr workspace, Rex session or Herdr app space
+#   folder       where the command runs
+#   run          the command
+#   split        side of a tab already in that folder: "below" or "right"
+#   size         share of the new pane, such as "30%"
 
 [[playzone]]
 name = "sofka-regask"
 description = "sofka TUI in k9s-play folder"
-script = "scripts/sofka-regask.sh"
+session = "RegAsk"
+folder = "~/LX14/repository/github.com/regask/k9s-play"
+run = "sofka"
+split = "below"
+size = "30%"

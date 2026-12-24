@@ -6,8 +6,10 @@
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  PICKER="$REPO/terminals/sesh/sesh-picker.sh"
   FIX="$BATS_TEST_TMPDIR"
+  PICKER="$FIX/picker"
+  printf '#!/bin/bash\nexec "%s" projects "$@"\n' "${DOTBIN:-$HOME/.local/bin/dotbin}" > "$PICKER"
+  chmod +x "$PICKER"
 
   cat > "$FIX/ws.json" <<'EOF'
 {"result":{"workspaces":[{"workspace_id":"w1","label":"LX-REGASK","tab_count":2}]}}

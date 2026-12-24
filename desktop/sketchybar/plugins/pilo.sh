@@ -22,7 +22,7 @@ scol() { case "$1" in blocked) echo $ERR ;; stalled) echo $WARN ;; running) echo
 i=0; a=(); rows=""; sts=""
 while IFS=$'\t' read -r name text st addr; do
   case "$addr" in
-    rex:*) click="$HOME/.dotfiles/terminals/rex/scripts/focus-block.sh ${addr#rex:}" ;;
+    rex:*) click="$HOME/.local/bin/dotbin rex focus ${addr#rex:}" ;;
     *) click=""; [ "$st" = unbound ] || click="open -b dev.herdr.app; $HOME/.local/bin/herdr-app do agent.focus --terminal $addr" ;;
   esac
   rows+="$name"$'\t'"$text"$'\t'"$(scol "$st")"$'\t'"$click"$'\n'

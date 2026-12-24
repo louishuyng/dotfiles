@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 )
 
@@ -38,12 +40,15 @@ func draw(r report) string {
 		y += 16
 	}
 	section("NOW IN USE", false)
-	section("OLD TOOL KEPT", true)
+	if slices.ContainsFunc(r.Cases, func(c *benchCase) bool { return c.Kept }) {
+		section("OLD TOOL KEPT", true)
+	}
+	title := cmp.Or(r.Title, "Run time, before and after Blood")
 
 	var out strings.Builder
-	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 %d" role="img" aria-label="Run time before and after moving to Blood, per command">`+"\n<style>%s</style>\n", y+16, style)
+	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 %d" role="img" aria-label="%s, per command">`+"\n<style>%s</style>\n", y+16, html.EscapeString(title), style)
 	fmt.Fprintf(&out, `<rect class="page" width="920" height="%d" rx="6"/>`+"\n", y+16)
-	fmt.Fprintf(&out, `<text class="title" x="%d" y="36">Run time, before and after Blood</text>`+"\n", labelX)
+	fmt.Fprintf(&out, `<text class="title" x="%d" y="36">%s</text>`+"\n", labelX, html.EscapeString(title))
 	fmt.Fprintf(&out, `<text class="muted" x="%d" y="58">Bar: share of the old time, shorter is faster; grey is within 3%%. Right: median ms of %d runs.</text>`+"\n", labelX, r.Rounds)
 	fmt.Fprintf(&out, `<text class="muted" x="%d" y="76">%s, %s</text>`+"\n", labelX, html.EscapeString(r.Machine), r.Date)
 	fmt.Fprintf(&out, `<line class="mark" x1="%d" x2="%d" y1="%d" y2="%d"/>`+"\n", barX+fullBar, barX+fullBar, chartTop-8, y-24)

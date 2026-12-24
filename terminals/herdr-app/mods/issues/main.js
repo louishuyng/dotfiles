@@ -1,11 +1,11 @@
 // My open GitHub PRs and the active Jira sprint, each on its own board. Data and actions go
-// through scripts/issues.sh, so they can be tried from a shell and logins stay in each CLI.
+// through `dotbin issues`, so they can be tried from a shell and logins stay in each CLI.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, exec, home, props, closeOverlay, theme } from "herdr";
 
-const SCRIPT = `${home()}/.dotfiles/terminals/herdr-app/scripts/issues.sh`;
+const DOTBIN = `${home()}/.local/bin/dotbin`;
 const PIXEL = "PxPlus IBM VGA 8x16";
 const MONO = "JetBrains Mono";
 const SHOWN = 4; // cards that fit a column; keyboard moves keep the selection inside them
@@ -60,8 +60,8 @@ const age = (iso) => {
 
 // Through a login fish: Herdr started from the Dock lacks the PATH that finds gh and acli.
 async function script(...args) {
-  const r = await exec("fish", ["-l", "-c", "exec $argv", SCRIPT, ...args]);
-  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n")[0] || `issues.sh exited ${r.code}`);
+  const r = await exec("fish", ["-l", "-c", "exec $argv", DOTBIN, "issues", ...args]);
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n")[0] || `dotbin issues exited ${r.code}`);
   return r.stdout;
 }
 

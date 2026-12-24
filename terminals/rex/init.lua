@@ -73,7 +73,7 @@ local function remember(ctx) last_tab = current_tab(ctx) or last_tab end
 
 -- prefix s: project picker. Must return at once: the app takes no keys until a key's
 -- action returns, so waiting here for the pick freezes Rex.
-local picker = '~/.dotfiles/terminals/rex/scripts/project-picker.sh'
+local picker = '~/.local/bin/dotbin projects rex'
 rex.action {
   name = 'project_picker',
   title = 'Projects',
@@ -81,7 +81,7 @@ rex.action {
     remember(ctx)
     -- A narrow box near the top, like the Herdr app's 680×540 projects popup.
     if ctx.session_id then
-      return popup(ctx, { home .. '/.dotfiles/terminals/rex/scripts/project-picker.sh' }, { 0.25, 0.08, 0.5, 0.55 })
+      return popup(ctx, { home .. '/.local/bin/dotbin', 'projects', 'rex' }, { 0.25, 0.08, 0.5, 0.55 })
     end
     -- No session yet, so no window to float a popup over: start one in ~ running the picker.
     local s, err = rex.call('session.create', {
@@ -260,7 +260,7 @@ rex.action {
   name = 'toggle_appearance',
   title = 'Toggle Appearance',
   run = function()
-    rex.exec.start({ home .. '/.dotfiles/terminals/herdr/scripts/toggle-appearance.sh' }, { detach = true })
+    rex.exec.start({ home .. '/.local/bin/dotbin', 'appearance' }, { detach = true })
   end,
 }
 
@@ -379,8 +379,8 @@ local popups = {
   g = 'lazygit',
   -- serie can't detect Rex (TERM_PROGRAM=rex); Rex answers the kitty graphics query.
   ['shift+g'] = "serie -p kitty; or read -P 'serie: not a git repository · enter to close' _",
-  n = '~/.dotfiles/terminals/notes/note.sh',
-  p = '~/.dotfiles/terminals/playzones/playzone-picker.sh',
+  n = '~/.local/bin/dotbin note',
+  p = '~/.local/bin/dotbin playzone',
 }
 for key, command in pairs(popups) do
   rex.bind(P .. key, 'popup', { command = command })

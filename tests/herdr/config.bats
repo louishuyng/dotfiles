@@ -65,27 +65,27 @@ prefix+/|popup|yazi|80%|80%
 prefix+i|popup|lazydocker|80%|80%
 prefix+t|popup|tuxedo|80%|80%
 prefix+shift+r|popup|serpl|80%|80%
-prefix+a|shell|~/.dotfiles/terminals/herdr/scripts/projects.sh||
+prefix+a|shell|~/.local/bin/dotbin herdr board||
 prefix+ctrl+r|popup|tuicr|90%|90%
 prefix+g|popup|gh dash|90%|90%
-prefix+n|popup|~/.dotfiles/terminals/notes/note.sh|90%|90%
-prefix+p|popup|~/.dotfiles/terminals/playzones/playzone-picker.sh|80%|80%
-prefix+s|popup|~/.dotfiles/terminals/sesh/sesh-picker.sh|80%|80%
-prefix+<|shell|~/.dotfiles/terminals/herdr/scripts/tab-move.sh left||
-prefix+>|shell|~/.dotfiles/terminals/herdr/scripts/tab-move.sh right||
+prefix+n|popup|~/.local/bin/dotbin note|90%|90%
+prefix+p|popup|~/.local/bin/dotbin playzone|80%|80%
+prefix+s|popup|~/.local/bin/dotbin projects|80%|80%
+prefix+<|shell|~/.local/bin/dotbin herdr tab-move left||
+prefix+>|shell|~/.local/bin/dotbin herdr tab-move right||
 prefix+left|shell|herdr pane swap --current --direction left||
 prefix+down|shell|herdr pane swap --current --direction down||
 prefix+up|shell|herdr pane swap --current --direction up||
 prefix+right|shell|herdr pane swap --current --direction right||
-prefix+shift+t|shell|~/.dotfiles/terminals/herdr/scripts/toggle-appearance.sh||
+prefix+shift+t|shell|~/.local/bin/dotbin appearance||
 prefix+minus|shell|herdr pane split "$HERDR_ACTIVE_PANE_ID" --direction down --ratio 0.70 --focus||
 prefix+||shell|herdr pane split "$HERDR_ACTIVE_PANE_ID" --direction right --ratio 0.50 --focus||
 prefix+H|shell|herdr pane resize --current --direction left --amount 0.05||
 prefix+J|shell|herdr pane resize --current --direction down --amount 0.05||
 prefix+K|shell|herdr pane resize --current --direction up --amount 0.05||
 prefix+L|shell|herdr pane resize --current --direction right --amount 0.05||
-prefix+{|shell|~/.dotfiles/terminals/herdr/scripts/pane-swap.sh prev||
-prefix+}|shell|~/.dotfiles/terminals/herdr/scripts/pane-swap.sh next||
+prefix+{|shell|~/.local/bin/dotbin herdr pane-swap prev||
+prefix+}|shell|~/.local/bin/dotbin herdr pane-swap next||
 WANT
 
   # Exact count: catches a stray or duplicated block the table alone would miss.
@@ -93,16 +93,18 @@ WANT
 }
 
 @test "the appearance toggle flips macOS appearance without writing config" {
-  grep -qF 'toggle-appearance.sh' "$XDG/herdr/config.toml"
+  grep -qF 'dotbin appearance' "$XDG/herdr/config.toml"
 
-  local s="$REPO/terminals/herdr/scripts/toggle-appearance.sh"
-  [ -x "$s" ]
-  grep -q 'osascript' "$s"
+  export CALLS="$BATS_TEST_TMPDIR/calls"
+  printf '#!/bin/bash\necho "$*" >> "$CALLS"\n' > "$BATS_TEST_TMPDIR/osascript"
+  chmod +x "$BATS_TEST_TMPDIR/osascript"
+  run env PATH="$BATS_TEST_TMPDIR:$PATH" XDG_CONFIG_HOME="$XDG" "${DOTBIN:-$HOME/.local/bin/dotbin}" appearance
+  [ "$status" -eq 0 ]
+  grep -q 'set dark mode to not dark mode' "$CALLS"
 
   # Writing config.toml here would dirty the git-tracked symlink target on
   # every single toggle — that is why the toggle flips host appearance instead.
-  ! grep -q 'config\.toml' "$s"
-  ! grep -qE '>>|[^0-9<>]>[^&]|sed -i|tee ' "$s"
+  cmp "$REPO/terminals/herdr/config.toml" "$XDG/herdr/config.toml"
 }
 
 @test "custom shortcuts have useful descriptions" {

@@ -108,10 +108,10 @@ location:
 | Bootstrap engine | `bash bootstrap/tests/setup.sh` | Every task previews on every platform; links, backups, failures |
 | Setup screen | `(cd bootstrap/tui && bun test)` | The screen's arguments and reports |
 | Live links | `bash bootstrap/bootstrap.sh --tasks ID --links-only --dry-run` | `Conflicts: 0` means the machine matches the repo |
-| `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, and the status formatting |
+| `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, the status formatting, and the pickers' parsing |
 | Agent Hub server | `(cd ai/agent-hub && go vet ./... && go test ./...)` | Config edits, sync, usage, hooks, and the HTTP API, on temporary homes |
 | Agent Hub UI | `(cd ai/agent-hub && npm run build)` | Types and the production build |
 | Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The Pi companion and the shared-hook adapters |
-| Shell and terminal configs | `bats -r tests` | Fish functions, Herdr, tmux scripts |
+| Shell and terminal configs | `bats -r tests` | Fish functions, Herdr config, `dotbin` commands |
 | Docs | `bash tests/docs/links.sh` | Every relative Markdown link resolves |
 | Neovim | `nvim --headless +qa` and `stylua --check nvim/` | Startup and formatting |

@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
-# tab-move.sh speaks the socket API directly (no `herdr tab move` CLI exists),
+# `dotbin herdr tab-move` speaks the socket API directly (no `herdr tab move` CLI exists),
 # so these tests exercise only the index arithmetic via --dry-run against a
 # fake `tab list`. The insert_index formulas themselves were verified against
 # a live server in a throwaway workspace; see the task-9 report.
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$REPO/terminals/herdr/scripts/tab-move.sh"
+  DOTBIN="${DOTBIN:-$HOME/.local/bin/dotbin}"
 }
 
 # fake_herdr <tabs_json>
@@ -38,48 +38,48 @@ TABS_C_FOCUS='[{"tab_id":"w1:tA","workspace_id":"w1","focused":false,"number":1}
 
 @test "first tab moving right computes insert_index p+2" {
   fake_herdr "$TABS_A_FOCUS"
-  run "$SCRIPT" right --dry-run
+  run "$DOTBIN" herdr tab-move right --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "w1:tA 2" ]
 }
 
 @test "first tab moving left is a clamped no-op" {
   fake_herdr "$TABS_A_FOCUS"
-  run "$SCRIPT" left --dry-run
+  run "$DOTBIN" herdr tab-move left --dry-run
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
 @test "middle tab moving right computes insert_index p+2" {
   fake_herdr "$TABS_B_FOCUS"
-  run "$SCRIPT" right --dry-run
+  run "$DOTBIN" herdr tab-move right --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "w1:tB 3" ]
 }
 
 @test "middle tab moving left computes insert_index p-1" {
   fake_herdr "$TABS_B_FOCUS"
-  run "$SCRIPT" left --dry-run
+  run "$DOTBIN" herdr tab-move left --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "w1:tB 0" ]
 }
 
 @test "last tab moving left computes insert_index p-1" {
   fake_herdr "$TABS_C_FOCUS"
-  run "$SCRIPT" left --dry-run
+  run "$DOTBIN" herdr tab-move left --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "w1:tC 1" ]
 }
 
 @test "last tab moving right is a clamped no-op" {
   fake_herdr "$TABS_C_FOCUS"
-  run "$SCRIPT" right --dry-run
+  run "$DOTBIN" herdr tab-move right --dry-run
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
 @test "a failed tab list exits non-zero" {
   fake_herdr_fail
-  run "$SCRIPT" right --dry-run
+  run "$DOTBIN" herdr tab-move right --dry-run
   [ "$status" -ne 0 ]
 }

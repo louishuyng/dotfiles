@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# pane-swap.sh computes ordinal position from `pane list`, which spans every
+# `dotbin herdr pane-swap` computes ordinal position from `pane list`, which spans every
 # tab and workspace, so these tests exercise the index arithmetic via
 # --dry-run against fixtures that interleave other tabs/workspaces among the
 # target tab's panes. A naive unfiltered index would land on one of those
@@ -8,7 +8,7 @@
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$REPO/terminals/herdr/scripts/pane-swap.sh"
+  DOTBIN="${DOTBIN:-$HOME/.local/bin/dotbin}"
 }
 
 # fake_herdr <panes_json>
@@ -42,54 +42,54 @@ PANES_NO_FOCUS='[{"pane_id":"a1","tab_id":"t9","workspace_id":"w9","focused":fal
 
 @test "first pane, next swaps with the second" {
   fake_herdr "$PANES_P1_FOCUS"
-  run "$SCRIPT" next --dry-run
+  run "$DOTBIN" herdr pane-swap next --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "p1 p2" ]
 }
 
 @test "middle pane, prev swaps with the first" {
   fake_herdr "$PANES_P2_FOCUS"
-  run "$SCRIPT" prev --dry-run
+  run "$DOTBIN" herdr pane-swap prev --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "p2 p1" ]
 }
 
 @test "middle pane, next swaps with the third" {
   fake_herdr "$PANES_P2_FOCUS"
-  run "$SCRIPT" next --dry-run
+  run "$DOTBIN" herdr pane-swap next --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "p2 p3" ]
 }
 
 @test "last pane, prev swaps with the second" {
   fake_herdr "$PANES_P3_FOCUS"
-  run "$SCRIPT" prev --dry-run
+  run "$DOTBIN" herdr pane-swap prev --dry-run
   [ "$status" -eq 0 ]
   [ "$output" = "p3 p2" ]
 }
 
 @test "first pane, prev is a no-op" {
   fake_herdr "$PANES_P1_FOCUS"
-  run "$SCRIPT" prev --dry-run
+  run "$DOTBIN" herdr pane-swap prev --dry-run
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
 @test "last pane, next is a no-op" {
   fake_herdr "$PANES_P3_FOCUS"
-  run "$SCRIPT" next --dry-run
+  run "$DOTBIN" herdr pane-swap next --dry-run
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
 @test "a failed pane list exits 2" {
   fake_herdr_fail
-  run "$SCRIPT" next --dry-run
+  run "$DOTBIN" herdr pane-swap next --dry-run
   [ "$status" -eq 2 ]
 }
 
 @test "no focused pane in the list exits 2" {
   fake_herdr "$PANES_NO_FOCUS"
-  run "$SCRIPT" next --dry-run
+  run "$DOTBIN" herdr pane-swap next --dry-run
   [ "$status" -eq 2 ]
 }

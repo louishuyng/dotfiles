@@ -5,7 +5,8 @@
     {
       "label": "Pick project",
       "type": "process",
-      "command": "${userHome}/.dotfiles/editors/cursor/project-picker.sh",
+      "command": "${userHome}/.local/bin/dotbin",
+      "args": ["projects", "cursor"],
       "problemMatcher": [],
       "presentation": {
         "reveal": "always",

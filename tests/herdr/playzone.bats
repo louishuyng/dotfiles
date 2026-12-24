@@ -2,7 +2,15 @@
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  source "$REPO/terminals/sesh/roots.sh"
+  export DOTBIN="${DOTBIN:-$HOME/.local/bin/dotbin}"
+}
+
+parse_roots() { SESH_TOML="$SESH_TOML" "$DOTBIN" projects --roots > "$1"; }
+
+pz_open_or_split() {
+  local side=below
+  [ "$4" = "-h" ] && side=right
+  "$DOTBIN" playzone open "$1" "$2" "$3" "$side" "$5"
 }
 
 @test "parse_roots extracts named roots from sesh.toml" {
@@ -51,7 +59,7 @@ EOF
   # hd_active now gives $TMUX precedence, so clear it to assert the herdr path.
   run env -u TMUX HERDR_ENV=1 HERDR_BIN="$BATS_TEST_TMPDIR/herdr" \
       SESH_TOML="$REPO/terminals/sesh/sesh.toml" \
-      bash -c "source '$REPO/terminals/playzones/lib.sh'; pz_ensure_session LX-REGASK"
+      "$DOTBIN" playzone session LX-REGASK
   [ "$status" -eq 0 ]
   grep -q "workspace create --label LX-REGASK" "$CALLS"
   ! grep -q "tmux" "$CALLS"
@@ -62,7 +70,7 @@ EOF
   printf '#!/opt/homebrew/bin/bash\necho "$*" >> "%s"\n' "$CALLS" > "$BATS_TEST_TMPDIR/herdr"
   chmod +x "$BATS_TEST_TMPDIR/herdr"
   run env -u HERDR_ENV HERDR_BIN="$BATS_TEST_TMPDIR/herdr" PATH="/usr/bin:/bin" \
-      bash -c "source '$REPO/terminals/playzones/lib.sh'; pz_ensure_session LX-REGASK 2>/dev/null || true"
+      "$DOTBIN" playzone session LX-REGASK
   [ ! -s "$CALLS" ]
 }
 
@@ -85,7 +93,6 @@ EOF
   # hd_active now gives $TMUX precedence, so clear it to assert the herdr path.
   unset TMUX
   export HERDR_BIN="$BATS_TEST_TMPDIR/herdr" HERDR_ENV=1
-  source "$REPO/terminals/playzones/lib.sh"
 }
 
 @test "pz_open_or_split splits an existing tab with the inverted ratio" {
@@ -138,7 +145,6 @@ EOF
   # hd_active now gives $TMUX precedence, so clear it to assert the herdr path.
   unset TMUX
   export HERDR_BIN="$BATS_TEST_TMPDIR/herdr-fail" HERDR_ENV=1
-  source "$REPO/terminals/playzones/lib.sh"
 
   run pz_open_or_split LX-REGASK "ku" "$BATS_TEST_TMPDIR/failcwd" "-v" "30%"
   [ "$status" -eq 2 ]
@@ -162,7 +168,6 @@ EOF
   # hd_active now gives $TMUX precedence, so clear it to assert the herdr path.
   unset TMUX
   export HERDR_BIN="$BATS_TEST_TMPDIR/herdr-focusfail" HERDR_ENV=1
-  source "$REPO/terminals/playzones/lib.sh"
 
   run pz_open_or_split LX-REGASK "ku" "$cwd" "-v" "30%"
   [ "$status" -eq 2 ]

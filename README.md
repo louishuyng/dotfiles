@@ -30,7 +30,7 @@ holds and which bootstrap task links it.
 | [`desktop/`](desktop/README.md) | Spaceman, SketchyBar, Karabiner, wallpapers |
 | [`tools/`](tools/README.md) | Git, gh-dash, Yazi, k9s, Superfile |
 | [`ai/`](ai/README.md) | Agent instructions, skills, hooks, OpenCode, Pi |
-| [`blood/`](blood/README.md) | `dotbin`, the status helper for tmux and SketchyBar |
+| [`blood/`](blood/README.md) | `dotbin`, the commands behind tmux, Herdr, Rex and SketchyBar |
 | [`scripts/`](scripts/README.md) | Standalone scripts on `PATH` |
 | [`devops/`](devops/README.md) | Docker Compose and Helm values for local services |
 | [`bootstrap/`](bootstrap/README.md) | The installer and its checks |
@@ -48,6 +48,11 @@ The status helper and several command-line tools run on
 [![Run time per command before and after Blood: folder size drops from 752 to 203 ms, the tmux memory segment from 54 to 25 ms, and most others change by less than 5 ms](docs/images/blood-benchmark.svg)](docs/performance/blood-2026-12-24.md)
 
 [How it was measured, and why ripgrep and awk stay →](docs/performance/blood-2026-12-24.md)
+
+The pickers and pane commands of tmux, Herdr and Rex were Bash scripts. They are now part
+of `dotbin`.
+
+[![Run time per command before and after replacing shell scripts: the project list drops from 125 to 57 ms, swapping Herdr panes from 61 to 18 ms](docs/images/scripts-benchmark.svg)](docs/performance/scripts-2026-12-24.md)
 
 ## Agent Hub, Node to Go
 

@@ -1,4 +1,4 @@
--- rex do picker-data.lua: everything project-picker.sh needs in one round trip.
+-- rex do picker-data.lua: everything `dotbin projects rex` needs in one round trip.
 -- tabs: one per window, in session order. blocks: every terminal with its cwd.
 local terminal = 'com.superlogical.terminal'
 local tabs, blocks = {}, {}

@@ -6,6 +6,15 @@
 # jq — a fixture edit that changes behavior should fail a test, not silently
 # redefine what's asserted.
 
+hd_active() { "$DOTBIN" herdr active; }
+hd_workspace_id_by_label() { "$DOTBIN" herdr workspace "$@"; }
+hd_ensure_workspace() { "$DOTBIN" herdr ensure-workspace "$@"; }
+hd_tab_id_by_cwd() { "$DOTBIN" herdr tab "$@"; }
+hd_first_pane_id() { "$DOTBIN" herdr pane "$@"; }
+hd_open_tab() { "$DOTBIN" herdr open-tab "$@"; }
+hd_open_project() { "$DOTBIN" herdr open-project "$@"; }
+hd_split_run() { "$DOTBIN" herdr split "$@"; }
+
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   FIX="$BATS_TEST_DIRNAME/fixtures"
@@ -27,7 +36,7 @@ esac
 EOF
   chmod +x "$BATS_TEST_TMPDIR/herdr"
   export HERDR_BIN="$BATS_TEST_TMPDIR/herdr"
-  source "$REPO/terminals/herdr/lib.sh"
+  DOTBIN="${DOTBIN:-$HOME/.local/bin/dotbin}"
 }
 
 @test "hd_active requires HERDR_ENV=1 and no TMUX" {

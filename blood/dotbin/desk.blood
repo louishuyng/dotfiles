@@ -1,0 +1,61 @@
+/// One-key helpers of the terminals: the scratch note and the light or dark theme.
+namespace dotbin
+
+const TMUX_SOCKETS: str = "/private/tmp"
+
+/// Opens the one scratch note of the Obsidian vault at its end, ready to type. The tmux and
+/// herdr servers may start without fish's NOTES_DIR, hence the fallback.
+fn open_note() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let vault = setting("NOTES_DIR", home_path("Library/Mobile Documents/iCloud~md~obsidian/Documents/Louis"))
+    let inbox = "$vault/Notes/Inbox"
+    if !ensure_folder(inbox) {
+        return usage_error("dotbin note: cannot make $inbox")
+    }
+    // nvim creates the file on the first save.
+    run_here("nvim", ["-c", "source ${home_path(".dotfiles/terminals/notes/note.vim")}", "-c", "normal! G$$", "-c", "startinsert!", "--", "$inbox/Quick Note.md"])
+}
+
+/// Flips macOS dark mode, which herdr and the editors follow by themselves.
+fn toggle_appearance() -> u8 needs { std.sys.Process } {
+    status_of("osascript", ["-e", "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"])
+}
+
+/// Applies a theme to every tmux server; with no name, the one macOS shows.
+fn tmux_theme(wanted: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let system = if status_of("defaults", ["read", "-g", "AppleInterfaceStyle"]) == 0 { "dark" } else { "light" }
+    let theme = if wanted.is_empty() { system } else { wanted.clone() }
+    if theme != "dark" && theme != "light" {
+        return usage_error("usage: dotbin tmux-theme [dark|light]")
+    }
+    let config = home_path(".dotfiles/terminals/tmux/plugins/$theme.conf")
+    let applied: u64 = 0
+    for socket in tmux_sockets() {
+        if status_of("tmux", ["-S", socket.clone(), "source-file", config.clone()]) != 0 {
+            continue
+        }
+        applied += 1
+        for client in run("tmux", ["-S", socket.clone(), "list-clients", "-F", "#{client_name}"]).split("\n") {
+            if !client.is_empty() {
+                let _ = status_of("tmux", ["-S", socket.clone(), "refresh-client", "-t", client.clone()])
+            }
+        }
+    }
+    print("Switched tmux theme to: $theme ($applied server(s) updated)\n")
+    0
+}
+
+/// tmux keeps its sockets in tmux-<uid>/<server name>.
+fn tmux_sockets() -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    for folder in std.sys.Fs.list(TMUX_SOCKETS) ?? [] {
+        if !folder.name.starts_with("tmux-") {
+            continue
+        }
+        for socket in std.sys.Fs.list("$TMUX_SOCKETS/${folder.name}") ?? [] {
+            if socket.name.starts_with("default") {
+                found.push("$TMUX_SOCKETS/${folder.name}/${socket.name}")
+            }
+        }
+    }
+    found
+}

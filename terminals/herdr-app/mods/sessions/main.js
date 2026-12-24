@@ -1,4 +1,4 @@
-// Project picker for the Herdr app, the same routing as terminals/sesh/sesh-picker.sh:
+// Project picker for the Herdr app, the same routing as `dotbin projects`:
 // open tabs first, then zoxide folders not already open. A folder opens in the
 // space named after its sesh.toml root (first match in file order), else after
 // its own folder name; an existing tab already in that folder is reused.

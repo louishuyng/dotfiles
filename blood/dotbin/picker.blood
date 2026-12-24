@@ -1,0 +1,265 @@
+/// The project picker of tmux and herdr. Rows are "<icon> <shown>\t<target>": open tabs
+/// first, targeted by id, then folders not open yet, targeted by path.
+namespace dotbin
+
+const LIST_FAILED: u8 = 2
+
+const PICKER_HELP: str = "Enter open/focus · Tab move · Ctrl+D close tab · Esc cancel\nCtrl+R retry list · Ctrl+P preview"
+const LIST_ERROR: str = "Could not list projects. Ctrl+R retry · Esc cancel"
+const CLOSE_ERROR: str = "Could not close tab. Ctrl+D retry · Esc cancel"
+const OPEN_ERROR: str = "Could not open/focus project. Enter retry · Esc cancel"
+const PREVIEW_WINDOW: str = "right:45%:wrap:border-left"
+
+fn folder_rows(open: Vec<str>) -> str needs { std.sys.Process } {
+    let out = ""
+    for path in known_folders(open) {
+        out.push("$FOLDER_ICON ${short_path(path)}\t$path\n")
+    }
+    out
+}
+
+fn herdr_rows() -> str needs { std.sys.Env, std.sys.Process } fails { HerdrFailed } {
+    let out = ""
+    let open: Vec<str> = []
+    for workspace in herdr_list(["workspace", "list"], "workspaces")? {
+        let id = text_at(workspace, "workspace_id")
+        for pane in herdr_list(["pane", "list", "--workspace", id.clone()], "panes")? {
+            open.push(text_at(pane, "cwd"))
+        }
+        for tab in herdr_list(["tab", "list", "--workspace", id.clone()], "tabs")? {
+            let shown = "${text_at(workspace, "label")}:${shown_at(tab, "number", "")} ${text_at(tab, "label")}"
+            out.push("$TAB_ICON $shown\t${text_at(tab, "tab_id")}\n")
+        }
+    }
+    out.push(folder_rows(open))
+    out
+}
+
+fn tmux_rows() -> str needs { std.sys.Process } fails { HerdrFailed } {
+    let (status, windows) = capture("tmux", ["list-windows", "-a", "-F", "#S:#I #W"])
+    if status != 0 {
+        fail HerdrFailed {}
+    }
+    let out = ""
+    for line in windows.split("\n") {
+        if !line.is_empty() {
+            out.push("$TAB_ICON $line\t${line[..line.find(" ") ?? line.len()]}\n")
+        }
+    }
+    out.push(folder_rows([]))
+    out
+}
+
+fn project_rows() -> str needs { std.sys.Env, std.sys.Process } fails { HerdrFailed } {
+    if in_herdr() { herdr_rows()? } else { tmux_rows()? }
+}
+
+fn preview_target(target: str) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    if target.is_empty() {
+        return 0
+    }
+    if is_folder(target) {
+        let folder = expand_home(target)
+        let (status, tree) = capture("eza", ["--tree", "--level=2", "--color=always", "--icons", "--git-ignore", folder.clone()])
+        let shown = if status == NOT_STARTED { run("ls", ["-la", folder]) } else { tree }
+        print(if shown.is_empty() { "(path not found)\n" } else { shown })
+        return 0
+    }
+    if in_herdr() {
+        let pane = (first_pane(target) ?? .None) ?? ""
+        if pane.is_empty() {
+            print("(no pane)\n")
+            return 0
+        }
+        let (status, text) = capture(herdr_program(), ["pane", "read", pane, "--source", "recent-unwrapped", "--lines", "20"])
+        print(if status == 0 { text } else { "(no output)\n" })
+        return 0
+    }
+    let screen = run("tmux", ["capture-pane", "-t", target.clone(), "-p", "-E", "-"])
+    let lines = screen.split("\n")
+    let from = if lines.len() > 21 { lines.len() - 21 } else { 0 }
+    print(std.text.join(lines.view_of()[from..].to_vec(), "\n"))
+    0
+}
+
+/// Opens `path` as a window of the tmux session `session`, reusing one already there.
+fn open_in_session(session: str, path: str) -> u8 needs { std.sys.Process } {
+    let (listed, sessions) = capture("tmux", ["list-sessions", "-F", "#S"])
+    if listed != 0 {
+        return LIST_FAILED
+    }
+    if !sessions.split("\n").contains(session) {
+        if status_of("tmux", ["new-session", "-d", "-s", session.clone(), "-c", path.clone()]) != 0 {
+            return LIST_FAILED
+        }
+        return status_of("tmux", ["switch-client", "-t", session.clone()])
+    }
+    let (found, windows) = capture("tmux", ["list-windows", "-t", session.clone(), "-F", "#{window_index} #{pane_current_path}"])
+    if found != 0 {
+        return LIST_FAILED
+    }
+    if window_in_folder(windows, path) is .Some(index) {
+        return status_of("tmux", ["switch-client", "-t", "$session:$index"])
+    }
+    if status_of("tmux", ["new-window", "-t", session.clone(), "-c", path.clone()]) != 0 {
+        return LIST_FAILED
+    }
+    status_of("tmux", ["switch-client", "-t", session.clone()])
+}
+
+/// The index of the window in `path`, from lines of "<index> <path>".
+fn window_in_folder(windows: str, path: str) -> Option<str> {
+    for line in windows.split("\n") {
+        let at = line.find(" ") ?? continue
+        if line[at + 1..] == path {
+            return .Some(line[..at].clone())
+        }
+    }
+    .None
+}
+
+fn route(target: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if target.is_empty() {
+        return 0
+    }
+    let herdr_backend = in_herdr()
+    if !is_folder(target) {
+        return if herdr_backend {
+            status_of(herdr_program(), ["tab", "focus", target.clone()])
+        } else {
+            status_of("tmux", ["switch-client", "-t", target.clone()])
+        }
+    }
+    let path = expand_home(target)
+    let root = root_of(path)
+    if herdr_backend {
+        // Outside every root the workspace is named after the folder, or herdr shows a number.
+        let label = if root is .Some(found) { found.name.clone() } else { base_name(path) }
+        return match try open_project(label, path) {
+            .Ok(_) => 0
+            .Err(failed) => failed.status
+        }
+    }
+    if root is .Some(found) {
+        if path == found.path {
+            return run_here("sesh", ["connect", found.name.clone()])
+        }
+        return open_in_session(found.name, path)
+    }
+    run_here("sesh", ["connect", target.clone()])
+}
+
+fn is_cancelled(fzf_status: u8) -> bool {
+    fzf_status == 1 || fzf_status == 130
+}
+
+fn close_tab(target: str, label: str) -> u8 needs { std.sys.Env, std.sys.Process } {
+    if target.is_empty() || is_folder(target) {
+        return 0
+    }
+    let (asked, answer) = fzf([
+        "--no-sort", "--layout=reverse", "--prompt", "Confirm > ",
+        "--header", "Close tab: $label? Running work may stop.",
+        "--bind", "esc:abort", "--no-multi",
+    ], "Cancel\nClose\n")
+    if asked != 0 {
+        return if is_cancelled(asked) { 0 } else { asked }
+    }
+    if first_line(answer) != "Close" {
+        return 0
+    }
+    if in_herdr() {
+        status_of(herdr_program(), ["tab", "close", target.clone()])
+    } else {
+        status_of("tmux", ["kill-window", "-t", target.clone()])
+    }
+}
+
+fn picker_args(header: str) -> Vec<str> needs { std.sys.Process } {
+    [
+        "--ansi", "--no-sort", "--border", "none", "--padding", "0", "--margin", "0", "--info=hidden",
+        "--pointer", "▌", "--marker", "▍", "--prompt", "Projects > ",
+        "--header", header.clone(),
+        "--delimiter=\t", "--with-nth=1", "--nth=1",
+        "--expect", "enter,ctrl-d,ctrl-r",
+        "--bind", "tab:down,btab:up,ctrl-p:toggle-preview,esc:abort",
+        "--with-shell", "/bin/sh -c", "--preview", "${own_path()} projects --preview {2}",
+        "--preview-window", PREVIEW_WINDOW,
+        "--bind", "start,resize:transform:if [ \"$$FZF_COLUMNS\" -lt 100 ]; then echo \"change-preview-window($PREVIEW_WINDOW:hidden)\"; else echo \"change-preview-window($PREVIEW_WINDOW)\"; fi",
+    ]
+}
+
+/// Stays open on a failure and shows it, so the user can retry or leave.
+fn pick_project() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let status: u8 = 0
+    let error = ""
+    while true {
+        let rows = project_rows() catch {
+            HerdrFailed { .. } => {
+                error = LIST_ERROR
+                status = LIST_FAILED
+                ""
+            }
+        }
+        let header = if error.is_empty() { PICKER_HELP } else { "$error\n$PICKER_HELP" }
+        let (answered, picked) = fzf(picker_args(header), rows)
+        if answered != 0 {
+            if is_cancelled(answered) {
+                return status
+            }
+            std.sys.Stdio.eprintln("Could not run project picker.")
+            return answered
+        }
+        let key = first_line(picked)
+        if key == "ctrl-r" {
+            error = ""
+            continue
+        }
+        let row = trim_end_spaces(picked[std.num.min(key.len() + 1, picked.len())..])
+        let split = row.find("\t") ?? continue
+        let target = row[split + 1..].clone()
+        if key == "ctrl-d" {
+            let closed = close_tab(target, row[..split])
+            error = if closed == 0 { "" } else { CLOSE_ERROR }
+            status = if closed == 0 { status } else { closed }
+            continue
+        }
+        let opened = route(target)
+        if opened == 0 {
+            return 0
+        }
+        status = opened
+        error = OPEN_ERROR
+    }
+    status
+}
+
+fn list_projects() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let rows = project_rows() catch {
+        HerdrFailed { .. } => {
+            std.sys.Stdio.eprintln("Could not list projects.")
+            return LIST_FAILED
+        }
+    }
+    print(rows)
+    0
+}
+
+fn projects_main(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let command = args.get_cloned(0) ?? ""
+    let target = args.get_cloned(1) ?? ""
+    match command.clone() {
+        "" => pick_project()
+        "--list" => list_projects()
+        "--preview" => preview_target(target)
+        "--route" => route(target)
+        "--close" => close_tab(target, args.get_cloned(2) ?? target)
+        "rex" => pick_rex_project()
+        "cursor" => pick_cursor_project()
+        "--roots" => {
+            print(roots_list())
+            0
+        }
+        _ => usage_error("usage: dotbin projects [--list | --roots | --route TARGET | --close TARGET [LABEL] | --preview TARGET | rex | cursor]")
+    }
+}

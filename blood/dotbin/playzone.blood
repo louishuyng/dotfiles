@@ -1,0 +1,310 @@
+/// Playzones: a command opened in a project's folder, from terminals/playzones/playzones.toml.
+/// The terminal it was asked from opens it: Rex, the Herdr app, herdr, or tmux.
+namespace dotbin
+
+const ZONE_FAILED: u8 = 2
+const NO_SESSION: u8 = 1
+
+struct Zone {
+    name: str
+    description: str
+    session: str
+    folder: str
+    run: str
+    split: str
+    size: str
+}
+
+/// Where a command opens. A new pane beside work already there gets `size` percent.
+struct Placement {
+    session: str
+    command: str
+    folder: str
+    below: bool
+    size: u64
+}
+
+enum Backend {
+    Rex
+    HerdrApp
+    Herdr
+    Tmux
+}
+
+/// tmux and herdr win: both can run inside a Rex or Herdr app terminal.
+fn backend() -> Backend needs { std.sys.Env } {
+    if in_herdr() {
+        return .Herdr
+    }
+    if !env_or("TMUX", "").is_empty() {
+        return .Tmux
+    }
+    if !env_or("REX_SESSION", "").is_empty() {
+        return .Rex
+    }
+    if env_or("HC_TERMINAL_SOCKET", "").is_empty() { .Tmux } else { .HerdrApp }
+}
+
+fn zones_path() -> str needs { std.sys.Env } {
+    setting("PLAYZONES_TOML", home_path(".dotfiles/terminals/playzones/playzones.toml"))
+}
+
+fn parse_zones(toml: str) -> Vec<Zone> {
+    let zones: Vec<Zone> = []
+    for block in toml.split("[[playzone]]").view_of()[1..] {
+        let zone = Zone {
+            name: toml_field(block, "name")
+            description: toml_field(block, "description")
+            session: toml_field(block, "session")
+            folder: toml_field(block, "folder")
+            run: toml_field(block, "run")
+            split: toml_field(block, "split")
+            size: toml_field(block, "size")
+        }
+        if !zone.name.is_empty() {
+            zones.push(zone)
+        }
+    }
+    zones
+}
+
+fn toml_field(block: str, key: str) -> str {
+    for line in block.split("\n") {
+        if toml_text(line, key) is .Some(value) {
+            return value.replace("\t", " ")
+        }
+    }
+    ""
+}
+
+/// The size in "30%", or none when it cannot split a pane.
+fn split_size(text: str) -> Option<u64> {
+    let digits = if text.ends_with("%") { text[..text.len() - 1].clone() } else { text.clone() }
+    let size = std.text.parse_u64(digits) ?? return .None
+    if size > 0 && size < 100 { .Some(size) } else { .None }
+}
+
+fn complain(text: str, status: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("playzone: $text")
+    status
+}
+
+/// Makes sure the session, space or workspace exists, rooted at its sesh.toml path.
+fn ensure_session(name: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if name.is_empty() {
+        return complain("missing session name", ZONE_FAILED)
+    }
+    let kind = backend()
+    let exists = match kind {
+        .Rex => rex_session(name).is_some()
+        .HerdrApp => app_space(name).is_some()
+        .Herdr => false
+        .Tmux => status_of("tmux", ["has-session", "-t", "=$name"]) == 0
+    }
+    if exists {
+        return 0
+    }
+    if kind is .Tmux {
+        return run_here("sesh", ["connect", name.clone()])
+    }
+    let .Some(root) = root_named(name) else {
+        return complain("no sesh.toml root for '$name'", ZONE_FAILED)
+    }
+    let status = match kind {
+        .Rex => status_of(rex_program(), ["new", name.clone(), "-c", root.clone(), "--window", base_name(root)])
+        .HerdrApp => status_of(app_program(), ["do", "space.new", "--name", name.clone(), "--folder", root.clone()])
+        _ => if (try ensure_workspace(name, root)).is_ok() { 0 } else { ZONE_FAILED }
+    }
+    if status == 0 { 0 } else { ZONE_FAILED }
+}
+
+/// 0: running. 1: no such session. 2: a call failed. 3: the pane opened without its command.
+fn open_or_split(place: Placement) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if !ensure_folder(place.folder) {
+        return ZONE_FAILED
+    }
+    match backend() {
+        .Rex => place_in_rex(place)
+        .HerdrApp => place_in_app(place)
+        .Herdr => match try place_in_herdr(place) {
+            .Ok(status) => status
+            .Err(failed) => failed.status
+        }
+        .Tmux => place_in_tmux(place)
+    }
+}
+
+fn no_session(place: Placement) -> u8 needs { std.sys.Stdio } {
+    complain("no session '${place.session}'", NO_SESSION)
+}
+
+/// Rex keeps the folder of a terminal behind a call to its block.
+fn rex_block_in(session: str, folder: str) -> Option<(str, str)> needs { std.sys.Env, std.sys.Process } {
+    for block in items_at(rex_json(["block", "ls", "-s", session.clone(), "--json"]), "blocks") {
+        let window = text_at(block, "window_id")
+        if text_at(block, "creator_name") != REX_TERMINAL || window.is_empty() {
+            continue
+        }
+        let id = text_at(block, "block_id")
+        let url = text_at(rex_json(["block", "call", "-s", session.clone(), "-b", id.clone(), "pwd"]), "pwd")
+        if url_path(url) == folder {
+            return .Some((window, id))
+        }
+    }
+    .None
+}
+
+/// "file://host/a/b" as "/a/b"; anything else unchanged.
+fn url_path(url: str) -> str {
+    if !url.starts_with("file://") {
+        return url.clone()
+    }
+    let rest = url[7..].clone()
+    rest[rest.find("/") ?? rest.len()..].clone()
+}
+
+fn place_in_rex(place: Placement) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let .Some(session) = rex_session(place.session) else { return no_session(place) }
+    let rex = rex_program()
+    let start: Vec<str> = ["-c", place.folder.clone(), "--", "fish", "-lc", place.command.clone()]
+    if rex_block_in(session, place.folder) is .Some(found) {
+        if status_of(rex, ["focus", "-s", session.clone(), found.0.clone()]) != 0 {
+            return ZONE_FAILED
+        }
+        let side = if place.below { "below" } else { "right" }
+        let args: Vec<str> = ["split", "-s", session.clone(), "-b", found.1.clone(), "--split=$side", "--ratio", "${place.size}"]
+        append(mut args, start)
+        if status_of(rex, args) != 0 {
+            return NOT_LAUNCHED
+        }
+    } else {
+        let args: Vec<str> = ["window", "new", "-s", session.clone(), base_name(place.folder)]
+        append(mut args, start)
+        if status_of(rex, args) != 0 {
+            return NOT_LAUNCHED
+        }
+    }
+    if session != env_or("REX_SESSION", "") {
+        rex_show(session, "")
+    }
+    0
+}
+
+fn place_in_app(place: Placement) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let .Some(space) = app_space(place.session) else { return no_session(place) }
+    let words: Vec<str> = ["fish", "-lc", place.command.clone()]
+    let argv = std.json.encode(words)
+    let .Some(found) = app_pane_in(space, place.folder) else {
+        let tab = text_at(app_json(["do", "tab.new", "--space", text_at(space, "id"), "--folder", place.folder.clone(), "--name", base_name(place.folder), "--argv", argv]), "tab")
+        if tab.is_empty() {
+            return NOT_LAUNCHED
+        }
+        let _ = status_of(app_program(), ["do", "tab.select", "--id", tab])
+        return 0
+    }
+    if status_of(app_program(), ["do", "tab.select", "--id", found.0.clone()]) != 0 {
+        return ZONE_FAILED
+    }
+    let side = if place.below { "down" } else { "right" }
+    let pane = text_at(app_json(["do", "pane.split", "--direction", side, "--pane", found.1.clone(), "--argv", argv]), "pane")
+    if pane.is_empty() {
+        return NOT_LAUNCHED
+    }
+    app_weigh(pane, app_weight(place.size))
+    0
+}
+
+fn place_in_herdr(place: Placement) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { HerdrFailed } {
+    let .Some(workspace) = workspace_named(place.session)? else { return no_session(place) }
+    let has_tab = tab_in_folder(workspace, place.folder)?.is_some()
+    let tab = open_project(place.session, place.folder)?
+    let pane = first_pane(tab)? ?? ""
+    if has_tab {
+        // herdr's ratio is the share the existing pane keeps, not the new one's.
+        let kept = std.text.fmt_f64_fixed((100 - place.size).to_f64() / 100.0, 2)
+        let _ = split_and_run(pane, if place.below { "down" } else { "right" }, kept, place.folder, place.command)?
+    } else {
+        run_in_pane(pane, place.command)?
+    }
+    0
+}
+
+fn place_in_tmux(place: Placement) -> u8 needs { std.sys.Process } {
+    let windows = run("tmux", ["list-windows", "-t", place.session.clone(), "-F", "#{window_index} #{pane_current_path}"])
+    let .Some(index) = window_in_folder(windows, place.folder) else {
+        let _ = status_of("tmux", ["new-window", "-t", place.session.clone(), "-c", place.folder.clone(), place.command.clone()])
+        return status_of("tmux", ["switch-client", "-t", place.session.clone()])
+    }
+    let target = "${place.session}:$index"
+    let _ = status_of("tmux", ["switch-client", "-t", target.clone()])
+    let _ = status_of("tmux", ["split-window", if place.below { "-v" } else { "-h" }, "-l", "${place.size}%", "-t", target.clone(), "-c", place.folder.clone()])
+    status_of("tmux", ["send-keys", "-t", target, place.command.clone(), "Enter"])
+}
+
+/// `side` is "below" or "right", `size` the new pane's share such as "30%".
+fn open_zone(session: str, command: str, folder: str, side: str, size: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if session.is_empty() || command.is_empty() || folder.is_empty() || (side != "below" && side != "right") {
+        return complain("needs a session, a command, a folder, and a split of below or right", ZONE_FAILED)
+    }
+    let .Some(percent) = split_size(size) else { return complain("bad split size '$size'", ZONE_FAILED) }
+    open_or_split(Placement {
+        session: session.clone()
+        command: command.clone()
+        folder: expand_home(folder)
+        below: side == "below"
+        size: percent
+    })
+}
+
+fn run_zone(zone: Zone) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let ready = ensure_session(zone.session)
+    if ready != 0 { ready } else { open_zone(zone.session, zone.run, zone.folder, zone.split, zone.size) }
+}
+
+fn zone_preview(zone: Zone) -> str {
+    "${zone.run}\n\nsession  ${zone.session}\nfolder   ${zone.folder}\nsplit    ${zone.split} ${zone.size}\n"
+}
+
+/// The picker, or with a name that playzone itself.
+fn playzone_main(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let command = args.get_cloned(0) ?? ""
+    if args.len() == 2 && command == "session" {
+        return ensure_session(args[1])
+    }
+    if args.len() == 6 && command == "open" {
+        return open_zone(args[1], args[2], args[3], args[4], args[5])
+    }
+    let zones = parse_zones(read_file(zones_path()) ?? "")
+    if zones.is_empty() {
+        return complain("nothing in ${zones_path()}", ZONE_FAILED)
+    }
+    let is_preview = command == "--preview"
+    let name = if args.is_empty() { pick_zone(zones) } else { args.get_cloned(if is_preview { 1 } else { 0 }) ?? "" }
+    if name.is_empty() {
+        return 0
+    }
+    for zone in zones {
+        if zone.name == name {
+            if is_preview {
+                print(zone_preview(zone))
+                return 0
+            }
+            return run_zone(zone)
+        }
+    }
+    complain("no playzone '$name'", ZONE_FAILED)
+}
+
+fn pick_zone(zones: Vec<Zone>) -> str needs { std.sys.Env, std.sys.Process } {
+    let rows = ""
+    for zone in zones {
+        rows.push("${zone.name}\t${zone.description}\n")
+    }
+    let (_, picked) = fzf([
+        "--ansi", "--no-sort", "--border", "none", "--padding", "0", "--margin", "0", "--info=hidden",
+        "--pointer", "▌", "--marker", "▍", "--prompt", "❯ ",
+        "--delimiter=\t", "--with-nth=1,2", "--nth=1,2", "--bind", "tab:down,btab:up",
+        "--preview", "${own_path()} playzone --preview {1}", "--preview-window", PREVIEW_WINDOW,
+    ], rows)
+    picked[..picked.find("\t") ?? 0].clone()
+}

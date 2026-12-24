@@ -4,7 +4,7 @@ namespace dotbin
 
 const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | sb ..."
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
     let args = std.os.args()
     let command = std.text.join(args.view_of()[..std.num.min(args.len(), 2)].to_vec(), " ")
     match args.len() {
@@ -19,9 +19,20 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         3 if command == "agents --focus" => focus_pane(args[2])
         4 if command == "focus-history record" => record_focus(args[2], args[3])
         4 if command == "focus-history back" => focus_back(args[2], args[3])
+        1 if command == "note" => return open_note()
+        1 if command == "appearance" => return toggle_appearance()
+        1 | 2 if args[0] == "tmux-theme" => return tmux_theme(args.get_cloned(1) ?? "")
         _ => {
-            if args.len() > 0 && args[0] == "sb" {
-                return sb_main(args.view_of()[1..].to_vec())
+            let rest = args.view_of()[std.num.min(args.len(), 1)..].to_vec()
+            match args.get_cloned(0) ?? "" {
+                "sb" => return sb_main(rest)
+                "herdr" => return herdr_main(rest)
+                "projects" => return projects_main(rest)
+                "playzone" => return playzone_main(rest)
+                "rex" => return rex_main(rest)
+                "app" => return app_main(rest)
+                "issues" => return issues_main(rest)
+                _ => {}
             }
             std.sys.Stdio.eprintln(USAGE)
             return 2

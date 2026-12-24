@@ -119,7 +119,7 @@ height = "90%"
 description = "Open notes"
 key = "prefix+n"
 type = "popup"
-command = "~/.dotfiles/terminals/notes/note.sh"
+command = "~/.local/bin/dotbin note"
 width = "90%"
 height = "90%"
 
@@ -127,7 +127,7 @@ height = "90%"
 description = "Open playzones"
 key = "prefix+p"
 type = "popup"
-command = "~/.dotfiles/terminals/playzones/playzone-picker.sh"
+command = "~/.local/bin/dotbin playzone"
 width = "80%"
 height = "80%"
 
@@ -135,7 +135,7 @@ height = "80%"
 description = "Open projects"
 key = "prefix+s"
 type = "popup"
-command = "~/.dotfiles/terminals/sesh/sesh-picker.sh"
+command = "~/.local/bin/dotbin projects"
 width = "80%"
 height = "80%"
 
@@ -143,12 +143,11 @@ height = "80%"
 description = "Open Projects workspace"
 key = "prefix+a"
 type = "shell"
-command = "~/.dotfiles/terminals/herdr/scripts/projects.sh"
+command = "~/.local/bin/dotbin herdr board"
 
 # ── Tab reorder ──────────────────────────────────────────────────────────────
 # Restores tmux's `,`/`.` (swap-window -t -1/+1), which herdr dropped — `,` is
-# rename_tab here. tab.move is socket-API-only, hence the script; see
-# scripts/tab-move.sh.
+# rename_tab here. tab.move is socket-API-only, hence `dotbin herdr tab-move`.
 #
 # Prefix-scoped, not the direct ctrl+< / ctrl+> these replace. Direct
 # ctrl+shifted-punctuation only survives if the host reports kitty alternate
@@ -161,13 +160,13 @@ command = "~/.dotfiles/terminals/herdr/scripts/projects.sh"
 description = "Move tab left"
 key = "prefix+<"
 type = "shell"
-command = "~/.dotfiles/terminals/herdr/scripts/tab-move.sh left"
+command = "~/.local/bin/dotbin herdr tab-move left"
 
 [[keys.command]]
 description = "Move tab right"
 key = "prefix+>"
 type = "shell"
-command = "~/.dotfiles/terminals/herdr/scripts/tab-move.sh right"
+command = "~/.local/bin/dotbin herdr tab-move right"
 
 # ── Directional pane swap ────────────────────────────────────────────────────
 # Mirrors the tmux arrow bindings. At an edge herdr returns
@@ -209,7 +208,7 @@ command = "herdr pane swap --current --direction right"
 description = "Toggle macOS appearance"
 key = "prefix+shift+t"
 type = "shell"
-command = "~/.dotfiles/terminals/herdr/scripts/toggle-appearance.sh"
+command = "~/.local/bin/dotbin appearance"
 
 # tmux bound `-` to `split-window -v -l 30%`. NOTE --ratio sizes the EXISTING
 # pane, not the new one — verified against herdr 0.8.0, where --ratio 0.30 left
@@ -271,20 +270,19 @@ command = "herdr pane resize --current --direction right --amount 0.05"
 # ── Ordinal pane swap ────────────────────────────────────────────────────────
 # Mirrors tmux `{`/`}` (swap-pane -U/-D): swap the focused pane with the
 # previous/next pane in its tab. herdr's own `pane swap --direction` is
-# spatial (left/right/up/down), not ordinal, so this needs a script; see
-# scripts/pane-swap.sh.
+# spatial (left/right/up/down), not ordinal, hence `dotbin herdr pane-swap`.
 
 [[keys.command]]
 description = "Swap with previous pane"
 key = "prefix+{"
 type = "shell"
-command = "~/.dotfiles/terminals/herdr/scripts/pane-swap.sh prev"
+command = "~/.local/bin/dotbin herdr pane-swap prev"
 
 [[keys.command]]
 description = "Swap with next pane"
 key = "prefix+}"
 type = "shell"
-command = "~/.dotfiles/terminals/herdr/scripts/pane-swap.sh next"
+command = "~/.local/bin/dotbin herdr pane-swap next"
 
 [theme]
 name = "tokyo-night"

@@ -74,7 +74,7 @@ and hosted-tool input in a disposable session before applying visual refinements
 | `prefix+a` | Herdr Projects: open the work board | none |
 | `prefix+ctrl+r` | popup: tuicr | `prefix+C-r` |
 | `prefix+g` | popup: gh dash | `prefix+g` (full tmux window; popup in herdr) |
-| `prefix+n` | popup: note.sh | `prefix+n` (full tmux window; popup in herdr) |
+| `prefix+n` | popup: `dotbin note` | `prefix+n` (full tmux window; popup in herdr) |
 | `prefix+p` | popup: playzone picker | `prefix+p` (`display-popup` playzone) |
 | `prefix+s` | popup: project picker | `prefix+s` (`display-popup` sesh) |
 | `prefix+left` | swap pane left | `prefix+Left` (falls back to prev/next pane at an edge; herdr no-ops instead) |

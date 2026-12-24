@@ -86,7 +86,7 @@ starts. An existing conversation keeps its chosen program.
 For immediate delegation, type this and press `Tab` instead of `Enter`:
 
 ```text
-In /Users/louishuyng/.dotfiles, research how the Herdr pane-swap script works.
+In /Users/louishuyng/.dotfiles, research how `dotbin herdr pane-swap` works.
 Create a research-only task. Explain its edge cases without changing files.
 ```
 

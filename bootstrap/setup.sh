@@ -212,7 +212,7 @@ aur() {
 casks() { $links_only || { ensure_manager; run brew install --cask "$@"; }; }
 # Homebrew refuses a cask whose app was installed by hand, so skip it when the app is there.
 app_cask() { [[ -d "/Applications/$1.app" ]] || casks "$2"; }
-# Blood status-bar helpers (tmux, sketchybar) → ~/.local/bin/dotbin
+# Commands behind tmux, Herdr, Rex, Cursor and SketchyBar → ~/.local/bin/dotbin
 install_dotbin() {
   $links_only && return 0
   local package="$repo_root/blood/dotbin" version
@@ -378,7 +378,6 @@ apply_task() {
       fi
       link_file "$repo_root/terminals/tmux/.tmux.conf" "$HOME/.tmux.conf"
       install_dotbin
-      install_blood_tools   # the pickers parse JSON with bjq
       config terminals/sesh sesh
       config terminals/herdr/config.toml herdr/config.toml
       config terminals/sofka/config.toml sofka/config.toml
@@ -530,6 +529,7 @@ apply_task() {
       done
       config editors/zed/mappings.json zed/keymap.json
       config editors/zed/settings.json zed/settings.json
+      install_dotbin   # Cursor's project picker
       if ! $links_only; then run "$cursor_bin" --install-extension vscodevim.vim; fi ;;
     apps)
       app_cask Aside aside

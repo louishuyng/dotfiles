@@ -1,0 +1,101 @@
+/// Project folders: the named roots in sesh.toml and the folders zoxide remembers.
+namespace dotbin
+
+const RESET: str = "\u{1b}[0m"
+const TAB_ICON: str = "\u{1b}[36m\u{f120}\u{1b}[0m"
+const FOLDER_ICON: str = "\u{1b}[33m\u{f0e7}\u{1b}[0m"
+
+struct Root {
+    name: str
+    path: str
+}
+
+/// The value of a `key = "value"` line.
+fn toml_text(line: str, key: str) -> Option<str> {
+    let text = trim_spaces(line)
+    if !text.starts_with(key) {
+        return .None
+    }
+    let rest = trim_spaces(text[key.len()..])
+    if !rest.starts_with("=") {
+        return .None
+    }
+    let quoted = trim_spaces(rest[1..])
+    if quoted.len() < 3 || !quoted.starts_with("\"") || !quoted.ends_with("\"") {
+        return .None
+    }
+    .Some(quoted[1..quoted.len() - 1].clone())
+}
+
+/// One root per `name` line followed by its `path` line.
+fn parse_roots(toml: str, home: str) -> Vec<Root> {
+    let roots: Vec<Root> = []
+    let name = ""
+    for line in toml.split("\n") {
+        if toml_text(line, "name") is .Some(found) {
+            name = found.clone()
+        } else if toml_text(line, "path") is .Some(path) && !name.is_empty() {
+            let full = if path.starts_with("~") { "$home${path[1..]}" } else { path.clone() }
+            roots.push(Root { name: name.clone(), path: full })
+            name = ""
+        }
+    }
+    roots
+}
+
+fn sesh_roots() -> Vec<Root> needs { std.sys.Env, std.sys.Fs } {
+    parse_roots(read_file(setting("SESH_TOML", home_path(".config/sesh/sesh.toml"))) ?? "", env_or("HOME", ""))
+}
+
+fn root_named(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for root in sesh_roots() {
+        if root.name == name {
+            return .Some(root.path.clone())
+        }
+    }
+    .None
+}
+
+/// The first root that holds `path`.
+fn root_of(path: str) -> Option<Root> needs { std.sys.Env, std.sys.Fs } {
+    for root in sesh_roots() {
+        if path == root.path || path.starts_with("${root.path}/") {
+            return .Some(Root { name: root.name.clone(), path: root.path.clone() })
+        }
+    }
+    .None
+}
+
+fn roots_list() -> str needs { std.sys.Env, std.sys.Fs } {
+    let out = ""
+    for root in sesh_roots() {
+        out.push("${root.name}\t${root.path}\n")
+    }
+    out
+}
+
+/// "/a/b/c" shows as "b/c".
+fn short_path(path: str) -> str {
+    let last = path.rfind("/") ?? return path.clone()
+    let parent = path[..last].clone()
+    if parent.is_empty() {
+        return path[last + 1..].clone()
+    }
+    let slash = parent.rfind("/") ?? return path.clone()
+    path[slash + 1..].clone()
+}
+
+/// Folders from zoxide, best match first, without those in `open`.
+fn known_folders(open: Vec<str>) -> Vec<str> needs { std.sys.Process } {
+    let folders: Vec<str> = []
+    for path in run("zoxide", ["query", "-l"]).split("\n") {
+        if !path.is_empty() && !open.contains(path) {
+            folders.push(path.clone())
+        }
+    }
+    folders
+}
+
+fn is_folder(target: str) -> bool {
+    target.starts_with("/") || target.starts_with("~")
+}

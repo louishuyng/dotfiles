@@ -29,3 +29,16 @@ configs called `jq`, `fd`, `rg --files` and `du`.
   `desktop` bootstrap tasks build it.
 - **Debian has no packages for the tools.** Bootstrap links the original commands under
   the Blood names there.
+
+## Update, 2026-12-24: the terminal scripts too
+
+The owner asked for the shell scripts to go as well. The pickers, playzones and pane
+commands of tmux, Herdr, Rex, the Herdr app and Cursor are subcommands of `dotbin`, which
+shares one Herdr client and one project list between them. They run
+[2.2 to 3.4 times as fast](../performance/scripts-2026-12-24.md).
+
+- A playzone is now data in `playzones.toml`, not a script of its own.
+- Without `dotbin` those keys do nothing, so `tmux`, `desktop` and `editors` all build it.
+- Changing one of these commands now needs a build, where a script took effect on save.
+- Fish and Zsh config and `bootstrap.sh` stay shell: the first two are read by a shell, and
+  the last runs before a compiler exists.

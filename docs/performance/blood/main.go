@@ -1,5 +1,6 @@
-// Times each command this repo moved to Blood against the one it replaced, on the same
-// input, and writes the raw samples and the README chart. See ../blood-2026-12-24.md.
+// Times each command this repo moved to Blood or Go against the one it replaced, on the
+// same input, and writes the raw samples and a README chart. Suite "tools" is
+// ../blood-2026-12-24.md, suite "scripts" is ../scripts-2026-12-24.md.
 package main
 
 import (
@@ -35,6 +36,7 @@ type benchCase struct {
 }
 
 type report struct {
+	Title   string            `json:"title,omitempty"`
 	Date    string            `json:"date"`
 	Machine string            `json:"machine"`
 	Ref     string            `json:"beforeCommit"`
@@ -44,6 +46,7 @@ type report struct {
 }
 
 func main() {
+	suite := flag.String("suite", "tools", "tools or scripts")
 	ref := flag.String("ref", "HEAD", "commit that holds the code before the change")
 	rust := flag.String("before-dotbin", "", "Rust dotbin built from -ref")
 	blood := flag.String("dotbin", os.ExpandEnv("$HOME/.local/bin/dotbin"), "Blood dotbin")
@@ -60,7 +63,7 @@ func main() {
 		write(filepath.Join(root, *chart), draw(saved), 0o644)
 		return
 	}
-	if *rust == "" {
+	if *suite == "tools" && *rust == "" {
 		log.Fatal("pass -before-dotbin")
 	}
 
@@ -76,8 +79,14 @@ func main() {
 		Machine: text("sysctl", "-n", "machdep.cpu.brand_string") + ", macOS " + text("sw_vers", "-productVersion"),
 		Ref:     text("git", "rev-parse", "--short", *ref),
 		Rounds:  *rounds,
-		Tools:   versions("jq", "bjq", "rg", "bgrep", "fd", "bfd", "bdu", "bawk"),
-		Cases:   cases(work, root, *rust, *blood),
+	}
+	if *suite == "scripts" {
+		result.Title = "Run time, shell scripts before and after"
+		result.Tools = versions("bjq")
+		result.Cases = scriptCases(work, *blood)
+	} else {
+		result.Tools = versions("jq", "bjq", "rg", "bgrep", "fd", "bfd", "bdu", "bawk")
+		result.Cases = cases(work, *rust, *blood)
 	}
 	for _, c := range result.Cases {
 		measure(c, walk, *rounds)
@@ -91,10 +100,8 @@ func main() {
 	write(filepath.Join(root, *chart), draw(result), 0o644)
 }
 
-func cases(work, root, rust, blood string) []*benchCase {
+func cases(work, rust, blood string) []*benchCase {
 	tabs := read(filepath.Join(work, "tabs.json"))
-	moveOld := filepath.Join(work, "old/terminals/herdr/scripts/tab-move.sh")
-	moveNew := filepath.Join(root, "terminals/herdr/scripts/tab-move.sh")
 	search := []string{"--color=never", "--no-heading", "--with-filename", "--line-number", "--column", "function"}
 	files := []string{"--files", "--hidden"}
 	extension := []string{"--type", "f", "--extension", "lua"}
@@ -103,7 +110,6 @@ func cases(work, root, rust, blood string) []*benchCase {
 	return []*benchCase{
 		{Label: "Folder size: du → bdu", Before: command{"du", []string{"-sh", "."}}, After: command{"bdu", []string{"-sh", "."}}},
 		{Label: "tmux memory: shell → dotbin", Live: true, Before: command{filepath.Join(work, "old/terminals/tmux/scripts/ram.sh"), nil}, After: command{blood, []string{"ram"}}},
-		{Label: "Move a Herdr tab: 5 × jq → bjq", Before: command{moveOld, []string{"left", "--dry-run"}}, After: command{moveNew, []string{"left", "--dry-run"}}},
 		{Label: "One JSON filter: jq → bjq", Stdin: tabs, Before: command{"jq", filter}, After: command{"bjq", filter}},
 		{Label: "Find by extension: fd → bfd", Sorted: true, Before: command{"fd", extension}, After: command{"bfd", extension}},
 		{Label: "fzf file list: rg → bgrep", Sorted: true, Before: command{"rg", files}, After: command{"bgrep", files}},
@@ -119,7 +125,7 @@ func fixture(work, root, ref string) {
 	old := filepath.Join(work, "old")
 	check(os.MkdirAll(old, 0o755))
 	archive := filepath.Join(work, "old.tar")
-	text("git", "-C", root, "archive", "-o", archive, ref, "terminals/tmux/scripts", "terminals/herdr")
+	text("git", "-C", root, "archive", "-o", archive, ref, "terminals")
 	text("tar", "-xf", archive, "-C", old)
 
 	tabs := `{"result":{"tabs":[`

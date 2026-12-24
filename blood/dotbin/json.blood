@@ -60,6 +60,41 @@ fn number_in(v: std.json.Value, path: [str]) -> Option<f64> {
     if next is .Some(found) { number_in(found, path[1..]) } else { .None }
 }
 
+/// The items of an array; anything else has none.
+fn list_items(v: std.json.Value) -> Vec<std.json.Value> {
+    let items: Vec<std.json.Value> = []
+    if v.is_array() {
+        for i in 0..v.len() {
+            if v.at_view(i) is .Some(item) {
+                items.push(item.to_owned())
+            }
+        }
+    }
+    items
+}
+
+fn encode_list(items: Vec<std.json.Value>) -> str {
+    let parts: Vec<str> = []
+    for item in items {
+        parts.push(item.encode())
+    }
+    "[${std.text.join(parts, ",")}]"
+}
+
+fn items_at(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    if v.get_view(key) is .Some(found) { list_items(found) } else { [] }
+}
+
+/// The text under `wanted` in the first object whose `key` is `value`.
+fn find_text(items: Vec<std.json.Value>, key: str, value: str, wanted: str) -> Option<str> {
+    for item in items {
+        if text_at(item, key) == value {
+            return string_at(item, wanted)
+        }
+    }
+    .None
+}
+
 /// The first member of the object under `key`.
 fn first_member(v: std.json.Value, key: str) -> Option<(str, std.json.Value)> {
     let .Some(object) = v.get_view(key) else { return .None }
