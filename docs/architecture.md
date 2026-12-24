@@ -45,7 +45,7 @@ which language it uses. The decision is recorded in
 | [`ai/`](../ai/README.md) | Coding-agent instructions, skills, hooks, and per-agent config (OpenCode, Pi, OMP) | `~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.omp` | `ai`, `agent_hub` |
 | [`raycast/`](../raycast) | Raycast script commands | `~/.config/raycast` | `desktop` |
 | [`scripts/`](../scripts/README.md) | Standalone scripts, on `PATH` | `~/.config/scripts` | `core` |
-| [`blood/`](../blood/README.md) | `dotbin`, the Blood helper binary for tmux and SketchyBar | built to `~/.local/bin/dotbin` | `tmux`, `desktop` |
+| [`blood/`](../blood/README.md) | `dotbin`, the Blood helper binary for tmux and SketchyBar, and `barkit`, the bar's side of Apple's frameworks | built to `~/.local/bin/dotbin` and `desktop/sketchybar/helper/` | `tmux`, `desktop` |
 | [`devops/`](../devops/README.md) | Docker Compose and Helm values for local services | not linked; run in place | none |
 | [`bootstrap/`](../bootstrap/README.md) | The installer: entry script, engine, setup screen, checks | not linked | n/a |
 | [`tests/`](../tests/README.md) | Checks for configs that live in other folders | not linked | n/a |
@@ -132,6 +132,8 @@ location:
 | Bootstrap | `(cd bootstrap && go vet . && go test .)` | Every task previews on every platform; links, backups, failures, the setup screen |
 | Live links | `bash bootstrap/bootstrap.sh --tasks ID --links-only --dry-run` | `Conflicts: 0` means the machine matches the repo |
 | `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, formatting and parsing |
+| `barkit` | `(cd blood/barkit && blood pkg fetch && blood check barkit barkit.wifiscan && blood test)` | Types, ownership and parsing |
+| App switcher | `(cd desktop/appswitcher && cargo clippy && cargo test)` | Lints, themes and fuzzy search |
 | Agent Hub server | `(cd ai/agent-hub && go vet ./... && go test ./...)` | Config edits, sync, usage, hooks, and the HTTP API, on temporary homes |
 | Agent Hub UI | `(cd ai/agent-hub && npm run build)` | Types and the production build |
 | Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The shared-hook adapters |

@@ -33,7 +33,7 @@ Examples:
   bash bootstrap/bootstrap.sh --tasks git,ai --links-only --backup
 
 Rebuild one part:
-  bash bootstrap/bootstrap.sh helpers      SketchyBar's Swift helpers
+  bash bootstrap/bootstrap.sh helpers      SketchyBar's barkit and Wi-Fi app
   bash bootstrap/bootstrap.sh icons        SketchyBar's app font and icon map
   bash bootstrap/bootstrap.sh appswitcher  The app switcher
 `

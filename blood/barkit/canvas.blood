@@ -1,0 +1,47 @@
+/// Bitmaps to draw on, and the image files they become.
+namespace barkit
+
+const JPEG: u64 = 3
+const PNG: u64 = 4
+
+extern service Canvas {
+    @objc_class("NSColor") fn color_class() -> Obj
+    @objc("colorWithSRGBRed:green:blue:alpha:") fn srgb(class: Obj, red: f64, green: f64, blue: f64, alpha: f64) -> Obj
+    @objc_class("NSBitmapImageRep") fn bitmap_class() -> Obj
+    @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:")
+    fn init_bitmap(allocated: Obj, planes: Option<Obj>, width: i64, height: i64, sample_bits: i64, samples: i64, alpha: bool, planar: bool, space: Obj, row_bytes: i64, pixel_bits: i64) -> Option<Obj>
+    @objc("initWithCGImage:") fn init_image(allocated: Obj, image: Obj) -> Option<Obj>
+    @objc("representationUsingType:properties:") fn encode(bitmap: Obj, kind: u64, properties: Obj) -> Option<Obj>
+    @objc_class("NSGraphicsContext") fn context_class() -> Obj
+    @objc("graphicsContextWithBitmapImageRep:") fn context(class: Obj, bitmap: Obj) -> Obj
+    @objc("setCurrentContext:") fn set_context(class: Obj, context: Obj)
+}
+
+fn ns_color(color: Color) -> Obj needs { Canvas } {
+    Canvas.srgb(Canvas.color_class(), color.red.to_f64() / 255.0, color.green.to_f64() / 255.0, color.blue.to_f64() / 255.0, color.alpha.to_f64() / 255.0)
+}
+
+fn new_bitmap(width: i64, height: i64) -> Option<Obj> needs { Foundation, Canvas } {
+    if width < 1 || height < 1 {
+        return .None
+    }
+    Canvas.init_bitmap(Foundation.alloc(Canvas.bitmap_class()), .None, width, height, 8, 4, true, false, string("NSDeviceRGBColorSpace"), 0, 0)
+}
+
+/// Sends what is drawn next to `bitmap`; the graphics context.
+fn draw_on(bitmap: Obj) -> Obj needs { Canvas } {
+    let context = Canvas.context(Canvas.context_class(), bitmap)
+    Canvas.set_context(Canvas.context_class(), context)
+    context
+}
+
+/// Writes `bitmap` to `path`; false only when it cannot be encoded.
+fn save_image(bitmap: Obj, kind: u64, properties: Obj, path: str) -> bool needs { Foundation, Canvas } {
+    let .Some(data) = Canvas.encode(bitmap, kind, properties) else { return false }
+    let _ = Foundation.write_data(data, string(path), false)
+    true
+}
+
+fn save_png(bitmap: Obj, path: str) needs { Foundation, Canvas } {
+    let _ = save_image(bitmap, PNG, Foundation.new(Foundation.mutable_dictionary_class()), path)
+}

@@ -1,0 +1,38 @@
+/// Numbers and colours as they come in arguments.
+namespace barkit
+
+@derive(Copy, Eq, Show)
+struct Color { red: u8, green: u8, blue: u8, alpha: u8 }
+
+/// SketchyBar's 0xAARRGGBB.
+fn parse_color(text: str) -> Option<Color> {
+    if text.len() < 3 || !text.is_char_boundary(2) {
+        return .None
+    }
+    let bits = (try std.num.parse_u64_radix(text[2..], 16)).ok()?
+    if bits > 0xffff_ffff {
+        return .None
+    }
+    .Some(Color {
+        red: (bits >> 16 & 255).to_u8()
+        green: (bits >> 8 & 255).to_u8()
+        blue: (bits & 255).to_u8()
+        alpha: (bits >> 24).to_u8()
+    })
+}
+
+fn parse_u32(text: str) -> Option<u32> {
+    (try std.num.parse_u32(text)).ok()
+}
+
+fn parse_i32(text: str) -> Option<i32> {
+    (try std.num.parse_i32(text)).ok()
+}
+
+fn parse_i64(text: str) -> Option<i64> {
+    (try std.num.parse_i64(text)).ok()
+}
+
+fn parse_f64(text: str) -> Option<f64> {
+    (try std.num.parse_f64(text)).ok()
+}

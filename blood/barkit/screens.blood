@@ -1,0 +1,65 @@
+/// Where the notch is, and which displays are connected.
+namespace barkit
+
+const MAX_DISPLAYS: u32 = 16
+
+extern service Screens {
+    @objc_class("NSScreen") fn class() -> Obj
+    @objc("screens") fn all(class: Obj) -> Obj
+    @objc("frame") fn frame(screen: Obj) -> objc.CgRect
+    @objc("deviceDescription") fn description(screen: Obj) -> Obj
+    @objc("auxiliaryTopLeftArea") fn left_of_notch(screen: Obj) -> objc.CgRect
+    @objc("auxiliaryTopRightArea") fn right_of_notch(screen: Obj) -> objc.CgRect
+    fn active(max: u32, @ptr mut ids: [u32], mut count: u32) -> i32 = "CGGetActiveDisplayList"
+    fn uuid(display: u32) -> Option<Obj> = "CGDisplayCreateUUIDFromDisplayID"
+    fn uuid_text(allocator: Option<Obj>, uuid: Obj) -> Option<Obj> = "CFUUIDCreateString"
+}
+
+fn is_empty(area: objc.CgRect) -> bool {
+    area.size.width <= 0.0 || area.size.height <= 0.0
+}
+
+/// The x of the notch's left and right edges from the display's left edge; the centre twice without a notch.
+fn notch_edges(frame: objc.CgRect, left: objc.CgRect, right: objc.CgRect) -> (i64, i64) {
+    if is_empty(left) || is_empty(right) {
+        let centre = (frame.size.width / 2.0).to_i64()
+        return (centre, centre)
+    }
+    ((left.origin.x + left.size.width - frame.origin.x).to_i64(), (right.origin.x - frame.origin.x).to_i64())
+}
+
+/// `notch [DISPLAY-ID]`: the display with that id, else the one with the menu bar.
+fn notch(args: Vec<str>) -> u8 needs { Foundation, Screens, std.sys.Stdio } {
+    let screens = items_of(.Some(Screens.all(Screens.class())))
+    if screens.is_empty() {
+        return 0
+    }
+    let screen = screens[0]
+    if parse_u32(args.get_cloned(0) ?? "") is .Some(wanted) {
+        for candidate in screens {
+            if integer_of(value(Screens.description(candidate), "NSScreenNumber")) == .Some(wanted.to_i64()) {
+                screen = candidate
+                break
+            }
+        }
+    }
+    let (left, right) = notch_edges(Screens.frame(screen), Screens.left_of_notch(screen), Screens.right_of_notch(screen))
+    print("$left $right\n")
+    0
+}
+
+/// `displays`: the UUID of each connected display, as com.apple.spaces names them.
+fn displays() -> u8 needs { Foundation, Screens, std.sys.Stdio } {
+    let ids: Vec<u32> = []
+    for _ in 0..MAX_DISPLAYS {
+        ids.push(0)
+    }
+    let count: u32 = 0
+    let _ = Screens.active(MAX_DISPLAYS, mut ids, mut count)
+    for i in 0..count.to_u64() {
+        if Screens.uuid(ids[i]) is .Some(uuid) {
+            print("${text_of(Screens.uuid_text(.None, uuid)) ?? ""}\n")
+        }
+    }
+    0
+}

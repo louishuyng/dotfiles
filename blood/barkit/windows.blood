@@ -1,0 +1,108 @@
+/// The windows on screen: which one is new and worth maximizing, and clicks outside the bar.
+namespace barkit
+
+const ON_SCREEN: u32 = 1
+const NO_DESKTOP: u32 = 16
+const LARGE_WIDTH: f64 = 500.0
+const LARGE_HEIGHT: f64 = 350.0
+
+struct App { pid: i32, name: Option<str> }
+
+struct Window { id: i64, layer: i64, pid: i64, owner: str, frame: objc.CgRect }
+
+extern service Windows {
+    @objc_class("NSWorkspace") fn workspace_class() -> Obj
+    @objc("sharedWorkspace") fn workspace(class: Obj) -> Obj
+    @objc("frontmostApplication") fn front(workspace: Obj) -> Option<Obj>
+    @objc("processIdentifier") fn pid(app: Obj) -> i32
+    @objc("localizedName") fn name(app: Obj) -> Option<Obj>
+    fn list(options: u32, relative_to: u32) -> Option<Obj> = "CGWindowListCopyWindowInfo"
+}
+
+fn front_app() -> Option<App> needs { Foundation, Windows } {
+    let app = Windows.front(Windows.workspace(Windows.workspace_class()))?
+    .Some(App { pid: Windows.pid(app), name: text_of(Windows.name(app)) })
+}
+
+fn window_of(entry: Obj) -> Window needs { Foundation } {
+    Window {
+        id: integer_of(value(entry, "kCGWindowNumber")) ?? 0
+        layer: integer_of(value(entry, "kCGWindowLayer")) ?? -1
+        pid: integer_of(value(entry, "kCGWindowOwnerPID")) ?? -1
+        owner: text_of(value(entry, "kCGWindowOwnerName")) ?? ""
+        frame: objc.CgRect.new(bound(entry, "X"), bound(entry, "Y"), bound(entry, "Width"), bound(entry, "Height"))
+    }
+}
+
+fn bound(entry: Obj, key: str) -> f64 needs { Foundation } {
+    let .Some(bounds) = value(entry, "kCGWindowBounds") else { return 0.0 }
+    double_of(value(bounds, key)) ?? 0.0
+}
+
+fn windows_on_screen(options: u32) -> Vec<Window> needs { Foundation, Windows } {
+    let windows: Vec<Window> = []
+    let .Some(list) = Windows.list(options, 0) else { return windows }
+    for entry in items_of(.Some(list)) {
+        windows.push(window_of(entry))
+    }
+    Foundation.release(list)
+    windows
+}
+
+/// A normal window of process `pid` that `seen` does not name and that is no dialog.
+fn is_new_and_large(window: Window, seen: Vec<str>, pid: i64) -> bool {
+    window.layer == 0
+        && window.pid == pid
+        && window.frame.size.width >= LARGE_WIDTH
+        && window.frame.size.height >= LARGE_HEIGHT
+        && !seen.contains("${window.id}")
+}
+
+/// Whether an app is one to maximize, by its own name or its window's owner: Chrome's web apps all own
+/// windows as app_mode_loader. With `included`, only those apps; else all but `excluded`.
+fn wants_maximizing(name: str, owner: str, excluded: str, included: str) -> bool needs { Foundation } {
+    if included.is_empty() {
+        !matches(name, excluded) && !matches(owner, excluded)
+    } else {
+        matches(name, included) || matches(owner, included)
+    }
+}
+
+/// The numbers of the normal windows, sorted as text, one per line.
+fn window_numbers(windows: Vec<Window>) -> str {
+    let numbers: Vec<str> = []
+    for window in windows {
+        let number = "${window.id}"
+        if window.layer == 0 && !numbers.contains(number) {
+            numbers.push(number)
+        }
+    }
+    numbers.sort()
+    std.text.join(numbers, "\n")
+}
+
+/// `newwin EXCLUDED [INCLUDED]`: prints "max" when the front app has a large window that was not there at
+/// the last call. A window counts as new once, so one made small by hand stays small.
+fn newwin(args: Vec<str>) -> u8 needs { Foundation, Windows, std.sys.Fs, std.sys.Stdio } {
+    let excluded = args.get_cloned(0) ?? "^$$"
+    let included = args.get_cloned(1) ?? ""
+    let record = home_path(".cache/sketchybar/seen_windows")
+    let before = (try std.sys.Fs.read_text(record)).ok()
+    let front = front_app() ?? App { pid: -1, name: .None }
+    let app_name = front.name.clone() ?? ""
+    let windows = windows_on_screen(ON_SCREEN | NO_DESKTOP)
+    let fresh = false
+    if before is .Some(text) {
+        let seen = text.split("\n")
+        for window in windows {
+            if is_new_and_large(window, seen, front.pid.to_i64()) && wants_maximizing(app_name, window.owner, excluded, included) {
+                fresh = true
+            }
+        }
+    }
+    replace_file(record, window_numbers(windows))
+    if fresh {
+        print("max\n")
+    }
+    0
+}

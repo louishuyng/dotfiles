@@ -14,7 +14,7 @@ fn measure_display(bar: Bar) -> BarDisplay needs { std.sys.Fs, std.sys.Process }
     let displays = parse_json(run("sketchybar", ["--query", "displays"])) ?? empty_object()
     let found = words(bar_display(displays, bar.setting("BAR_DISPLAY", "main")) ?? "")
     let id = found.get_cloned(0) ?? ""
-    let edges = words(run("${bar.config_dir}/helper/notch", if id.is_empty() { [] } else { [id] }))
+    let edges = words(run(bar.barkit(), if id.is_empty() { ["notch"] } else { ["notch", id] }))
     let width = parse_integer(found.get_cloned(2) ?? "") ?? 1800
     let left = parse_integer(edges.get_cloned(0) ?? "") ?? width / 2
     let right = parse_integer(edges.get_cloned(1) ?? "") ?? left

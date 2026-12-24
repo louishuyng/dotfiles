@@ -97,5 +97,25 @@ The owner set the order Blood, Rust, Go, Lua. The rule is in the
   rest, the Agent Hub server included, knowing that Blood is pre-alpha.
 - The app switcher goes to Rust, because it subclasses AppKit views that Blood's Objective-C
   package does not aim at.
-- Still to port: Agent Hub, the app switcher, SketchyBar's Swift helpers, `nanoleaf-sync`, the
-  Factory hook and the Fish greeting.
+- Still to port: Agent Hub, `nanoleaf-sync`, the Factory hook and the Fish greeting.
+
+## Update, 2026-12-24: no more Swift
+
+SketchyBar's 13 Swift helpers are now [barkit](../../blood/README.md#barkit), one Blood program,
+and `WifiScan.app`. The app switcher is Rust. Medians of 40 runs in milliseconds:
+
+| Helper | Swift | Blood |
+| --- | --- | --- |
+| `notch` | 45.3 | 47.4 |
+| `displays` | 31.4 | 33.4 |
+| `audio` | 72.7 | 71.4 |
+| `axmenu front` | 11.3 | 11.8 |
+| `axmenu menus` | 57.4 | 60.6 |
+| `events today` | 60.7 | 61.9 |
+| `newwin` | 50.9 | 52.9 |
+| `textpng` | 59.5 | 60.8 |
+
+- This buys one language and one build, not speed: most of the time is Apple's frameworks loading.
+- Blood's `objc` package is fetched from GitHub on the first build, at the commit in `package.lock`.
+- The rebuilt `WifiScan.app` has a new signature, so macOS may ask for Location once more.
+- Rust is needed only for the app switcher, which bootstrap builds on request.

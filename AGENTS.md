@@ -28,6 +28,7 @@ ai/                Agent instructions, skills, hooks, and per-agent config (open
 bootstrap/         Machine setup: bootstrap.sh (entry), Go program (tasks, engine, setup screen)
 scripts/           Standalone scripts on PATH
 blood/dotbin/      Blood helper binary for tmux and SketchyBar
+blood/barkit/      Blood helper binary for what the bar needs Apple's frameworks for
 raycast/           Raycast script commands
 devops/            Docker compose files and Helm values for local services
 tests/             Checks for configs in other folders (Go, node --test)

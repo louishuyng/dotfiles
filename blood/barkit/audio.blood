@@ -1,0 +1,132 @@
+/// The sound outputs of the volume popup, and the watcher behind the volume cell.
+namespace barkit
+
+const AUDIO_CLASS: u32 = 4
+const APPEAR_TRIES: u64 = 40
+const APPEAR_PAUSE_MS: i64 = 200
+const CHECK_SECONDS: f64 = 60.0
+const RUN_LOOP_STOPPED: i32 = 2
+
+extern service Bluetooth {
+    @objc("pairedDevices") fn paired(class: Obj) -> Option<Obj>
+    @objc("deviceWithAddressString:") fn at_address(class: Obj, address: Obj) -> Option<Obj>
+    @objc("deviceClassMajor") fn major_class(device: Obj) -> u32
+    @objc("isConnected") fn is_connected(device: Obj) -> bool
+    @objc("name") fn name(device: Obj) -> Option<Obj>
+    @objc("addressString") fn address(device: Obj) -> Option<Obj>
+    @objc("openConnection") fn connect(device: Obj) -> i32
+}
+
+extern service AudioEvents {
+    @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
+    @objc_block("repeatable") fn listener(f: (u32, std.ffi.Ptr<Property>) -> ()) -> objc.ObjcBlock<fn(u32, std.ffi.Ptr<Property>) -> ()>
+    fn listen(object: u32, property: Property, queue: std.ffi.Ptr<u8>, block: objc.ObjcBlock<fn(u32, std.ffi.Ptr<Property>) -> ()>) -> i32 = "AudioObjectAddPropertyListenerBlock"
+    fn unlisten(object: u32, property: Property, queue: std.ffi.Ptr<u8>, block: objc.ObjcBlock<fn(u32, std.ffi.Ptr<Property>) -> ()>) -> i32 = "AudioObjectRemovePropertyListenerBlock"
+    fn run_loop(mode: Obj, seconds: f64, return_after_one: bool) -> i32 = "CFRunLoopRunInMode"
+    fn main_loop() -> Obj = "CFRunLoopGetMain"
+    fn stop_loop(run_loop: Obj) = "CFRunLoopStop"
+}
+
+fn bluetooth_device() -> Obj needs { Foundation } {
+    framework_class(c"/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", "IOBluetoothDevice")
+}
+
+fn list_outputs() needs { Foundation, CoreAudio, std.sys.Stdio } {
+    let current = default_output()
+    for output in outputs() {
+        let mark = if output.id == current { "1" } else { "0" }
+        print("${output.id}\t${output.name}\t${output.kind}\t$mark\n")
+    }
+}
+
+/// Paired audio devices that are not connected, the way Control Center lists them. Takes about 4 s.
+fn list_unconnected() needs { Foundation, CoreAudio, Bluetooth, std.sys.Stdio } {
+    let live: Vec<str> = []
+    for output in outputs() {
+        live.push(output.name.clone())
+    }
+    for device in items_of(Bluetooth.paired(bluetooth_device())) {
+        if Bluetooth.major_class(device) != AUDIO_CLASS || Bluetooth.is_connected(device) {
+            continue
+        }
+        if text_of(Bluetooth.name(device)) is .Some(name) {
+            if !live.contains(name) {
+                print("${text_of(Bluetooth.address(device)) ?? ""}\t$name\n")
+            }
+        }
+    }
+}
+
+/// Connects `device`, waits for it to become a sound output and makes it the default one.
+fn connect_output(device: Obj) -> bool needs { Foundation, CoreAudio, Bluetooth, std.sys.Clock } {
+    if Bluetooth.connect(device) != 0 {
+        return false
+    }
+    let name = text_of(Bluetooth.name(device)) ?? ""
+    for _ in 0..APPEAR_TRIES {
+        for output in outputs() {
+            if output.kind == "bluetooth" && output.name == name {
+                return set_default_output(output.id)
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(APPEAR_PAUSE_MS))
+    }
+    false
+}
+
+/// The command after `audio watch`.
+fn watch_command() -> str needs { std.sys.Env } {
+    std.os.args().get_cloned(2) ?? ""
+}
+
+/// Runs a command whenever mute or the default output changes, for as long as SketchyBar runs. Its own
+/// volume_change does not fire for mute.
+fn watch_outputs() needs { AudioEvents, CoreAudio, Foundation, objc.BlockRuntime, std.sys.Env, std.sys.Process } {
+    let queue = AudioEvents.main_queue()
+    let mute = property("mute", OUTPUT)
+    let on_mute = AudioEvents.listener() { _, _ => start_shell(watch_command()) }
+    let on_device = AudioEvents.listener() { _, _ =>
+        start_shell(watch_command())
+        AudioEvents.stop_loop(AudioEvents.main_loop())
+    }
+    let _ = AudioEvents.listen(SYSTEM, property(DEFAULT_OUTPUT, GLOBAL), queue, on_device)
+    let mode = string("kCFRunLoopDefaultMode")
+    let running = true
+    while running {
+        let device = default_output()
+        let _ = AudioEvents.listen(device, mute, queue, on_mute)
+        while running && AudioEvents.run_loop(mode, CHECK_SECONDS, false) != RUN_LOOP_STOPPED {
+            running = sketchybar_runs()
+        }
+        let _ = AudioEvents.unlisten(device, mute, queue, on_mute)
+    }
+    objc.block_release(move on_mute)
+    objc.block_release(move on_device)
+}
+
+/// `audio [set ID | bt | connect ADDRESS | watch COMMAND]`: lists the outputs as
+/// "id<TAB>name<TAB>kind<TAB>1 if current", also when the rest makes no sense.
+fn audio(args: Vec<str>) -> u8 needs { AudioEvents, Bluetooth, CoreAudio, Foundation, objc.BlockRuntime, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let command = args.get_cloned(0) ?? ""
+    if command == "bt" {
+        list_unconnected()
+        return 0
+    }
+    if args.len() > 1 {
+        match command {
+            "set" => if parse_u32(args[1]) is .Some(device) {
+                return if set_default_output(device) && default_output() == device { 0 } else { 1 }
+            }
+            "connect" => if Bluetooth.at_address(bluetooth_device(), string(args[1])) is .Some(device) {
+                return if connect_output(device) { 0 } else { 1 }
+            }
+            "watch" => {
+                watch_outputs()
+                return 0
+            }
+            _ => {}
+        }
+    }
+    list_outputs()
+    0
+}

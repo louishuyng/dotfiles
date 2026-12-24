@@ -25,7 +25,7 @@ fn maximize_new_window(bar: Bar) needs { std.sys.Clock, std.sys.Process } {
     }
     // The window has not settled when the event arrives.
     std.sys.Clock.sleep(std.time.millis(300))
-    let verdict = run("${bar.config_dir}/helper/newwin", [bar.setting("AUTOMAX_EXCLUDE", ""), bar.setting("AUTOMAX_INCLUDE", "")])
+    let verdict = run(bar.barkit(), ["newwin", bar.setting("AUTOMAX_EXCLUDE", ""), bar.setting("AUTOMAX_INCLUDE", "")])
     if verdict.trim() == "max" {
         let _ = status_of("open", ["-g", "rectangle://execute-action?name=maximize"])
     }
@@ -143,7 +143,7 @@ fn show_next_event(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process 
         return
     }
     let rows: Vec<PopupRow> = []
-    for line in run("${bar.config_dir}/helper/events", ["today"]).split("\n") {
+    for line in run(bar.barkit(), ["events", "today"]).split("\n") {
         let (start, title) = split_once(line, "\t")
         if !start.is_empty() {
             rows.push(popup_row(start, title, bar.theme.text, "open -a Calendar"))

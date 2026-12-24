@@ -17,7 +17,7 @@ echo " -InternalBattery-0 (id=1)	83%; discharging; 4:12 remaining present: true"
 `
 
 // barCases times the SketchyBar plugins of -ref against the commands that replaced them. The bar,
-// the battery and the front app are stand-ins; helpers is a folder with the built Swift helpers.
+// the battery and the front app are stand-ins; helpers is a folder with the helpers of -ref, built.
 func barCases(work, dotbin, oldDotbin, helpers string) []*benchCase {
 	plugins := filepath.Join(work, "old/desktop/sketchybar/plugins")
 	old := func(script string, args ...string) command {

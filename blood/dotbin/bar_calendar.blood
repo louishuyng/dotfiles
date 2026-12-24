@@ -107,7 +107,7 @@ fn holiday_calendar(bar: Bar) -> str needs { std.sys.Fs, std.sys.Process } {
         return ""
     }
     if bar.cached("holiday.cal").is_empty() {
-        bar.store("holiday.cal", run("${bar.config_dir}/helper/events", ["calid", name]))
+        bar.store("holiday.cal", run(bar.barkit(), ["events", "calid", name]))
     }
     bar.cached("holiday.cal")
 }
@@ -132,12 +132,11 @@ fn show_calendar(bar: Bar, sender: str, step: i64) needs { std.sys.Clock, std.sy
     let now = std.sys.Clock.wall()
     let month = month_at((std.time.local(now) ?? std.time.utc(now)).date, offset)
     let base = "${month.year}-${two_digits(month.month)}-01"
-    let helper = "${bar.config_dir}/helper/events"
     let calendar = holiday_calendar(bar)
-    let marked = if calendar.is_empty() { "" } else { run(helper, [base.clone(), calendar]) }
+    let marked = if calendar.is_empty() { "" } else { run(bar.barkit(), ["events", base.clone(), calendar]) }
     let marked_lines = filled_lines(marked)
     let events: Vec<str> = []
-    for line in filled_lines(run(helper, [base.clone()])) {
+    for line in filled_lines(run(bar.barkit(), ["events", base.clone()])) {
         if !marked_lines.contains(line) {
             events.push(line.clone())
         }
@@ -202,7 +201,7 @@ fn calendar_extra(bar: Bar, month: Month, offset: i64, weeks: Vec<(u64, str)>) -
 fn set_spans(mut args: Vec<str>, bar: Bar, row: u64, spans: str) needs { std.sys.Fs, std.sys.Process } {
     let path = "${bar.cache}/calimg-${std.enc.hex_str(std.crypto.md5(spans))}.png"
     if stat_target(path).is_none() {
-        let _ = run_with_input("${bar.config_dir}/helper/textspans", [path.clone(), "12"], spans, 5)
+        let _ = run_with_input(bar.barkit(), ["textspans", path.clone(), "12"], spans, 5)
     }
     set(mut args, "clock.p.$row", ["label.color=$CLEAR"])
     append(mut args, row_image(path, 5))

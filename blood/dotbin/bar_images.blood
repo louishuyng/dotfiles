@@ -18,9 +18,9 @@ fn text_image(bar: Bar, text: str, color: str) -> str needs { std.sys.Fs, std.sy
 fn draw_text_image(bar: Bar, path: str, text: str, color: str, options: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
     if stat_target(path).is_none() {
         let _ = ensure_folder("${bar.cache}/ti")
-        let args: Vec<str> = [text.clone(), color.clone(), "12", path.clone()]
+        let args: Vec<str> = ["textpng", text.clone(), color.clone(), "12", path.clone()]
         append(mut args, options)
-        let _ = status_of("${bar.config_dir}/helper/textpng", args)
+        let _ = status_of(bar.barkit(), args)
     }
 }
 

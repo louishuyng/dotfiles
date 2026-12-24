@@ -6,9 +6,9 @@ are in the [architecture guide](../docs/architecture.md#folder-map).
 | Folder | Holds | Bootstrap task |
 | --- | --- | --- |
 | `spaceman/` | Tiling window manager. Validate with `spaceman config-check` | `desktop` |
-| `sketchybar/` | Menu bar: settings, Swift helpers and the launcher of the bar written in Blood. See [sketchybar/README.md](sketchybar/README.md) | `desktop` |
+| `sketchybar/` | Menu bar: settings and the launcher of the bar written in Blood. See [sketchybar/README.md](sketchybar/README.md) | `desktop` |
 | `karabiner/` | Key remapping | `karabiner` |
-| `appswitcher/` | A small Swift app switcher; build with `bash bootstrap/bootstrap.sh appswitcher` | none: built by hand |
+| `appswitcher/` | A small app switcher in Rust; build with `bash bootstrap/bootstrap.sh appswitcher` | none: built by hand |
 | `wallpapers/` | Wallpaper images | none |
 
 Reload the bar after a change: `sketchybar --reload`.

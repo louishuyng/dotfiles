@@ -1,0 +1,145 @@
+/// WifiScan.app: macOS names Wi-Fi networks only to an app with the Location permission, so this one
+/// holds it. The location itself is never read.
+namespace barkit.wifiscan
+
+const RESULT: str = ".cache/sketchybar/wifiscan.txt"
+const NOT_DETERMINED: i32 = 0
+const AUTHORIZED: i32 = 3
+const ACCESSORY: i64 = 1
+/// How long the permission prompt may go unanswered.
+const PROMPT_SECONDS: i64 = 60
+
+extern service Location {
+    @objc_class("NSObject") fn object_class() -> barkit.Obj
+    @objc("new") fn create(class: barkit.Obj) -> barkit.Obj
+    @objc("authorizationStatus") fn status(manager: barkit.Obj) -> i32
+    @objc("requestWhenInUseAuthorization") fn ask(manager: barkit.Obj)
+    @objc("setDelegate:") fn set_delegate(manager: barkit.Obj, delegate: barkit.Obj)
+    @c_symbol("barkit_authorization_changed") fn changed() -> std.ffi.CFn<fn(barkit.Obj, objc.ObjcSel, barkit.Obj) -> ()>
+    @c_symbol("barkit_prompt_ignored") fn ignored() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>
+    fn new_class(parent: barkit.Obj, name: std.ffi.CStr, extra: u64) -> Option<barkit.Obj> = "objc_allocateClassPair"
+    fn add_method(class: barkit.Obj, name: objc.ObjcSel, code: std.ffi.CFn<fn(barkit.Obj, objc.ObjcSel, barkit.Obj) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn register(class: barkit.Obj) = "objc_registerClassPair"
+}
+
+extern service Wifi {
+    @objc("sharedWiFiClient") fn client(class: barkit.Obj) -> barkit.Obj
+    @objc("interface") fn card(client: barkit.Obj) -> Option<barkit.Obj>
+    @objc("ssid") fn ssid(object: barkit.Obj) -> Option<barkit.Obj>
+    @objc("scanForNetworksWithSSID:error:") fn scan(card: barkit.Obj, name: Option<barkit.Obj>, error: Option<barkit.Obj>) -> Option<barkit.Obj>
+    @objc("allObjects") fn all(set: barkit.Obj) -> barkit.Obj
+    @objc("rssiValue") fn strength(network: barkit.Obj) -> i64
+    @objc_class("NSCharacterSet") fn characters_class() -> barkit.Obj
+    @objc("controlCharacterSet") fn control_characters(class: barkit.Obj) -> barkit.Obj
+    @objc("longCharacterIsMember:") fn holds(set: barkit.Obj, character: u32) -> bool
+}
+
+fn wifi_card() -> Option<barkit.Obj> needs { barkit.Foundation, Wifi } {
+    Wifi.card(Wifi.client(barkit.framework_class(c"/System/Library/Frameworks/CoreWLAN.framework/CoreWLAN", "CWWiFiClient")))
+}
+
+/// A network's name without control characters: whoever runs the network picks it, and a tab or newline
+/// would shift the popup's columns, one of which is a click command.
+fn name_of(object: barkit.Obj) -> str needs { barkit.Foundation, Wifi } {
+    let control = Wifi.control_characters(Wifi.characters_class())
+    let kept = ""
+    let name = barkit.text_of(Wifi.ssid(object)) ?? ""
+    for c in name.chars() {
+        if !Wifi.holds(control, c) {
+            std.text.push_scalar(mut kept, c)
+        }
+    }
+    kept
+}
+
+@derive(Eq, Show)
+struct Network { name: str, strength: i64 }
+
+/// One line per name with its strongest signal, strongest first.
+fn network_lines(networks: Vec<Network>) -> str {
+    let best: Vec<Network> = []
+    for network in networks {
+        if network.name.is_empty() {
+            continue
+        }
+        let known = best.find_index() { other => other.name == network.name }
+        match known {
+            .Some(i) => {
+                best[i].strength = std.num.max(best[i].strength, network.strength)
+            }
+            .None => best.push(network.clone())
+        }
+    }
+    best.sort_by() { a, b => b.strength.cmp(a.strength) }
+    let text = "ok\n"
+    for network in best {
+        text.push("${network.name}\t${network.strength}\n")
+    }
+    text
+}
+
+fn write_result(text: str) needs { barkit.Foundation } {
+    barkit.replace_file(barkit.home_path(RESULT), text)
+}
+
+fn scan() needs { barkit.Foundation, Wifi } {
+    let networks: Vec<Network> = []
+    if wifi_card() is .Some(card) {
+        if Wifi.scan(card, .None, .None) is .Some(found) {
+            for network in barkit.items_of(.Some(Wifi.all(found))) {
+                networks.push(Network { name: name_of(network), strength: Wifi.strength(network) })
+            }
+        }
+    }
+    write_result(network_lines(networks))
+}
+
+fn print_connected() needs { barkit.Foundation, Wifi, std.sys.Stdio } {
+    barkit.print("${if wifi_card() is .Some(found) { name_of(found) } else { "" }}\n")
+}
+
+/// Answers and exits when macOS has decided about the permission; asks for it when it has not.
+fn answer(manager: barkit.Obj) needs { barkit.Foundation, Location, Wifi, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    match Location.status(manager) {
+        AUTHORIZED => {
+            if std.os.args().get_cloned(0) == .Some("ssid") { print_connected() } else { scan() }
+        }
+        NOT_DETERMINED => {
+            Location.ask(manager)
+            return
+        }
+        _ => write_result("denied\n")
+    }
+    std.sys.Process.exit(0)
+}
+
+@c_fn("barkit_authorization_changed")
+pub fn authorization_changed(_delegate: barkit.Obj, _name: objc.ObjcSel, manager: barkit.Obj) {
+    provide { std.sys.Host, barkit.Foundation, Location, Wifi } {
+        answer(manager)
+    }
+}
+
+@c_fn("barkit_prompt_ignored")
+pub fn prompt_ignored(_context: Option<std.ffi.Ptr<u8>>) {
+    provide { std.sys.Host, barkit.Foundation } {
+        write_result("undetermined\n")
+        std.sys.Process.exit(0)
+    }
+}
+
+/// `WifiScan`: writes "ok", "denied" or "undetermined" and then "name<TAB>signal" lines to `RESULT`.
+/// `WifiScan ssid`: prints the name of the connected network.
+pub fn main() -> u8 {
+    provide { barkit.Application, barkit.Foundation, Location, objc.Runtime } {
+        let .Some(class) = Location.new_class(Location.object_class(), c"WifiScanDelegate", 0) else { return 1 }
+        let _ = Location.add_method(class, objc.Runtime.sel_register(c"locationManagerDidChangeAuthorization:"), Location.changed(), c"v@:@")
+        Location.register(class)
+        let manager = Location.create(barkit.framework_class(c"/System/Library/Frameworks/CoreLocation.framework/CoreLocation", "CLLocationManager"))
+        // Setting the delegate makes macOS report the current permission, which starts the work.
+        Location.set_delegate(manager, Location.create(class))
+        barkit.run_later(PROMPT_SECONDS, Location.ignored())
+        barkit.run_application(ACCESSORY)
+    }
+    0
+}

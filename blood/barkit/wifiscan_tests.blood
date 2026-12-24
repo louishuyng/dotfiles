@@ -1,0 +1,13 @@
+namespace barkit.wifiscan
+
+test "each network is listed once, with its strongest signal, strongest first" {
+    let found: Vec<Network> = [
+        Network { name: "far", strength: -80 },
+        Network { name: "home", strength: -60 },
+        Network { name: "", strength: -10 },
+        Network { name: "home", strength: -40 },
+        Network { name: "home", strength: -70 },
+    ]
+    assert network_lines(found) == "ok\nhome\t-40\nfar\t-80\n"
+    assert network_lines([]) == "ok\n"
+}

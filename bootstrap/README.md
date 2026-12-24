@@ -151,9 +151,8 @@ owner's absolute home path; change it when installing for another user.
    then run `doom sync` for the linked `.doom.d`.
 5. For `desktop`, grant Spaceman accessibility permission, then start Spaceman
    and `brew services start sketchybar` yourself. The task builds SketchyBar's
-   Swift helpers (again by itself: `bash bootstrap/bootstrap.sh helpers`; needs Xcode
-   Command Line Tools)
-   and the `dotbin` status helper, with the [Blood](https://blood-lang.org)
+   `barkit` and Wi-Fi app (again by itself: `bash bootstrap/bootstrap.sh helpers`; needs
+   Xcode Command Line Tools) and the `dotbin` status helper, with the [Blood](https://blood-lang.org)
    toolchain it installs in `~/.blood`, and installs the SketchyBar app font.
    Karabiner and OrbStack need their own first-launch permissions. A cask whose
    app you already installed by hand (OrbStack, Cursor, Zed, GoTiengViet) is
@@ -164,8 +163,8 @@ owner's absolute home path; change it when installing for another user.
 
 The script installs software and links configuration. These need you:
 
-1. Before cloning on a new Mac, run `xcode-select --install`. Git and the Swift
-   compiler for the SketchyBar helpers come from it.
+1. Before cloning on a new Mac, run `xcode-select --install`. Git and the
+   linker that Blood and Rust use come from it.
 2. Sign in to 1Password first; it holds the credentials for the steps below.
 3. Copy files that are kept out of the repository on purpose: SSH keys and
    `~/.ssh/config`, `~/.claude/settings.json`, `~/.codex/config.toml`, and the
@@ -243,7 +242,7 @@ in the same commit as the config it installs.
 | `main.go`, `prompt.go`, `plan.go` | Options, numbered prompts, and the review and apply steps |
 | `tasks.go`, `tasks_*.go` | The task list, and one function per task |
 | `install.go`, `engine.go`, `host.go` | Package managers and upstream installers; running commands, links, backups |
-| `builds.go` | `helpers`, `icons` and `appswitcher`: Swift programs and the bar's app font |
+| `builds.go` | `helpers`, `icons` and `appswitcher`: `barkit`, the bar's app font and the app switcher |
 | `screen.go`, `view.go`, `job.go` | Setup screen: keys and state, drawing, and the program run again as a job |
 | `*_test.go` | Checks; `fakes_test.go` holds the stand-in commands |
 

@@ -1,0 +1,130 @@
+/// Lines of text as PNGs at 2x, for rows that need more than the one colour SketchyBar gives a cell.
+namespace barkit
+
+/// Room for glyphs that overhang to the left, such as ⌘, and to make a trimmed width even.
+const TRIM_MARGIN: i64 = 6
+/// Alpha above which a pixel counts as ink.
+const INK: f64 = 0.15
+
+extern service TextDrawing {
+    @objc_class("NSFont") fn font_class() -> Obj
+    @objc("fontWithName:size:") fn font(class: Obj, name: Obj, size: f64) -> Option<Obj>
+    @objc("monospacedSystemFontOfSize:weight:") fn system_font(class: Obj, size: f64, weight: f64) -> Obj
+    @objc_class("NSMutableAttributedString") fn class() -> Obj
+    @objc_class("NSAttributedString") fn span_class() -> Obj
+    @objc("initWithString:attributes:") fn init_span(allocated: Obj, text: Obj, attributes: Obj) -> Obj
+    @objc("appendAttributedString:") fn append(line: Obj, span: Obj)
+    @objc("size") fn size(line: Obj) -> objc.CgSize
+    @objc("drawAtPoint:") fn draw(line: Obj, move at: objc.CgPoint)
+    @objc("colorAtX:y:") fn color_at(bitmap: Obj, x: i64, y: i64) -> Option<Obj>
+    @objc("alphaComponent") fn alpha(color: Obj) -> f64
+    @objc("CGImage") fn image(bitmap: Obj) -> Option<Obj>
+    fn crop(image: Obj, move area: objc.CgRect) -> Option<Obj> = "CGImageCreateWithImageInRect"
+}
+
+/// JetBrains Mono at `points`, drawn at 2x; SF Mono when asked for or when it is not installed.
+fn bar_font(points: f64, system: bool) -> Obj needs { Foundation, TextDrawing } {
+    let class = TextDrawing.font_class()
+    let named: Option<Obj> = if system { .None } else { TextDrawing.font(class, string("JetBrains Mono"), points * 2.0) }
+    named ?? TextDrawing.system_font(class, points * 2.0, 0.0)
+}
+
+fn append_span(line: Obj, text: str, font: Obj, color: Color) needs { Foundation, Canvas, TextDrawing } {
+    let attributes = Foundation.new(Foundation.mutable_dictionary_class())
+    Foundation.put(attributes, font, string("NSFont"))
+    Foundation.put(attributes, ns_color(color), string("NSColor"))
+    TextDrawing.append(line, TextDrawing.init_span(Foundation.alloc(TextDrawing.span_class()), string(text), attributes))
+}
+
+fn pixels(length: f64) -> i64 {
+    std.f64.ceil(length).to_i64()
+}
+
+/// The first and last of `width` columns that hold ink.
+fn ink_columns(bitmap: Obj, width: i64, height: i64) -> Option<(i64, i64)> needs { TextDrawing } {
+    let first: Option<i64> = .None
+    let last: i64 = 0
+    for x in 0..width {
+        for y in 0..height {
+            let alpha = if TextDrawing.color_at(bitmap, x, y) is .Some(color) { TextDrawing.alpha(color) } else { 0.0 }
+            if alpha > INK {
+                if first.is_none() {
+                    first = .Some(x)
+                }
+                last = x
+                break
+            }
+        }
+    }
+    .Some((first?, last))
+}
+
+/// Where a crop to columns `first..last` starts: an even width is a whole number of points.
+fn even_start(first: i64, last: i64) -> i64 {
+    if (last - first + 1) % 2 == 1 { first - 1 } else { first }
+}
+
+fn trimmed(bitmap: Obj, width: i64, height: i64) -> Obj needs { Foundation, Canvas, TextDrawing } {
+    let .Some((first, last)) = ink_columns(bitmap, width, height) else { return bitmap }
+    let start = even_start(first, last)
+    let .Some(whole) = TextDrawing.image(bitmap) else { return bitmap }
+    let area = objc.CgRect.new(start.to_f64(), 0.0, (last - start + 1).to_f64(), height.to_f64())
+    let .Some(part) = TextDrawing.crop(whole, area) else { return bitmap }
+    Canvas.init_image(Foundation.alloc(Canvas.bitmap_class()), part) ?? bitmap
+}
+
+/// `textpng TEXT 0xAARRGGBB POINTS OUT.png [trim] [sys]`: `trim` cuts the blank columns at both sides,
+/// `sys` draws in SF Mono, whose minus differs from its hyphen.
+fn textpng(args: Vec<str>) -> u8 needs { Foundation, Canvas, TextDrawing } {
+    if args.len() < 4 {
+        return 1
+    }
+    let .Some(color) = parse_color(args[1]) else { return 1 }
+    let .Some(points) = parse_f64(args[2]) else { return 1 }
+    let trim = args.contains("trim")
+    let line = Foundation.new(TextDrawing.class())
+    append_span(line, args[0], bar_font(points, args.contains("sys")), color)
+    let size = TextDrawing.size(line)
+    let margin = if trim { TRIM_MARGIN } else { 0 }
+    let width = pixels(size.width) + margin
+    let height = pixels(size.height)
+    let .Some(bitmap) = new_bitmap(width, height) else { return 1 }
+    let _ = draw_on(bitmap)
+    TextDrawing.draw(line, objc.CgPoint.new((margin / 2).to_f64(), 0.0))
+    save_png(if trim { trimmed(bitmap, width, height) } else { bitmap }, args[3])
+    0
+}
+
+/// The colour and text of a "0xAARRGGBB<TAB>text" line.
+fn parse_span(line: str) -> Option<(Color, str)> {
+    let tab = (try line.find("\t")).ok()?
+    let color = parse_color(line[..tab])?
+    .Some((color, line[tab + 1..].clone()))
+}
+
+fn stdin_text() -> str needs { std.sys.Stdio } {
+    let bytes = std.bytes.Bytes.new()
+    while (std.sys.Stdio.read_in(mut bytes) ?? 0) > 0 {}
+    bytes.to_str() ?? ""
+}
+
+/// `textspans OUT.png POINTS`: one line of text from the "0xAARRGGBB<TAB>text" spans on stdin.
+fn textspans(args: Vec<str>) -> u8 needs { Foundation, Canvas, TextDrawing, std.sys.Stdio } {
+    if args.len() != 2 {
+        return 1
+    }
+    let .Some(points) = parse_f64(args[1]) else { return 1 }
+    let font = bar_font(points, false)
+    let line = Foundation.new(TextDrawing.class())
+    for row in stdin_text().lines() {
+        if parse_span(row) is .Some((color, text)) {
+            append_span(line, text, font, color)
+        }
+    }
+    let size = TextDrawing.size(line)
+    let .Some(bitmap) = new_bitmap(std.num.max(pixels(size.width), 1), std.num.max(pixels(size.height), 1)) else { return 1 }
+    let _ = draw_on(bitmap)
+    TextDrawing.draw(line, objc.CgPoint.zero())
+    save_png(bitmap, args[0])
+    0
+}

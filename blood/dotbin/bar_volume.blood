@@ -162,8 +162,7 @@ fn show_volume(bar: Bar, sender: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         return
     }
     let (level, muted) = read_volume()
-    let audio = "${bar.config_dir}/helper/audio"
-    let outputs = parse_outputs(run(audio, []), run(audio, ["bt"]))
+    let outputs = parse_outputs(run(bar.barkit(), ["audio"]), run(bar.barkit(), ["audio", "bt"]))
     let volume = Volume { level: level, muted: muted, kind: "" }
     for output in outputs {
         if output.current {
@@ -232,7 +231,7 @@ fn switch_output(bar: Bar, args: Vec<str>) needs { std.sys.Clock, std.sys.Env, s
     }
     bar.store("vol_out.st", "${std.sys.Process.pid()}\n")
     let item = "vol.ul.p.$row"
-    let (status, _) = run_with_dots(bar, item, VOLUME_WIDTH, "${bar.config_dir}/helper/audio", [args[1].clone(), args[2].clone()], 10)
+    let (status, _) = run_with_dots(bar, item, VOLUME_WIDTH, bar.barkit(), ["audio", args[1].clone(), args[2].clone()], 10)
     bar.forget("vol_out.lock")
     if status == 0 {
         clear_row_status(item)

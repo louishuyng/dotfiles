@@ -1,0 +1,53 @@
+/// Closes an open popup on the first click outside the bar.
+namespace barkit
+
+const LEFT_OR_RIGHT_DOWN: u64 = 10
+const GIVE_UP_SECONDS: i64 = 600
+const PROHIBITED: i64 = 2
+
+extern service Clicks {
+    @objc_class("NSEvent") fn event_class() -> Obj
+    @objc_block("repeatable") fn handler(f: Obj -> ()) -> objc.ObjcBlock<fn(Obj) -> ()>
+    @objc("addGlobalMonitorForEventsMatchingMask:handler:") fn monitor(class: Obj, mask: u64, handler: objc.ObjcBlock<fn(Obj) -> ()>) -> Option<Obj>
+    @objc("mouseLocation") fn mouse(class: Obj) -> objc.CgPoint
+}
+
+fn contains_point(area: objc.CgRect, point: objc.CgPoint) -> bool {
+    point.x >= area.origin.x
+        && point.x < area.origin.x + area.size.width
+        && point.y >= area.origin.y
+        && point.y < area.origin.y + area.size.height
+}
+
+/// The mouse from the top left of the main display, as window bounds count.
+fn mouse_from_top() -> objc.CgPoint needs { Clicks, Foundation, Screens } {
+    let mouse = Clicks.mouse(Clicks.event_class())
+    let screens = items_of(.Some(Screens.all(Screens.class())))
+    let height = if screens.is_empty() { 0.0 } else { Screens.frame(screens[0]).size.height }
+    objc.CgPoint.new(mouse.x, height - mouse.y)
+}
+
+fn is_on_bar(point: objc.CgPoint) -> bool needs { Foundation, Windows } {
+    for window in windows_on_screen(ON_SCREEN) {
+        if window.owner == "sketchybar" && contains_point(window.frame, point) {
+            return true
+        }
+    }
+    false
+}
+
+/// `clickaway COMMAND...`: runs the command on the first click outside the bar and its popups, whose own
+/// scripts handle theirs. Gives up after ten minutes.
+fn clickaway() needs { Application, Clicks, Foundation, objc.BlockRuntime, Screens, Windows, std.sys.Env, std.sys.Process } {
+    let on_click = Clicks.handler() { _ =>
+        if !is_on_bar(mouse_from_top()) {
+            let command = std.text.join(std.os.args().view_of()[1..].to_vec(), " ")
+            run_and_wait("/bin/bash", ["-c", command])
+            std.sys.Process.exit(0)
+        }
+    }
+    let _ = Clicks.monitor(Clicks.event_class(), LEFT_OR_RIGHT_DOWN, on_click)
+    run_later(GIVE_UP_SECONDS, Application.time_is_up())
+    run_application(PROHIBITED)
+    objc.block_release(move on_click)
+}

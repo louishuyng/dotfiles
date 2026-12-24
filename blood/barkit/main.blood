@@ -1,0 +1,53 @@
+/// The macOS side of the SketchyBar bar: what only Apple's frameworks can tell or draw. One binary, so
+/// one build and one set of permissions.
+namespace barkit
+
+const USAGE: str = "usage: barkit artfit | audio | axmenu | chromejs | clickaway | discpng | displays | events | newwin | notch | textpng | textspans ..."
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    let rest = args.view_of()[std.num.min(args.len(), 1)..].to_vec()
+    provide {
+        Accessibility,
+        Application,
+        AudioEvents,
+        Bluetooth,
+        Canvas,
+        Clicks,
+        CoreAudio,
+        CoreImage,
+        Dates,
+        EventKit,
+        Foundation,
+        Paths,
+        Screens,
+        Scripting,
+        TextDrawing,
+        Windows,
+        objc.BlockSys,
+        objc.DarwinBlockRuntime,
+        objc.Runtime,
+    } {
+        match args.get_cloned(0) ?? "" {
+            "artfit" => artfit(rest)
+            "audio" => audio(rest)
+            "axmenu" => axmenu(rest)
+            "chromejs" => chromejs(rest)
+            "clickaway" => {
+                clickaway()
+                0
+            }
+            "discpng" => discpng(rest)
+            "displays" => displays()
+            "events" => events(rest)
+            "newwin" => newwin(rest)
+            "notch" => notch(rest)
+            "textpng" => textpng(rest)
+            "textspans" => textspans(rest)
+            _ => {
+                std.sys.Stdio.eprintln(USAGE)
+                2
+            }
+        }
+    }
+}

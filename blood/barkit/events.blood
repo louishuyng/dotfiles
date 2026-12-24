@@ -1,0 +1,156 @@
+/// Apple Calendar's events for the calendar popup, with the real first and last day of each.
+namespace barkit
+
+const EVENT: u64 = 0
+const MONTH_UNIT: u64 = 8
+const DAY_UNIT: u64 = 16
+
+struct Event { title: str, all_day: bool, start: Obj, end: Obj }
+
+extern service Dates {
+    @objc_class("NSDateFormatter") fn formatter_class() -> Obj
+    @objc("setDateFormat:") fn set_format(formatter: Obj, format: Obj)
+    @objc("dateFromString:") fn parse(formatter: Obj, text: Obj) -> Option<Obj>
+    @objc("stringFromDate:") fn show(formatter: Obj, date: Obj) -> Obj
+    @objc_class("NSDate") fn date_class() -> Obj
+    @objc("date") fn now(class: Obj) -> Obj
+    @objc("dateByAddingTimeInterval:") fn later(date: Obj, seconds: f64) -> Obj
+    @objc("timeIntervalSinceReferenceDate") fn seconds(date: Obj) -> f64
+    @objc_class("NSCalendar") fn calendar_class() -> Obj
+    @objc("currentCalendar") fn calendar(class: Obj) -> Obj
+    @objc("startOfDayForDate:") fn day_start(calendar: Obj, date: Obj) -> Obj
+    @objc("dateByAddingUnit:value:toDate:options:") fn add(calendar: Obj, unit: u64, value: i64, date: Obj, options: u64) -> Obj
+}
+
+extern service EventKit {
+    @objc("calendarsForEntityType:") fn calendars(store: Obj, kind: u64) -> Option<Obj>
+    @objc("calendarIdentifier") fn id(calendar: Obj) -> Option<Obj>
+    @objc("title") fn title(object: Obj) -> Option<Obj>
+    @objc("predicateForEventsWithStartDate:endDate:calendars:") fn between(store: Obj, start: Obj, end: Obj, calendars: Option<Obj>) -> Obj
+    @objc("eventsMatchingPredicate:") fn events(store: Obj, predicate: Obj) -> Option<Obj>
+    @objc("isAllDay") fn is_all_day(event: Obj) -> bool
+    @objc("startDate") fn start(event: Obj) -> Obj
+    @objc("endDate") fn end(event: Obj) -> Obj
+}
+
+fn event_store() -> Obj needs { Foundation } {
+    Foundation.new(framework_class(c"/System/Library/Frameworks/EventKit.framework/EventKit", "EKEventStore"))
+}
+
+fn date_format(format: str) -> Obj needs { Foundation, Dates } {
+    let formatter = Foundation.new(Dates.formatter_class())
+    Dates.set_format(formatter, string(format))
+    formatter
+}
+
+fn date_text(formatter: Obj, date: Obj) -> str needs { Foundation, Dates } {
+    text_of(.Some(Dates.show(formatter, date))) ?? ""
+}
+
+fn current_calendar() -> Obj needs { Dates } {
+    Dates.calendar(Dates.calendar_class())
+}
+
+/// The events that touch `start..end`, by start.
+fn events_between(store: Obj, start: Obj, end: Obj, calendars: Option<Obj>) -> Vec<Event> needs { Dates, EventKit, Foundation } {
+    let events: Vec<Event> = []
+    for event in items_of(EventKit.events(store, EventKit.between(store, start, end, calendars))) {
+        events.push(Event {
+            title: text_of(EventKit.title(event)) ?? ""
+            all_day: EventKit.is_all_day(event)
+            start: EventKit.start(event)
+            end: EventKit.end(event)
+        })
+    }
+    sort_by_start(mut events)
+    events
+}
+
+/// Events that start together keep Calendar's order.
+fn sort_by_start(mut events: Vec<Event>) needs { Dates } {
+    events.sort_by() { a, b => Dates.seconds(a.start).cmp(Dates.seconds(b.start)) }
+}
+
+/// Today's timed events that have not ended, as "HH:mm<TAB>title".
+fn events_today() needs { Foundation, Dates, EventKit, std.sys.Stdio } {
+    let calendar = current_calendar()
+    let now = Dates.now(Dates.date_class())
+    let start = Dates.day_start(calendar, now)
+    let hour = date_format("HH:mm")
+    for event in events_between(event_store(), start, Dates.add(calendar, DAY_UNIT, 1, start, 0), .None) {
+        if event.all_day || Dates.seconds(event.end) <= Dates.seconds(now) {
+            continue
+        }
+        print("${date_text(hour, event.start)}\t${event.title}\n")
+    }
+}
+
+/// Prints the id of the calendar called `name`.
+fn print_calendar_id(name: str) -> u8 needs { Foundation, EventKit, std.sys.Stdio } {
+    for calendar in items_of(EventKit.calendars(event_store(), EVENT)) {
+        if text_of(EventKit.title(calendar)) == .Some(name.clone()) {
+            print("${text_of(EventKit.id(calendar)) ?? ""}\n")
+            return 0
+        }
+    }
+    1
+}
+
+/// The calendars with the comma-separated `ids`; none for "" means every calendar.
+fn chosen_calendars(store: Obj, ids: str) -> Option<Obj> needs { Foundation, EventKit } {
+    let wanted: Vec<str> = []
+    for id in ids.split(",") {
+        if !id.is_empty() {
+            wanted.push(id.clone())
+        }
+    }
+    if wanted.is_empty() {
+        return .None
+    }
+    let chosen = Foundation.new(Foundation.mutable_array_class())
+    for calendar in items_of(EventKit.calendars(store, EVENT)) {
+        if wanted.contains(text_of(EventKit.id(calendar)) ?? "") {
+            Foundation.add(chosen, calendar)
+        }
+    }
+    .Some(chosen)
+}
+
+/// "09.23<TAB>text", or "09.23-09.26<TAB>text" over several days, with the time before the title of a timed event.
+fn event_line(event: Event) -> str needs { Dates, Foundation } {
+    let calendar = current_calendar()
+    let day = date_format("MM.dd")
+    // An all-day event ends at 23:59; a timed one that ends at midnight belongs to the day before.
+    let end = Dates.later(event.end, if event.all_day { 0.0 } else { -1.0 })
+    let first = Dates.day_start(calendar, event.start)
+    let last = Dates.day_start(calendar, end)
+    let key = date_text(day, first)
+    if Dates.seconds(last) > Dates.seconds(first) {
+        key = "$key-${date_text(day, last)}"
+    }
+    let time = if event.all_day { "" } else { "${date_text(date_format("HH:mm"), event.start)} " }
+    "$key\t$time${event.title}"
+}
+
+fn events_of_month(first: Obj, ids: str) needs { Dates, EventKit, Foundation, std.sys.Stdio } {
+    let store = event_store()
+    let next = Dates.add(current_calendar(), MONTH_UNIT, 1, first, 0)
+    for event in events_between(store, first, next, chosen_calendars(store, ids)) {
+        print("${event_line(event)}\n")
+    }
+}
+
+/// `events YYYY-MM-01 [CALENDAR-ID,...] | today | calid NAME`.
+fn events(args: Vec<str>) -> u8 needs { Foundation, Dates, EventKit, std.sys.Stdio } {
+    let command = args.get_cloned(0) ?? ""
+    if command == "today" {
+        events_today()
+        return 0
+    }
+    if command == "calid" && args.len() > 1 {
+        return print_calendar_id(args[1])
+    }
+    let .Some(first) = Dates.parse(date_format("yyyy-MM-dd"), string(command)) else { return 1 }
+    events_of_month(first, args.get_cloned(1) ?? "")
+    0
+}

@@ -116,12 +116,11 @@ fn frame_args(bar: Bar, layout: BarLayout) -> Vec<str> {
 /// The spinning disc: eight turns in the accent colour, and one each for paused and idle.
 fn draw_discs(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
     let folder = "${bar.cache}/disc"
-    let draw = "${bar.config_dir}/helper/discpng"
     let _ = ensure_folder("$folder/play")
     let _ = ensure_folder("$folder/tmp")
-    let _ = status_of(draw, [bar.theme.accent.clone(), "18", "8", "$folder/play"])
+    let _ = status_of(bar.barkit(), ["discpng", bar.theme.accent.clone(), "18", "8", "$folder/play"])
     for (name, color) in [("paused", bar.theme.text3.clone()), ("idle", bar.theme.line.clone())] {
-        let _ = status_of(draw, [color.clone(), "18", "1", "$folder/tmp"])
+        let _ = status_of(bar.barkit(), ["discpng", color.clone(), "18", "1", "$folder/tmp"])
         let _ = try std.sys.Fs.rename("$folder/tmp/disc-0.png", "$folder/$name.png")
     }
 }
@@ -160,8 +159,8 @@ fn any_alive(pids: Vec<str>) -> bool needs { std.sys.Process } {
     false
 }
 
-/// Mute and a change of output send no event, so helper/audio watches CoreAudio and runs the volume cell.
+/// Mute and a change of output send no event, so `barkit audio` watches CoreAudio and runs the volume cell.
 fn watch_audio(bar: Bar) needs { std.sys.Process } {
-    let _ = status_of("pkill", ["-f", "^/[^ ]*/helper/audio watch"])
-    spawn_detached("${bar.config_dir}/helper/audio", ["watch", "SENDER=routine NAME=vol ${bar.command("volume")}"])
+    let _ = status_of("pkill", ["-f", "^/[^ ]*/helper/barkit audio watch"])
+    spawn_detached(bar.barkit(), ["audio", "watch", "SENDER=routine NAME=vol ${bar.command("volume")}"])
 }

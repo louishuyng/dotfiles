@@ -69,6 +69,11 @@ fn Bar.forget(bar: Bar, name: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.remove("${bar.cache}/$name")
 }
 
+/// The program for what needs one of Apple's frameworks: blood/barkit.
+fn Bar.barkit(bar: Bar) -> str {
+    "${bar.config_dir}/helper/barkit"
+}
+
 /// A shell command line that runs `dotbin bar WORDS`.
 fn Bar.command(bar: Bar, words: str) -> str {
     "${shell_quote(bar.program)} bar $words"

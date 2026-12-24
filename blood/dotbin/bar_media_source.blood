@@ -151,7 +151,7 @@ fn refresh_art(bar: Bar, playing: std.json.Value, track: Track) needs { std.sys.
 /// Developer > Allow JavaScript from Apple Events in that browser.
 fn download_tab_art(bar: Bar, playing: std.json.Value, title: str, file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     let process = shown_at(playing, "processIdentifier", "")
-    let answer = run_within("${bar.config_dir}/helper/chromejs", [process, "music.youtube.com", ARTWORK_SCRIPT], 3) ?? ""
+    let answer = run_within(bar.barkit(), ["chromejs", process, "music.youtube.com", ARTWORK_SCRIPT], 3) ?? ""
     let (tab_title, url) = split_once(answer.trim_end(), "\t")
     if printable(tab_title) != title || !url.starts_with("https://") {
         return false
@@ -170,7 +170,7 @@ fn write_embedded_art(playing: std.json.Value, file: str) needs { std.sys.Fs } {
 
 /// Fits the picture into a square of 238 pt at 2x.
 fn square_art(bar: Bar, file: str) needs { std.sys.Fs, std.sys.Process } {
-    if status_of("${bar.config_dir}/helper/artfit", [file.clone(), "$file.tmp", "476"]) == 0 {
+    if status_of(bar.barkit(), ["artfit", file.clone(), "$file.tmp", "476"]) == 0 {
         let _ = try std.sys.Fs.rename("$file.tmp", file)
     }
 }

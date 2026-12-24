@@ -1,0 +1,59 @@
+/// The app loop and the child processes of the commands that stay running.
+namespace barkit
+
+const DISPATCH_NOW: u64 = 0
+const NS_PER_SECOND: i64 = 1_000_000_000
+
+extern service Application {
+    @objc_class("NSApplication") fn class() -> Obj
+    @objc("sharedApplication") fn shared(class: Obj) -> Obj
+    @objc("setActivationPolicy:") fn set_policy(app: Obj, policy: i64) -> bool
+    @objc("run") fn run(app: Obj)
+    @c_symbol("_dispatch_main_q") fn queue() -> std.ffi.Ptr<u8>
+    @c_symbol("barkit_time_is_up") fn time_is_up() -> std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>
+    fn time(from: u64, delta: i64) -> u64 = "dispatch_time"
+    fn after(when: u64, queue: std.ffi.Ptr<u8>, context: Option<std.ffi.Ptr<u8>>, work: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>) = "dispatch_after_f"
+}
+
+@c_fn("barkit_time_is_up")
+pub fn time_is_up(_context: Option<std.ffi.Ptr<u8>>) {
+    provide { std.sys.Host } {
+        std.sys.Process.exit(0)
+    }
+}
+
+/// Calls `work` on the main thread `seconds` from now.
+fn run_later(seconds: i64, work: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>) needs { Application } {
+    Application.after(Application.time(DISPATCH_NOW, seconds * NS_PER_SECOND), Application.queue(), .None, work)
+}
+
+fn run_application(policy: i64) needs { Application } {
+    let app = Application.shared(Application.class())
+    let _ = Application.set_policy(app, policy)
+    Application.run(app)
+}
+
+/// Runs a program with this one's own streams and waits for it.
+fn run_and_wait(program: str, args: Vec<str>) needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let options = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let _ = try {
+        let child = std.sys.spawn_io(cmd, options)?
+        let _ = std.sys.IoChild.wait(move child)?
+    }
+}
+
+/// Starts `/bin/sh -c command` and goes on. The outer shell hands it to launchd, which cleans up after it.
+fn start_shell(command: str) needs { std.sys.Process } {
+    run_and_wait("/bin/sh", ["-c", "/bin/sh -c \"$$1\" &", "sh", command.clone()])
+}
+
+fn sketchybar_runs() -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/pgrep")
+    cmd.args = ["-x", "sketchybar"]
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return false
+    }
+    out.status is .Code(0)
+}

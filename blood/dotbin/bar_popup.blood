@@ -104,7 +104,7 @@ fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
     set(mut args, underline_of(parent), ["background.drawing=on"])
     close_popups(bar, parent, args)
     bar.store("popup_open", "$parent\n")
-    spawn_detached("${bar.config_dir}/helper/clickaway", [bar.command("close")])
+    spawn_detached(bar.barkit(), ["clickaway", bar.command("close")])
 }
 
 /// The row fields as one line, which is also how the last drawn rows are remembered.

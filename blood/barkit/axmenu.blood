@@ -1,0 +1,173 @@
+/// An app's own menus, read and pressed through Accessibility, which needs that permission.
+namespace barkit
+
+const FIRST_LISTED_MENU: u64 = 2
+const APP_MENU: u64 = 1
+const SHIFT: i64 = 1
+const OPTION: i64 = 2
+const CONTROL: i64 = 4
+const NO_COMMAND: i64 = 8
+const GLOBE: i64 = 16
+const GLOBE_SIGN: str = "🌐"
+
+extern service Accessibility {
+    fn application(pid: i32) -> Obj = "AXUIElementCreateApplication"
+    fn get(element: Obj, attribute: Obj, mut out: Option<Obj>) -> i32 = "AXUIElementCopyAttributeValue"
+    fn perform(element: Obj, action: Obj) -> i32 = "AXUIElementPerformAction"
+}
+
+fn attribute(element: Obj, name: str) -> Option<Obj> needs { Foundation, Accessibility } {
+    let out: Option<Obj> = .None
+    if Accessibility.get(element, string(name), mut out) == 0 { out } else { .None }
+}
+
+fn children(element: Obj) -> Vec<Obj> needs { Foundation, Accessibility } {
+    items_of(attribute(element, "AXChildren"))
+}
+
+fn title(element: Obj) -> str needs { Foundation, Accessibility } {
+    text_of(attribute(element, "AXTitle")) ?? ""
+}
+
+fn top_menus(pid: i32) -> Vec<Obj> needs { Foundation, Accessibility } {
+    let .Some(bar) = attribute(Accessibility.application(pid), "AXMenuBar") else { return [] }
+    children(bar)
+}
+
+fn menu_items(menu: Obj) -> Vec<Obj> needs { Foundation, Accessibility } {
+    let inside = children(menu)
+    if inside.is_empty() { [] } else { children(inside[0]) }
+}
+
+/// The sign of a key without a character, by its AXMenuItemCmdGlyph number.
+fn glyph_sign(glyph: i64) -> str {
+    match glyph {
+        2 => "⇥"
+        4 => "⌅"
+        9 => "␣"
+        10 => "⌦"
+        11 => "↩"
+        23 => "⌫"
+        27 => "⎋"
+        98 => "⇞"
+        100 => "←"
+        101 => "→"
+        102 => "↖"
+        104 => "↑"
+        105 => "↘"
+        106 => "↓"
+        107 => "⇟"
+        _ => ""
+    }
+}
+
+/// "fn ⌃⌥⇧⌘F": `key` with its modifiers, or "" when there is no key at all.
+fn shortcut_text(key: str, globe: bool, modifiers: i64) -> str {
+    let signs = ""
+    if modifiers & CONTROL != 0 {
+        signs.push("⌃")
+    }
+    if modifiers & OPTION != 0 {
+        signs.push("⌥")
+    }
+    if modifiers & SHIFT != 0 {
+        signs.push("⇧")
+    }
+    if modifiers & NO_COMMAND == 0 {
+        signs.push("⌘")
+    }
+    let words: Vec<str> = []
+    if globe || modifiers & GLOBE != 0 {
+        words.push("fn")
+    }
+    if !key.is_empty() {
+        words.push("$signs$key")
+    }
+    std.text.join(words, " ")
+}
+
+fn shortcut(item: Obj) -> str needs { Foundation, Accessibility } {
+    let key = text_of(attribute(item, "AXMenuItemCmdChar")) ?? ""
+    if key.is_empty() {
+        key = glyph_sign(integer_of(attribute(item, "AXMenuItemCmdGlyph")) ?? 0)
+    }
+    let globe = key.starts_with(GLOBE_SIGN)
+    if globe {
+        key = key[GLOBE_SIGN.len()..].clone()
+    }
+    // A colour emoji, such as the dictation key's microphone, has no text form.
+    if matches(key, "\\p{Emoji_Presentation}") {
+        key = ""
+    }
+    let upper = text_of(.Some(Foundation.upper(string(key)))) ?? key
+    shortcut_text(upper, globe, integer_of(attribute(item, "AXMenuItemCmdModifiers")) ?? 0)
+}
+
+/// "M<TAB>menu<TAB>title" and "I<TAB>menu<TAB>item<TAB>title<TAB>enabled<TAB>shortcut" lines, without the
+/// Apple and app menus, separators and submenus.
+fn print_menus(pid: i32) needs { Foundation, Accessibility, std.sys.Stdio } {
+    let menus = top_menus(pid)
+    for m in FIRST_LISTED_MENU..std.num.max(menus.len(), FIRST_LISTED_MENU) {
+        print("M\t$m\t${title(menus[m])}\n")
+        let items = menu_items(menus[m])
+        for i in 0..items.len() {
+            let name = title(items[i])
+            if name.is_empty() {
+                continue
+            }
+            let enabled = integer_of(attribute(items[i], "AXEnabled")) ?? 1
+            print("I\t$m\t$i\t$name\t$enabled\t${shortcut(items[i])}\n")
+        }
+    }
+}
+
+fn press(item: Obj) -> bool needs { Foundation, Accessibility } {
+    Accessibility.perform(item, string("AXPress")) == 0
+}
+
+fn is_settings(title: str) -> bool {
+    title == "Settings…" || title == "Preferences…" || title == "환경설정…" || title.starts_with("설정")
+}
+
+fn press_settings(pid: i32) -> u8 needs { Foundation, Accessibility } {
+    let menus = top_menus(pid)
+    if menus.len() <= APP_MENU {
+        return 1
+    }
+    for item in menu_items(menus[APP_MENU]) {
+        if is_settings(title(item)) {
+            let _ = press(item)
+            return 0
+        }
+    }
+    1
+}
+
+fn press_item(pid: i32, menu: i64, item: i64) -> u8 needs { Foundation, Accessibility } {
+    let .Some(top) = top_menus(pid).get_cloned(menu.to_u64()) else { return 1 }
+    let .Some(found) = menu_items(top).get_cloned(item.to_u64()) else { return 1 }
+    if press(found) { 0 } else { 1 }
+}
+
+/// `axmenu front | menus PID | settings PID | press PID MENU ITEM`.
+fn axmenu(args: Vec<str>) -> u8 needs { Foundation, Accessibility, Windows, std.sys.Stdio } {
+    let command = args.get_cloned(0) ?? ""
+    if command == "front" {
+        if front_app() is .Some(app) {
+            print("${app.pid}\t${app.name ?? "?"}\n")
+        }
+        return 0
+    }
+    let .Some(pid) = parse_i32(args.get_cloned(1) ?? "") else { return 2 }
+    match command {
+        "menus" => print_menus(pid)
+        "settings" => return press_settings(pid)
+        "press" => {
+            let .Some(menu) = parse_i64(args.get_cloned(2) ?? "") else { return 2 }
+            let .Some(item) = parse_i64(args.get_cloned(3) ?? "") else { return 2 }
+            return press_item(pid, menu, item)
+        }
+        _ => return 2
+    }
+    0
+}

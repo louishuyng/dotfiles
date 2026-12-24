@@ -107,15 +107,25 @@ func (s *setup) dotbin() {
 	}
 	s.dotbinBuilt = true
 	folder := s.inRepo("blood/dotbin")
+	compiler := s.bloodCompiler(folder)
+	s.run("mkdir", "-p", s.inHome(".local/bin"))
+	s.bloodBuild(compiler, folder, "dotbin.main", s.inHome(".local/bin/dotbin"))
+}
+
+// bloodCompiler returns the compiler that a package pins, after installing it when it is missing.
+func (s *setup) bloodCompiler(folder string) string {
+	if s.err != nil {
+		return ""
+	}
 	text, err := os.ReadFile(folder + "/package.blood")
 	if err != nil {
 		s.err = err
-		return
+		return ""
 	}
 	found := bloodVersion.FindSubmatch(text)
 	if found == nil {
 		s.fail("No toolchain version in %s/package.blood", folder)
-		return
+		return ""
 	}
 	version := string(found[1])
 	// Blood links with Clang 16+. macOS gets it from the Xcode Command Line Tools.
@@ -128,10 +138,12 @@ func (s *setup) dotbin() {
 		url := "https://raw.githubusercontent.com/anomalyco/blood/v" + version + "/tools/install/install.sh"
 		s.upstreamInstaller("sh", "blood", url, "--version", version)
 	}
-	binary := s.inHome(".local/bin/dotbin")
-	s.run("mkdir", "-p", s.inHome(".local/bin"))
-	s.runIn(folder, compiler, "build", "dotbin.main", "-o", binary+".new")
-	// Rename into place: macOS kills a running binary whose file is rewritten.
+	return compiler
+}
+
+// bloodBuild renames the new binary into place: macOS kills a running one whose file is rewritten.
+func (s *setup) bloodBuild(compiler, folder, entry, binary string) {
+	s.runIn(folder, compiler, "build", entry, "-o", binary+".new")
 	s.run("mv", "-f", binary+".new", binary)
 }
 

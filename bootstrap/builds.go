@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 const iconFont = "Library/Fonts/sketchybar-app-font.ttf"
@@ -26,38 +25,41 @@ func rebuild(repo, part string) error {
 	return s.err
 }
 
-// buildHelpers compiles SketchyBar's Swift helpers beside their sources. It needs the Xcode Command Line Tools.
+// buildHelpers builds barkit, the part of SketchyBar's bar that calls Apple's frameworks.
 func buildHelpers(s *setup) {
+	source := s.inRepo("blood/barkit")
 	folder := s.inRepo("desktop/sketchybar/helper")
-	sources, err := filepath.Glob(folder + "/*.swift")
-	if err != nil || len(sources) == 0 {
-		s.fail("No Swift helpers in %s", folder)
-		return
-	}
-	for _, source := range sources {
-		if name := strings.TrimSuffix(source, ".swift"); filepath.Base(name) != "wifiscan" {
-			s.run("swiftc", "-O", source, "-o", name)
-		}
-	}
+	compiler := s.bloodCompiler(source)
+	s.runIn(source, compiler, "pkg", "fetch")
+	s.bloodBuild(compiler, source, "barkit.main", folder+"/barkit")
+
 	// macOS grants the Location permission a Wi-Fi scan needs only to an app bundle.
-	s.bundle(folder+"/WifiScan.app", folder+"/wifiscan.swift", folder+"/wifiscan.plist")
+	app := folder + "/WifiScan.app"
+	s.run("mkdir", "-p", app+"/Contents/MacOS")
+	s.bloodBuild(compiler, source, "barkit.wifiscan.main", app+"/Contents/MacOS/WifiScan")
+	s.sign(app, folder+"/wifiscan.plist")
 }
 
 func buildAppSwitcher(s *setup) {
+	if !installed("cargo") {
+		s.packages("rust")
+	}
 	folder := s.inRepo("desktop/appswitcher")
 	app := s.inHome("Applications/AppSwitcher.app")
-	s.bundle(app, folder+"/main.swift", folder+"/Info.plist")
+	program := app + "/Contents/MacOS/AppSwitcher"
+	s.runIn(folder, "cargo", "build", "--release", "--locked")
+	s.run("mkdir", "-p", filepath.Dir(program))
+	s.run("cp", folder+"/target/release/appswitcher", program+".new")
+	s.run("mv", "-f", program+".new", program)
+	s.sign(app, folder+"/Info.plist")
 	if s.err == nil {
 		_ = exec.Command("pkill", "-x", "AppSwitcher").Run()
 		s.success("Built %s. Double-tap ⌘ to open it.", app)
 	}
 }
 
-// bundle compiles one Swift file into an app signed for this Mac only.
-func (s *setup) bundle(app, source, info string) {
-	program := app + "/Contents/MacOS/" + strings.TrimSuffix(filepath.Base(app), ".app")
-	s.run("mkdir", "-p", filepath.Dir(program))
-	s.run("swiftc", "-O", source, "-o", program)
+// sign completes an app bundle and signs it for this Mac only.
+func (s *setup) sign(app, info string) {
 	s.run("cp", info, app+"/Contents/Info.plist")
 	s.run("codesign", "--force", "--sign", "-", app)
 }

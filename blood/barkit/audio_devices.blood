@@ -1,0 +1,119 @@
+/// Output devices as CoreAudio lists them.
+namespace barkit
+
+const SYSTEM: u32 = 1
+const GLOBAL: str = "glob"
+const OUTPUT: str = "outp"
+const DEFAULT_OUTPUT: str = "dOut"
+
+/// `AudioObjectPropertyAddress`.
+@derive(Copy)
+@repr(C)
+pub struct Property { selector: u32, scope: u32, element: u32 }
+
+@derive(Eq, Show)
+struct Output { id: u32, name: str, kind: str }
+
+extern service CoreAudio {
+    fn size_of(object: u32, property: Property, qualifier_size: u32, qualifier: Option<Obj>, mut size: u32) -> i32 = "AudioObjectGetPropertyDataSize"
+    fn get_number(object: u32, property: Property, qualifier_size: u32, qualifier: Option<Obj>, mut size: u32, mut out: u32) -> i32 = "AudioObjectGetPropertyData"
+    fn get_text(object: u32, property: Property, qualifier_size: u32, qualifier: Option<Obj>, mut size: u32, mut out: Option<Obj>) -> i32 = "AudioObjectGetPropertyData"
+    fn get_words(object: u32, property: Property, qualifier_size: u32, qualifier: Option<Obj>, mut size: u32, @ptr mut out: [u32]) -> i32 = "AudioObjectGetPropertyData"
+    fn set_number(object: u32, property: Property, qualifier_size: u32, qualifier: Option<Obj>, size: u32, mut value: u32) -> i32 = "AudioObjectSetPropertyData"
+}
+
+/// CoreAudio's names are numbers spelled with four ASCII characters.
+fn four_chars(code: str) -> u32 {
+    let number: u32 = 0
+    for i in 0..4 {
+        number = number << 8 | code.byte(i).to_u32()
+    }
+    number
+}
+
+fn property(selector: str, scope: str) -> Property {
+    Property { selector: four_chars(selector), scope: four_chars(scope), element: 0 }
+}
+
+/// A number property; 0 when the object has none.
+fn audio_number(object: u32, selector: str) -> u32 needs { CoreAudio } {
+    let size: u32 = 4
+    let out: u32 = 0
+    let _ = CoreAudio.get_number(object, property(selector, GLOBAL), 0, .None, mut size, mut out)
+    out
+}
+
+fn default_output() -> u32 needs { CoreAudio } {
+    audio_number(SYSTEM, DEFAULT_OUTPUT)
+}
+
+/// Whether CoreAudio took `device` as the default output.
+fn set_default_output(device: u32) -> bool needs { CoreAudio } {
+    let id = device
+    CoreAudio.set_number(SYSTEM, property(DEFAULT_OUTPUT, GLOBAL), 0, .None, 4, mut id) == 0
+}
+
+fn device_name(device: u32) -> str needs { Foundation, CoreAudio } {
+    let size: u32 = 8
+    let name: Option<Obj> = .None
+    if CoreAudio.get_text(device, property("lnam", GLOBAL), 0, .None, mut size, mut name) != 0 {
+        return "?"
+    }
+    text_of(name) ?? "?"
+}
+
+/// A list property as 32-bit words; empty on failure.
+fn audio_words(object: u32, wanted: Property) -> Vec<u32> needs { CoreAudio } {
+    let size: u32 = 0
+    let words: Vec<u32> = []
+    if CoreAudio.size_of(object, wanted, 0, .None, mut size) != 0 {
+        return words
+    }
+    for _ in 0..size / 4 {
+        words.push(0)
+    }
+    if words.is_empty() || CoreAudio.get_words(object, wanted, 0, .None, mut size, mut words) != 0 {
+        return []
+    }
+    words.truncate((size / 4).to_u64())
+    words
+}
+
+/// The channels in an `AudioBufferList`: a count, padding, then buffers of four words that start with theirs.
+fn channel_count(words: Vec<u32>) -> u32 {
+    let total: u32 = 0
+    if words.is_empty() {
+        return total
+    }
+    for i in 0..words[0].to_u64() {
+        total = total + (words.get_cloned(2 + i * 4) ?? 0)
+    }
+    total
+}
+
+/// The kind of a transport; none for the aggregate devices that Control Center hides.
+fn output_kind(transport: u32) -> Option<str> {
+    if transport == four_chars("grup") || transport == four_chars("fgrp") {
+        return .None
+    }
+    if transport == four_chars("bltn") {
+        return .Some("builtin")
+    }
+    if transport == four_chars("blue") || transport == four_chars("blea") {
+        return .Some("bluetooth")
+    }
+    .Some("other")
+}
+
+fn outputs() -> Vec<Output> needs { Foundation, CoreAudio } {
+    let found: Vec<Output> = []
+    for id in audio_words(SYSTEM, property("dev#", GLOBAL)) {
+        if channel_count(audio_words(id, property("slay", OUTPUT))) == 0 || audio_number(id, "hidn") != 0 {
+            continue
+        }
+        if output_kind(audio_number(id, "tran")) is .Some(kind) {
+            found.push(Output { id, name: device_name(id), kind })
+        }
+    }
+    found
+}

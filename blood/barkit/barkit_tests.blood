@@ -1,0 +1,138 @@
+namespace barkit
+
+test "a colour is eight hex digits, alpha first" {
+    assert parse_color("0x80ff2010") == .Some(Color { red: 255, green: 32, blue: 16, alpha: 128 })
+    assert parse_color("0xff") == .Some(Color { red: 0, green: 0, blue: 255, alpha: 0 })
+    assert parse_color("0x") is .None
+    assert parse_color("0xzz") is .None
+    assert parse_color("0x1ffffffff") is .None
+    assert parse_color("é") is .None
+}
+
+test "a span is a colour, a tab and text that may hold tabs" {
+    let .Some((color, text)) = parse_span("0xffff0000\ta\tb") else {
+        assert false
+        return
+    }
+    assert color.red == 255 && text == "a\tb"
+    assert parse_span("0xffff0000") is .None
+    assert parse_span("zz\ttext") is .None
+}
+
+test "a trimmed image has an even width" {
+    assert even_start(3, 9) == 2
+    assert even_start(3, 10) == 3
+}
+
+test "a shortcut lists control, option, shift, command and then the key" {
+    assert shortcut_text("F", false, 0) == "⌘F"
+    assert shortcut_text("F", false, 7) == "⌃⌥⇧⌘F"
+    assert shortcut_text("F", false, 24) == "fn F"
+    assert shortcut_text("E", true, 8) == "fn E"
+    assert shortcut_text("", true, 0) == "fn"
+    assert shortcut_text("", false, 0) == ""
+    assert shortcut_text(glyph_sign(100), false, 2) == "⌥⌘←"
+    assert glyph_sign(0) == ""
+}
+
+test "the settings row has several names" {
+    assert is_settings("Settings…") && is_settings("설정...")
+    assert !is_settings("Settings") && !is_settings("Services")
+}
+
+test "notch edges count from the display's left edge, and a display without one gives its centre" {
+    let frame = objc.CgRect.new(100.0, 0.0, 1727.0, 1117.0)
+    let left = objc.CgRect.new(100.0, 1085.0, 771.4, 32.0)
+    let right = objc.CgRect.new(1056.0, 1085.0, 771.0, 32.0)
+    assert notch_edges(frame, left, right) == (771, 956)
+    assert notch_edges(frame, objc.CgRect.zero(), objc.CgRect.zero()) == (863, 863)
+}
+
+test "CoreAudio's codes, channels and kinds" {
+    assert four_chars("glob") == 0x676c_6f62
+    assert channel_count([2, 0, 2, 0, 0, 0, 1, 0, 0, 0]) == 3
+    assert channel_count([]) == 0
+    assert channel_count([0, 0]) == 0
+    assert output_kind(four_chars("bltn")) == .Some("builtin")
+    assert output_kind(four_chars("blea")) == .Some("bluetooth")
+    assert output_kind(four_chars("hdmi")) == .Some("other")
+    assert output_kind(four_chars("grup")) is .None
+}
+
+fn sample_window(id: i64, layer: i64, width: f64, height: f64) -> Window {
+    Window { id, layer, pid: 7, owner: "App", frame: objc.CgRect.new(10.0, 20.0, width, height) }
+}
+
+test "only a large normal window of the front app that was not seen is new" {
+    let large = sample_window(5, 0, 500.0, 350.0)
+    assert is_new_and_large(large, ["4", "6"], 7)
+    assert !is_new_and_large(large, ["4", "5"], 7)
+    assert !is_new_and_large(large, [], 8)
+    assert !is_new_and_large(sample_window(5, 3, 900.0, 900.0), [], 7)
+    assert !is_new_and_large(sample_window(5, 0, 499.0, 900.0), [], 7)
+    assert !is_new_and_large(sample_window(5, 0, 900.0, 349.0), [], 7)
+}
+
+test "the record holds normal windows once, sorted as text" {
+    let windows: Vec<Window> = [sample_window(9, 0, 1.0, 1.0), sample_window(10, 0, 1.0, 1.0), sample_window(9, 0, 1.0, 1.0), sample_window(1, 25, 1.0, 1.0)]
+    assert window_numbers(windows) == "10\n9"
+    assert window_numbers([]) == ""
+}
+
+test "an app is chosen by its name or its window's owner" {
+    provide { Foundation } {
+        assert wants_maximizing("Notes", "Notes", "^(Finder|Calculator)$$", "")
+        assert !wants_maximizing("Finder", "Finder", "^(Finder|Calculator)$$", "")
+        assert wants_maximizing("My App", "app_mode_loader", "", "^My")
+        assert !wants_maximizing("Notes", "Notes", "^$$", "^My")
+        assert !wants_maximizing("Notes", "Notes", "", "")
+        assert wants_maximizing("Notes", "Notes", "(", "")
+    }
+}
+
+test "a point on the right or bottom edge is outside" {
+    let area = objc.CgRect.new(10.0, 20.0, 30.0, 40.0)
+    assert contains_point(area, objc.CgPoint.new(10.0, 20.0))
+    assert !contains_point(area, objc.CgPoint.new(40.0, 20.0))
+    assert !contains_point(area, objc.CgPoint.new(10.0, 60.0))
+}
+
+/// An event from `hour` on `day`, `hours` long.
+fn sample_event(title: str, all_day: bool, day: str, hour: f64, hours: f64) -> Event needs { Dates, Foundation } {
+    let midnight = Dates.parse(date_format("yyyy-MM-dd"), string(day)) ?? Dates.now(Dates.date_class())
+    let start = Dates.later(midnight, hour * 3600.0)
+    Event { title: title.clone(), all_day, start, end: Dates.later(start, hours * 3600.0) }
+}
+
+/// A time as this Mac shows it: the 12-hour setting changes what HH:mm gives.
+fn shown_time(event: Event) -> str needs { Dates, Foundation } {
+    date_text(date_format("HH:mm"), event.start)
+}
+
+test "a timed event shows its real first and last day and its time" {
+    provide { Dates, Foundation } {
+        let evening = sample_event("Party", false, "2026-12-31", 20.0, 4.0)
+        let night = sample_event("Flight", false, "2026-12-31", 20.0, 6.0)
+        assert event_line(evening) == "12.31\t${shown_time(evening)} Party"
+        assert event_line(night) == "12.31-01.01\t${shown_time(night)} Flight"
+    }
+}
+
+test "an all-day event shows its days and no time" {
+    provide { Dates, Foundation } {
+        assert event_line(sample_event("Nghỉ lễ", true, "2026-09-02", 0.0, 23.99)) == "09.02\tNghỉ lễ"
+        assert event_line(sample_event("Trip", true, "2026-09-23", 0.0, 95.99)) == "09.23-09.26\tTrip"
+    }
+}
+
+test "events sort by start and keep their order when they start together" {
+    provide { Dates, Foundation } {
+        let events: Vec<Event> = [
+            sample_event("late", false, "2026-12-24", 11.0, 1.0),
+            sample_event("first", false, "2026-12-24", 9.0, 3.0),
+            sample_event("second", false, "2026-12-24", 9.0, 1.0),
+        ]
+        sort_by_start(mut events)
+        assert events[0].title == "first" && events[1].title == "second" && events[2].title == "late"
+    }
+}

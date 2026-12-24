@@ -1,0 +1,93 @@
+[package]
+name = "appswitcher"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]
+block2 = { version = "0.6.2", default-features = false }
+objc2 = "0.6.5"
+
+[dependencies.objc2-app-kit]
+version = "0.3.2"
+default-features = false
+features = [
+    "block2",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-quartz-core",
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSAccessibilityProtocols",
+    "NSAnimation",
+    "NSAnimationContext",
+    "NSAppearance",
+    "NSApplication",
+    "NSAttributedString",
+    "NSBezierPath",
+    "NSCell",
+    "NSClickGestureRecognizer",
+    "NSColor",
+    "NSControl",
+    "NSEvent",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSFontManager",
+    "NSGestureRecognizer",
+    "NSGlassEffectView",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSImage",
+    "NSImageView",
+    "NSLayoutAnchor",
+    "NSLayoutConstraint",
+    "NSPanel",
+    "NSParagraphStyle",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSScreen",
+    "NSScrollView",
+    "NSScroller",
+    "NSShadow",
+    "NSStackView",
+    "NSTableCellView",
+    "NSTableColumn",
+    "NSTableHeaderView",
+    "NSTableRowView",
+    "NSTableView",
+    "NSText",
+    "NSTextField",
+    "NSTextView",
+    "NSUserInterfaceItemIdentification",
+    "NSUserInterfaceLayout",
+    "NSView",
+    "NSVisualEffectView",
+    "NSWindow",
+    "NSWorkspace",
+]
+
+[dependencies.objc2-foundation]
+version = "0.3.2"
+default-features = false
+features = [
+    "NSAttributedString",
+    "NSKeyValueObserving",
+    "NSPathUtilities",
+    "NSThread",
+    "NSUserDefaults",
+]
+
+[dependencies.objc2-quartz-core]
+version = "0.3.2"
+default-features = false
+features = [
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+]

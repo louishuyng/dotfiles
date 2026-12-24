@@ -1,0 +1,78 @@
+/// The frames of the spinning record that stands for playing music.
+namespace barkit
+
+const CLEAR: i32 = 16
+const PI: f64 = 3.141592653589793
+
+extern service Paths {
+    @objc("colorWithWhite:alpha:") fn white(class: Obj, white: f64, alpha: f64) -> Obj
+    @objc("CGColor") fn cg_color(color: Obj) -> Obj
+    @objc("CGContext") fn cg_context(context: Obj) -> Obj
+    fn translate(c: Obj, x: f64, y: f64) = "CGContextTranslateCTM"
+    fn rotate(c: Obj, angle: f64) = "CGContextRotateCTM"
+    fn fill_color(c: Obj, color: Obj) = "CGContextSetFillColorWithColor"
+    fn stroke_color(c: Obj, color: Obj) = "CGContextSetStrokeColorWithColor"
+    fn line_width(c: Obj, width: f64) = "CGContextSetLineWidth"
+    fn fill_ellipse(c: Obj, move area: objc.CgRect) = "CGContextFillEllipseInRect"
+    fn stroke_ellipse(c: Obj, move area: objc.CgRect) = "CGContextStrokeEllipseInRect"
+    fn move_to(c: Obj, x: f64, y: f64) = "CGContextMoveToPoint"
+    fn arc(c: Obj, x: f64, y: f64, radius: f64, start: f64, end: f64, clockwise: i32) = "CGContextAddArc"
+    fn close(c: Obj) = "CGContextClosePath"
+    fn fill(c: Obj) = "CGContextFillPath"
+    fn blend(c: Obj, mode: i32) = "CGContextSetBlendMode"
+}
+
+/// The square around a circle of `radius` at the origin.
+fn around(radius: f64) -> objc.CgRect {
+    objc.CgRect.new(-radius, -radius, 2.0 * radius, 2.0 * radius)
+}
+
+/// Grooves, two sheen wedges, a label in `label` and the spindle hole. The sheen is what shows the turning.
+fn draw_record(c: Obj, radius: f64, label: Color) needs { Canvas, Paths } {
+    let colors = Canvas.color_class()
+    Paths.fill_color(c, Paths.cg_color(Canvas.srgb(colors, 0.16, 0.18, 0.17, 1.0)))
+    Paths.fill_ellipse(c, around(radius))
+    Paths.stroke_color(c, Paths.cg_color(Paths.white(colors, 0.0, 0.6)))
+    Paths.line_width(c, 1.0)
+    let groove = radius * 0.88
+    let step: f64 = 0.0
+    while groove - step * 2.5 > radius * 0.45 {
+        Paths.stroke_ellipse(c, around(groove - step * 2.5))
+        step = step + 1.0
+    }
+    Paths.fill_color(c, Paths.cg_color(Paths.white(colors, 1.0, 0.22)))
+    for start in [PI * 0.15, PI * 1.15] {
+        Paths.move_to(c, 0.0, 0.0)
+        Paths.arc(c, 0.0, 0.0, radius * 0.95, start, start + PI * 0.22, 0)
+        Paths.close(c)
+        Paths.fill(c)
+    }
+    Paths.fill_color(c, Paths.cg_color(ns_color(label)))
+    Paths.fill_ellipse(c, around(radius * 0.36))
+    Paths.blend(c, CLEAR)
+    Paths.fill_ellipse(c, around(2.0))
+}
+
+/// `discpng 0xAARRGGBB POINTS FRAMES FOLDER`: FOLDER/disc-N.png at 2x, each turned a FRAMES-th further.
+fn discpng(args: Vec<str>) -> u8 needs { Foundation, Canvas, Paths } {
+    if args.len() < 4 {
+        return 1
+    }
+    let .Some(label) = parse_color(args[0]) else { return 1 }
+    let .Some(points) = parse_f64(args[1]) else { return 1 }
+    let frames = parse_i64(args[2]) ?? 0
+    if frames < 1 {
+        return 1
+    }
+    let side = (points * 2.0).to_i64()
+    let centre = side.to_f64() / 2.0
+    for i in 0..frames {
+        let .Some(bitmap) = new_bitmap(side, side) else { return 1 }
+        let c = Paths.cg_context(draw_on(bitmap))
+        Paths.translate(c, centre, centre)
+        Paths.rotate(c, -i.to_f64() * 2.0 * PI / frames.to_f64())
+        draw_record(c, centre - 1.0, label)
+        save_png(bitmap, "${args[3]}/disc-$i.png")
+    }
+    0
+}

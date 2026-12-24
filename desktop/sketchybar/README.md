@@ -1,6 +1,6 @@
 # SketchyBar Island with Spaceman
 
-[sketchybarrc](sketchybarrc) runs `dotbin bar start`. The bar is written in [Blood](../../blood/README.md), in [`blood/dotbin/bar*.blood`](../../blood/dotbin/bar.blood): cells, popups, animations and watchers are `dotbin bar` subcommands. What needs a macOS framework (audio, calendar, Accessibility, Wi-Fi) is a small Swift program in [helper/](helper).
+[sketchybarrc](sketchybarrc) runs `dotbin bar start`. The bar is written in [Blood](../../blood/README.md), in [`blood/dotbin/bar*.blood`](../../blood/dotbin/bar.blood): cells, popups, animations and watchers are `dotbin bar` subcommands. What needs a macOS framework (audio, calendar, Accessibility, drawing) is a `barkit` subcommand, from [`blood/barkit`](../../blood/barkit/main.blood); it is built into [helper/](helper), beside `WifiScan.app`, which holds the Location permission for Wi-Fi names.
 
 This is an adaptation of [garamnohhh/sketchybar-island](https://github.com/garamnohhh/sketchybar-island/tree/26b80f66fb7ac1cfc940cc7eebc8e41c06c3797b), used under its [MIT license](LICENSE). It replaced the earlier Lua bar (removed 2026-11-29, still in the Git history) with notch-aligned islands, media controls, agent usage, a CPU cat, and popups. The upstream documentation is in [README.upstream.md](README.upstream.md).
 

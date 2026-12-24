@@ -1,0 +1,112 @@
+/// Objective-C objects and the Foundation values every command needs.
+namespace barkit
+
+/// An Objective-C or CoreFoundation object, or a class. Commands end within a second or two, so
+/// nothing is released, except by the ones that stay running.
+@derive(Copy)
+@repr(transparent)
+pub struct Obj { priv raw: u64 }
+
+const UTF8: u32 = 0x0800_0100
+const NS_UTF8: u64 = 4
+const RTLD_LAZY: i32 = 1
+const REGULAR_EXPRESSION: u64 = 1024
+const NOT_FOUND: u64 = 0x7fff_ffff_ffff_ffff
+
+/// `NSRange`.
+@derive(Copy)
+@repr(C)
+pub struct TextRange { location: u64, length: u64 }
+
+extern service Foundation {
+    fn make_text(allocator: Option<Obj>, @ptr bytes: [u8], length: i64, encoding: u32, external: bool) -> Option<Obj> = "CFStringCreateWithBytes"
+    fn release(object: Obj) = "CFRelease"
+    fn home() -> Obj = "NSHomeDirectory"
+    fn load(path: std.ffi.CStr, mode: i32) -> Option<Obj> = "dlopen"
+    fn class_named(name: Obj) -> Obj = "NSClassFromString"
+    @objc_class("NSString") fn string_class() -> Obj
+    @objc_class("NSNumber") fn number_class() -> Obj
+    @objc_class("NSArray") fn array_class() -> Obj
+    @objc_class("NSMutableArray") fn mutable_array_class() -> Obj
+    @objc_class("NSMutableDictionary") fn mutable_dictionary_class() -> Obj
+    @objc_class("NSURL") fn url_class() -> Obj
+    @objc("new") fn new(class: Obj) -> Obj
+    @objc("alloc") fn alloc(class: Obj) -> Obj
+    @objc("isKindOfClass:") fn is_kind(object: Obj, class: Obj) -> bool
+    @objc("UTF8String") fn utf8(string: Obj) -> Option<str>
+    @objc("uppercaseString") fn upper(string: Obj) -> Obj
+    @objc("rangeOfString:options:") fn find(string: Obj, pattern: Obj, options: u64) -> TextRange
+    @objc("writeToFile:atomically:encoding:error:") fn write_text(string: Obj, path: Obj, atomically: bool, encoding: u64, error: Option<Obj>) -> bool
+    @objc("writeToFile:atomically:") fn write_data(data: Obj, path: Obj, atomically: bool) -> bool
+    @objc("fileURLWithPath:") fn file_url(class: Obj, path: Obj) -> Obj
+    @objc("numberWithDouble:") fn number(class: Obj, value: f64) -> Obj
+    @objc("integerValue") fn integer(number: Obj) -> i64
+    @objc("doubleValue") fn double(number: Obj) -> f64
+    @objc("count") fn count(array: Obj) -> u64
+    @objc("objectAtIndex:") fn at(array: Obj, index: u64) -> Obj
+    @objc("addObject:") fn add(array: Obj, object: Obj)
+    @objc("objectForKey:") fn lookup(dictionary: Obj, key: Obj) -> Option<Obj>
+    @objc("setObject:forKey:") fn put(dictionary: Obj, value: Obj, key: Obj)
+}
+
+fn string(text: str) -> Obj needs { Foundation } {
+    let bytes = std.bytes.of_str(text)
+    Foundation.make_text(.None, bytes, bytes.len().to_i64(), UTF8, false) ?? Foundation.new(Foundation.string_class())
+}
+
+/// Class `name` of a framework that few commands need: linking those would slow the start of every command.
+fn framework_class(path: std.ffi.CStr, name: str) -> Obj needs { Foundation } {
+    let _ = Foundation.load(path, RTLD_LAZY)
+    Foundation.class_named(string(name))
+}
+
+fn text_of(object: Option<Obj>) -> Option<str> needs { Foundation } {
+    let found = object?
+    if Foundation.is_kind(found, Foundation.string_class()) { Foundation.utf8(found) } else { .None }
+}
+
+fn integer_of(object: Option<Obj>) -> Option<i64> needs { Foundation } {
+    let found = object?
+    if Foundation.is_kind(found, Foundation.number_class()) { .Some(Foundation.integer(found)) } else { .None }
+}
+
+fn double_of(object: Option<Obj>) -> Option<f64> needs { Foundation } {
+    let found = object?
+    if Foundation.is_kind(found, Foundation.number_class()) { .Some(Foundation.double(found)) } else { .None }
+}
+
+/// The items of an array; none for anything else.
+fn items_of(object: Option<Obj>) -> Vec<Obj> needs { Foundation } {
+    let items: Vec<Obj> = []
+    let .Some(array) = object else { return items }
+    if !Foundation.is_kind(array, Foundation.array_class()) {
+        return items
+    }
+    for i in 0..Foundation.count(array) {
+        items.push(Foundation.at(array, i))
+    }
+    items
+}
+
+fn value(dictionary: Obj, key: str) -> Option<Obj> needs { Foundation } {
+    Foundation.lookup(dictionary, string(key))
+}
+
+/// Whether the regular expression `pattern` matches in `text`. A broken pattern matches nothing. An empty
+/// one matches everything, which Foundation denies.
+fn matches(text: str, pattern: str) -> bool needs { Foundation } {
+    pattern.is_empty() || Foundation.find(string(text), string(pattern), REGULAR_EXPRESSION).location != NOT_FOUND
+}
+
+/// Replaces the file at `path`; a failure leaves it as it was.
+fn replace_file(path: str, text: str) needs { Foundation } {
+    let _ = Foundation.write_text(string(text), string(path), true, NS_UTF8, .None)
+}
+
+fn home_path(relative: str) -> str needs { Foundation } {
+    "${text_of(.Some(Foundation.home())) ?? ""}/$relative"
+}
+
+fn print(text: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out_or_broken_pipe(text) ?? false
+}

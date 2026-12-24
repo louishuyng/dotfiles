@@ -1,0 +1,54 @@
+/// JavaScript in a tab of one Chrome process.
+namespace barkit
+
+/// Sixtieths of a second.
+const REPLY_TICKS: i64 = 30
+
+extern service Scripting {
+    @objc("applicationWithProcessIdentifier:") fn application(class: Obj, pid: i32) -> Option<Obj>
+    @objc("setTimeout:") fn set_timeout(app: Obj, ticks: i64)
+    @objc("valueForKey:") fn value(object: Obj, key: Obj) -> Option<Obj>
+    @objc("respondsToSelector:") fn responds(object: Obj, selector: objc.ObjcSel) -> bool
+    @objc("executeJavascript:") fn execute(tab: Obj, script: Obj) -> Option<Obj>
+    @objc("get") fn get(object: Obj) -> Option<Obj>
+}
+
+fn scripting_class(name: str) -> Obj needs { Foundation } {
+    framework_class(c"/System/Library/Frameworks/ScriptingBridge.framework/ScriptingBridge", name)
+}
+
+/// The text of a scripting result, which may be a reference that has to be fetched.
+fn script_text(result: Obj) -> Option<str> needs { Foundation, Scripting } {
+    if text_of(.Some(result)) is .Some(text) {
+        return .Some(text)
+    }
+    if Foundation.is_kind(result, scripting_class("SBObject")) { text_of(Scripting.get(result)) } else { .None }
+}
+
+/// `chromejs PID URL-PART SCRIPT`: prints what SCRIPT gives in the first tab whose URL holds URL-PART.
+/// The process id picks between Chromes with separate profiles, which AppleScript cannot tell apart.
+fn chromejs(args: Vec<str>) -> u8 needs { Foundation, Scripting, objc.Runtime, std.sys.Stdio } {
+    if args.len() != 3 {
+        return 2
+    }
+    let .Some(pid) = parse_i32(args[0]) else { return 2 }
+    let .Some(app) = Scripting.application(scripting_class("SBApplication"), pid) else { return 2 }
+    Scripting.set_timeout(app, REPLY_TICKS)
+    for window in items_of(Scripting.value(app, string("windows"))) {
+        for tab in items_of(Scripting.value(window, string("tabs"))) {
+            let url = text_of(Scripting.value(tab, string("URL"))) ?? ""
+            if !url.contains(args[1]) || url.is_empty() {
+                continue
+            }
+            if !Scripting.responds(tab, objc.Runtime.sel_register(c"executeJavascript:")) {
+                return 1
+            }
+            let .Some(result) = Scripting.execute(tab, string(args[2])) else { return 1 }
+            if script_text(result) is .Some(text) {
+                print("$text\n")
+            }
+            return 0
+        }
+    }
+    0
+}

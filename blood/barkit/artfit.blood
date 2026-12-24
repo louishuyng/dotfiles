@@ -1,0 +1,71 @@
+/// Album art made square.
+namespace barkit
+
+const DEFAULT_SIDE: f64 = 476.0
+const BLUR: f64 = 18.0
+
+/// `CGAffineTransform`.
+@derive(Copy)
+@repr(C)
+pub struct Transform { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
+
+extern service CoreImage {
+    @objc_class("CIImage") fn class() -> Obj
+    @objc("imageWithContentsOfURL:") fn open(class: Obj, url: Obj) -> Option<Obj>
+    @objc("extent") fn extent(image: Obj) -> objc.CgRect
+    @objc("imageByApplyingTransform:") fn transform(image: Obj, move by: Transform) -> Obj
+    @objc("imageByClampingToExtent") fn clamp(image: Obj) -> Obj
+    @objc("imageByApplyingGaussianBlurWithSigma:") fn blur(image: Obj, sigma: f64) -> Obj
+    @objc("imageByApplyingFilter:withInputParameters:") fn filter(image: Obj, name: Obj, parameters: Obj) -> Obj
+    @objc("imageByCompositingOverImage:") fn over(image: Obj, below: Obj) -> Obj
+    @objc("imageByCroppingToRect:") fn crop(image: Obj, move area: objc.CgRect) -> Obj
+    @objc_class("CIContext") fn context_class() -> Obj
+    @objc("createCGImage:fromRect:") fn render(context: Obj, image: Obj, move area: objc.CgRect) -> Option<Obj>
+}
+
+fn set_number(dictionary: Obj, key: str, value: f64) needs { Foundation } {
+    Foundation.put(dictionary, Foundation.number(Foundation.number_class(), value), string(key))
+}
+
+fn scaled(image: Obj, by: f64) -> Obj needs { CoreImage } {
+    CoreImage.transform(image, Transform { a: by, b: 0.0, c: 0.0, d: by, tx: 0.0, ty: 0.0 })
+}
+
+/// `image`, `size` big before scaling, scaled and centred in a square.
+fn centred(image: Obj, size: objc.CgSize, scale: f64, side: f64) -> Obj needs { CoreImage } {
+    let move_by = Transform { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: (side - size.width * scale) / 2.0, ty: (side - size.height * scale) / 2.0 }
+    CoreImage.transform(scaled(image, scale), move_by)
+}
+
+/// The whole picture over a blurred, darker, enlarged copy of itself.
+fn over_blur(picture: Obj, size: objc.CgSize, fit: f64, fill: f64, side: f64) -> Obj needs { Foundation, CoreImage } {
+    let tone = Foundation.new(Foundation.mutable_dictionary_class())
+    set_number(tone, "inputBrightness", -0.12)
+    set_number(tone, "inputSaturation", 0.9)
+    let blurred = CoreImage.blur(centred(CoreImage.clamp(picture), size, fill, side), BLUR)
+    let backdrop = CoreImage.filter(blurred, string("CIColorControls"), tone)
+    CoreImage.over(centred(picture, size, fit, side), backdrop)
+}
+
+/// `artfit IN OUT.jpg [SIDE]`: a square picture is scaled; any other keeps its shape over a blurred copy.
+fn artfit(args: Vec<str>) -> u8 needs { Foundation, Canvas, CoreImage } {
+    if args.len() < 2 {
+        return 1
+    }
+    let file = Foundation.file_url(Foundation.url_class(), string(args[0]))
+    let .Some(picture) = CoreImage.open(CoreImage.class(), file) else { return 1 }
+    let side = parse_f64(args.get_cloned(2) ?? "") ?? DEFAULT_SIDE
+    let size = CoreImage.extent(picture).size
+    let across = side / size.width
+    let down = side / size.height
+    let fit = std.f64.min(across, down)
+    let square = std.f64.abs(size.width - size.height) < 2.0
+    let fitted = if square { scaled(picture, fit) } else { over_blur(picture, size, fit, std.f64.max(across, down), side) }
+    let area = objc.CgRect.new(0.0, 0.0, side, side)
+    let cropped = CoreImage.crop(fitted, area)
+    let .Some(image) = CoreImage.render(Foundation.new(CoreImage.context_class()), cropped, CoreImage.extent(cropped)) else { return 1 }
+    let .Some(bitmap) = Canvas.init_image(Foundation.alloc(Canvas.bitmap_class()), image) else { return 1 }
+    let options = Foundation.new(Foundation.mutable_dictionary_class())
+    set_number(options, "NSImageCompressionFactor", 0.9)
+    if save_image(bitmap, JPEG, options, args[1]) { 0 } else { 1 }
+}

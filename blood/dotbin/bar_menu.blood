@@ -1,4 +1,4 @@
-/// The front app's own menus as a popup under its name, read through Accessibility by helper/axmenu.
+/// The front app's own menus as a popup under its name, read through Accessibility by `barkit axmenu`.
 namespace dotbin
 
 const MENU_WIDTH: i64 = 248
@@ -16,10 +16,6 @@ struct MenuRow {
     is_open: bool
 }
 
-fn menu_helper(bar: Bar) -> str {
-    "${bar.config_dir}/helper/axmenu"
-}
-
 fn menu_file(app: FrontApp) -> str {
     "appmenu/${short_hash(app.name)}"
 }
@@ -28,7 +24,7 @@ fn read_menus(bar: Bar, app: FrontApp) needs { std.sys.Fs, std.sys.Process } {
     if app.pid.is_empty() {
         return
     }
-    let menus = run_within(menu_helper(bar), ["menus", app.pid.clone()], 5) ?? ""
+    let menus = run_within(bar.barkit(), ["axmenu", "menus", app.pid.clone()], 5) ?? ""
     if !menus.is_empty() {
         bar.store(menu_file(app), menus)
     }
@@ -106,7 +102,7 @@ fn menu_image(bar: Bar, text: str) -> str needs { std.sys.Fs, std.sys.Process } 
 
 fn menu_main(bar: Bar, args: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
     let _ = ensure_folder("${bar.cache}/appmenu")
-    let (pid, name) = split_once(run(menu_helper(bar), ["front"]).trim_end(), "\t")
+    let (pid, name) = split_once(run(bar.barkit(), ["axmenu", "front"]).trim_end(), "\t")
     let app = FrontApp { pid: pid, name: name }
     let menu = args.get_cloned(2) ?? ""
     match args.get_cloned(1) ?? "" {
@@ -124,12 +120,12 @@ fn menu_main(bar: Bar, args: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
             close_popups(bar, "", [])
             // The same numbers in another app would press something else.
             if args.get_cloned(4) == .Some(app.pid.clone()) {
-                let _ = status_of(menu_helper(bar), ["press", app.pid, menu, args[3].clone()])
+                let _ = status_of(bar.barkit(), ["axmenu", "press", app.pid, menu, args[3].clone()])
             }
         }
         "settings" => {
             close_popups(bar, "", [])
-            if status_of(menu_helper(bar), ["settings", app.pid]) != 0 {
+            if status_of(bar.barkit(), ["axmenu", "settings", app.pid]) != 0 {
                 let _ = run("osascript", ["-e", "tell application \"System Events\" to keystroke \",\" using command down"])
             }
         }
