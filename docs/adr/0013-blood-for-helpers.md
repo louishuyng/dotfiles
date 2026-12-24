@@ -12,7 +12,7 @@ configs called `jq`, `fd`, `rg --files` and `du`.
 
 ## Decision
 
-- `dotbin` lives in `blood/dotbin`, pinned to toolchain 0.0.21. Its shell copies and
+- `dotbin` lives in `blood/dotbin`, pinned to one toolchain in `package.blood`. Its shell copies and
   the light theme's `cpu.sh` and `ram.sh` are gone.
 - Configs call `bjq`, `bfd`, `bgrep --files` and `bdu`. Text search stays on ripgrep
   and scripts keep awk; the [measurements](../performance/blood-2026-12-24.md) say why.
@@ -93,5 +93,9 @@ The owner set the order Blood, Rust, Go, Lua. The rule is in the
 - Generated completions were three quarters of the shell code. Fish now asks the tools for them.
 - Fish functions that ran other programs are `dotbin` commands. The 20 that shell history
   showed unused for a year or more are gone, as are Pi extensions of apps no longer installed.
-- Still to port: the Agent Hub UI, the app switcher, SketchyBar's Swift helpers,
-  `nanoleaf-sync`, the Factory hook and the Fish greeting.
+- Go is for bootstrap and for code that is already Go. The owner chose Blood over Go for the
+  rest, the Agent Hub server included, knowing that Blood is pre-alpha.
+- The app switcher goes to Rust, because it subclasses AppKit views that Blood's Objective-C
+  package does not aim at.
+- Still to port: Agent Hub, the app switcher, SketchyBar's Swift helpers, `nanoleaf-sync`, the
+  Factory hook and the Fish greeting.

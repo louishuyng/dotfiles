@@ -2,5 +2,5 @@ Package {
     name: "dotbin"
     version: "0.1.0"
     entry: "dotbin.main"
-    toolchain: "0.0.21"
+    toolchain: "0.0.22"
 }

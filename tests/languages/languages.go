@@ -42,12 +42,12 @@ var exceptions = []struct{ prefix, language, reason string }{
 	{"ai/plugins/opencode/", "JavaScript", "OpenCode loads only JavaScript"},
 	{"tests/pi/", "JavaScript", "tests the adapters above"},
 
-	{"ai/agent-hub/", "TypeScript", "to port to Go"},
+	{"ai/agent-hub/", "TypeScript", "to port to Blood"},
 	{"ai/agent-hub/vite.config.mjs", "JavaScript", "goes with the UI above"},
-	{"ai/hooks/factory-bridge/", "JavaScript", "to port to Go"},
+	{"ai/hooks/factory-bridge/", "JavaScript", "to port to Blood"},
 	{"desktop/appswitcher/", "Swift", "to port to Rust"},
-	{"desktop/sketchybar/helper/", "Swift", "to port to Rust"},
-	{"scripts/nanoleaf-sync", "Python", "to port to Go"},
+	{"desktop/sketchybar/helper/", "Swift", "to port to Blood"},
+	{"scripts/nanoleaf-sync", "Python", "to port to Blood"},
 	{"shell/fish/assets/", "Python", "to port to Blood"},
 }
 

@@ -77,9 +77,9 @@ Code of our own uses the first of these that fits:
 
 | Order | Language | Use it for |
 | --- | --- | --- |
-| 1 | Blood | Commands, status segments, pickers: anything that runs programs and shapes text. Goes in `blood/dotbin` |
-| 2 | Rust | What Blood cannot do yet: macOS frameworks, windows, native libraries |
-| 3 | Go | Servers, HTTP and JSON work, bootstrap, and tests |
+| 1 | Blood | The default: commands, status segments, pickers, macOS helpers (`objc`), local web pages (`http`) |
+| 2 | Rust | What Blood cannot do yet, such as an app with its own AppKit views |
+| 3 | Go | Bootstrap, which runs before Blood's compiler can, and code that is already Go. Nothing new |
 | 4 | Lua | Configs whose host runs Lua: Neovim, Rex |
 
 Write no new shell, JavaScript, TypeScript, Swift or Python. Another language stays only
