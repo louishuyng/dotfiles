@@ -1,0 +1,265 @@
+/// The frame around every page: navigation, heading, messages and the reply that carries it.
+namespace hub
+
+/// Pages run no script at all, and load only files of this server.
+const PAGE_POLICY: str = "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+const THEME_COOKIE: str = "agent-hub-theme"
+const YEAR_SECONDS: u64 = 31536000
+
+struct PageInfo {
+    path: str
+    name: str
+    icon: str
+    group: str
+    description: str
+}
+
+fn page_info(path: str, name: str, icon: str, group: str, description: str) -> PageInfo {
+    PageInfo { path: path.clone(), name: name.clone(), icon: icon.clone(), group: group.clone(), description: description.clone() }
+}
+
+fn page_list() -> Vec<PageInfo> {
+    [
+        page_info("/", "Dashboard", "layout-dashboard", "Overview", "Recorded activity across your local agents.")
+        page_info("/agents", "Agents", "bot", "Overview", "Detected tools and what Agent Hub can manage for each.")
+        page_info("/skills", "Skills", "sparkles", "Configuration", "One shared skill library, exported to every supported agent.")
+        page_info("/hooks", "Hooks", "workflow", "Configuration", "Context and command hooks shared across agents, with per-agent opt-outs.")
+        page_info("/setup", "MCP servers", "server", "Configuration", "MCP servers defined once and synced to every supported agent.")
+        page_info("/plugins", "Plugins", "blocks", "Configuration", "Native plugins per agent. Installation stays in each agent’s marketplace.")
+        page_info("/instructions", "Instructions", "file-text", "Configuration", "Global and project instruction files, plus the managed configuration behind them.")
+    ]
+}
+
+fn is_page(path: str) -> bool {
+    page_list().any({ page => page.path == path })
+}
+
+/// What a request asks of a page. `problem` holds why the action before it failed.
+struct Visit {
+    path: str
+    query: Vec<(str, str)> = []
+    theme: str = ""
+    notice: str = ""
+    problem: str = ""
+}
+
+/// The value of a filter, or "".
+fn Visit.filter(visit: Visit, name: str) -> str {
+    query_text(visit.query, name)
+}
+
+/// The address of this page with its filters, without a message that was already shown.
+fn Visit.here(visit: Visit) -> str {
+    let kept: Vec<(str, str)> = []
+    for pair in visit.query {
+        if pair.0 != "notice" {
+            kept.push((pair.0.clone(), pair.1.clone()))
+        }
+    }
+    address(visit.path, kept)
+}
+
+/// The theme the visitor chose, or "" to follow the system.
+fn chosen_theme(req: http.Request) -> str {
+    let theme = http.Cookie.get(req.header("Cookie") ?? "", THEME_COOKIE) ?? ""
+    if theme == "light" || theme == "dark" { move theme } else { "" }
+}
+
+/// Everything a page shows about this Mac, together with the request.
+struct View {
+    page: Page
+    visit: Visit
+    version: str
+}
+
+fn View.tool(v: View, id: str) -> Option<Tool> {
+    v.page.state.tools.find({ tool => tool.id == id })
+}
+
+fn View.tool_name(v: View, id: str) -> str {
+    if v.tool(id) is .Some(tool) { tool.name.clone() } else { id.clone() }
+}
+
+/// The token and the page to return to, for a form of its own.
+fn Html.guard(mut h: Html, v: View) {
+    h.hidden(TOKEN_FIELD, v.page.token)
+    h.hidden("back", v.visit.here())
+}
+
+fn Html.form(mut h: Html, v: View, class: str, action: str, body: (mut Html) -> ()) {
+    h.element("form", [("class", class.clone()), ("method", "post"), ("action", action.clone())]) { h =>
+        h.guard(v)
+        body(mut h)
+    }
+}
+
+/// A page of the navigation.
+fn View.show(v: View, body: (mut Html) -> ()) -> http.Response {
+    let info = page_list().find({ page => page.path == v.visit.path }) ?? page_info("/", "Agent Hub", "", "", "")
+    v.frame(info.path, info.name) { h =>
+        h.within("div", "page-heading") { h =>
+            h.element("div", []) { h =>
+                h.leaf("h1", "", info.name)
+                h.leaf("p", "", info.description)
+            }
+            h.link_button("btn-sm", v.visit.here(), "refresh-cw", "Refresh")
+        }
+        h.problem(v.visit.problem)
+        body(mut h)
+        h.notes("data-notes", "Workspace notes", v.page.state.warnings)
+    }
+}
+
+/// A task that belongs to a page of the navigation, such as an editor. `back` leaves it.
+fn View.task(v: View, section: str, size: str, title: str, description: str, back: str, body: (mut Html) -> ()) -> http.Response {
+    v.frame(section, title) { h =>
+        h.within("section", "dialog $size") { h =>
+            h.within("div", "dialog-header") { h =>
+                h.leaf("h1", "dialog-title", title)
+                h.leaf("p", "dialog-description", description)
+            }
+            h.element("a", [("class", "dialog-close"), ("href", back.clone()), ("aria-label", "Close")]) { h => h.icon("x", 16) }
+            h.problem(v.visit.problem)
+            body(mut h)
+        }
+    }
+}
+
+fn View.frame(v: View, section: str, title: str, main: (mut Html) -> ()) -> http.Response {
+    let h = Html.new(v.version)
+    h.document(title, v.visit.theme) { h =>
+        h.element("form", [("id", ACTION_FORM), ("method", "post"), ("action", "/theme"), ("hidden", "")]) { h => h.guard(v) }
+        h.within("div", "app-shell") { h =>
+            h.element("a", [("href", "#main"), ("class", "skip-link")]) { h => h.text("Skip to content") }
+            h.within("aside", "sidebar") { h =>
+                h.navigation(v, section)
+                h.service_status(v)
+            }
+            h.element("main", [("id", "main"), ("tabindex", "-1")]) { h =>
+                if !v.visit.notice.is_empty() {
+                    h.element("div", [("class", "toast"), ("role", "status")]) { h => h.label("check", v.visit.notice) }
+                }
+                main(mut h)
+            }
+        }
+    }
+    html_reply(if v.visit.problem.is_empty() { 200 } else { 400 }, move h)
+}
+
+fn Html.document(mut h: Html, title: str, theme: str, body: (mut Html) -> ()) {
+    h.buffer.raw("<!doctype html>")
+    let attributes: Vec<(str, str)> = [("lang", "en")]
+    if !theme.is_empty() {
+        attributes.push(("data-theme", theme.clone()))
+    }
+    h.element("html", attributes) { h =>
+        h.element("head", []) { h =>
+            h.single("meta", [("charset", "UTF-8")])
+            h.single("meta", [("name", "viewport"), ("content", "width=device-width,initial-scale=1")])
+            h.single("meta", [("name", "color-scheme"), ("content", if theme.is_empty() { "light dark" } else { theme.clone() })])
+            h.single("link", [("rel", "preload"), ("href", "/fonts/host-grotesk.woff2"), ("as", "font"), ("type", "font/woff2"), ("crossorigin", "")])
+            h.single("link", [("rel", "stylesheet"), ("href", "/hub.css?v=${h.version}")])
+            h.single("link", [("rel", "icon"), ("type", "image/svg+xml"), ("href", "/logo.svg")])
+            h.leaf("title", "", if title == "Agent Hub" { title.clone() } else { "$title · Agent Hub" })
+        }
+        h.element("body", [], body)
+    }
+}
+
+fn Html.navigation(mut h: Html, v: View, section: str) {
+    h.element("a", [("href", "/"), ("class", "brand"), ("aria-label", "Agent Hub")]) { h =>
+        h.single("img", [("class", "logo"), ("src", "/logo.svg"), ("alt", ""), ("width", "30"), ("height", "30")])
+        h.leaf("span", "", "Agent Hub")
+    }
+    h.element("nav", [("aria-label", "Main navigation")]) { h =>
+        for group in ["Overview", "Configuration"] {
+            h.within("div", "nav-group") { h =>
+                h.leaf("div", "nav-label", group)
+                for page in page_list() {
+                    if page.group == group {
+                        h.navigation_item(v, page, page.path == section)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn Html.navigation_item(mut h: Html, v: View, page: PageInfo, is_current: bool) {
+    let attributes: Vec<(str, str)> = [("href", page.path.clone()), ("title", page.name.clone()), ("aria-label", page.name.clone())]
+    attributes.push(("class", if is_current { "nav-item active" } else { "nav-item" }))
+    if is_current {
+        attributes.push(("aria-current", "page"))
+    }
+    h.element("a", attributes) { h =>
+        h.icon(page.icon, 17)
+        h.leaf("span", "", page.name)
+        if page.path == "/skills" {
+            h.leaf("span", "nav-count", "${v.page.state.skills.filter({ skill => skill.enabled }).len()}")
+        }
+    }
+}
+
+fn Html.service_status(mut h: Html, v: View) {
+    let service = v.page.service.clone()
+    let address = service.url.strip_prefix("https://") ?? (service.url.strip_prefix("http://") ?? service.url)
+    h.within("div", "sidebar-bottom") { h =>
+        h.within("div", "service-status") { h =>
+            h.leaf("strong", if service.running { "text-ok" } else { "" }, if service.running { "Service running" } else { "Service not installed" })
+            h.leaf("small", "", address)
+        }
+        h.theme_button("light", "sun")
+        h.theme_button("dark", "moon")
+    }
+}
+
+/// Both buttons are on the page; the style shows the one that changes something.
+fn Html.theme_button(mut h: Html, theme: str, icon: str) {
+    let attributes = [
+        ("type", "submit"), ("form", ACTION_FORM), ("formaction", "/theme"), ("name", "theme"), ("value", theme.clone())
+        ("class", "btn btn-ghost btn-icon to-$theme"), ("aria-label", "Switch to $theme theme")
+    ]
+    h.element("button", attributes) { h => h.icon(icon, 17) }
+}
+
+fn Html.problem(mut h: Html, message: str) {
+    if message.is_empty() {
+        return
+    }
+    h.element("div", [("class", "notice danger"), ("role", "alert")]) { h =>
+        h.icon("circle-help", 16)
+        h.leaf("span", "", message)
+    }
+}
+
+fn html_reply(status: u16, move h: Html) -> http.Response {
+    http.Response.html(status, h.buffer.finish())
+        .with_header("Cache-Control", "no-store")
+        .with_header("Content-Security-Policy", PAGE_POLICY)
+        // "no-referrer" would make browsers send the forms of these pages with "Origin: null".
+        .with_header("Referrer-Policy", "same-origin")
+}
+
+/// A page without data or token, for a request that cannot be answered with more.
+fn message_page(status: u16, version: str, theme: str, title: str, message: str) -> http.Response {
+    let h = Html.new(version)
+    h.document(title, theme) { h =>
+        h.element("main", [("id", "main"), ("class", "initial-loading")]) { h =>
+            h.icon("circle-help", 24)
+            h.leaf("h1", "", title)
+            h.element("p", [("role", if status == 404 { "status" } else { "alert" })]) { h => h.text(message) }
+            h.link_button("btn-sm", "/", "", "Open the dashboard")
+        }
+    }
+    html_reply(status, move h)
+}
+
+fn theme_cookie(theme: str) -> str {
+    // Without "Secure", because the hub answers on plain HTTP and Safari drops such cookies there.
+    http.Cookie.format(THEME_COOKIE, theme, http.CookieOptions { secure: false, same_site: .Strict, max_age: .Some(YEAR_SECONDS) }) ?? ""
+}
+
+test "a page keeps its filters but not its message" {
+    let visit = Visit { path: "/skills", query: [("q", "a&b"), ("notice", "x"), ("disabled", "1")] }
+    assert visit.here() == "/skills?q=a%26b&disabled=1"
+}

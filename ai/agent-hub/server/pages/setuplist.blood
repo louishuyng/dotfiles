@@ -1,0 +1,175 @@
+/// The shared MCP servers, and what the server and hook pages have in common.
+namespace hub
+
+fn SharedState.agents(state: SharedState) -> Vec<Target> {
+    state.targets.filter({ target => target.available })
+}
+
+/// Where a change to the setup is reviewed. It carries the revision the page showed.
+fn review_address(state: SharedState, change: str) -> str {
+    address("/setup/review", [("change", change.clone()), ("revision", state.revision.clone())])
+}
+
+fn View.servers(v: View, state: SharedState) -> http.Response {
+    v.show() { h =>
+        h.within("div", "shared-setup") { h =>
+            h.pending(state)
+            h.within("section", "panel") { h =>
+                h.server_list(v, state)
+                h.imports(v, state)
+            }
+            h.sync_status(state, true)
+            h.source_note(state)
+        }
+    }
+}
+
+fn Html.pending(mut h: Html, state: SharedState) {
+    if state.pending {
+        h.problem("An interrupted sync needs recovery. Restart Agent Hub; inspect its private journal if recovery reports a conflict.")
+    }
+}
+
+fn Html.setup_actions(mut h: Html, v: View, state: SharedState, place: str, label: str) {
+    h.within("div", "button-row") { h =>
+        if !state.pending {
+            h.act("btn-sm", "/setup/sync", "", "", "refresh-cw", "Sync now")
+        }
+        h.link_button("btn-sm btn-primary", address(place, [("back", v.visit.here())]), "plus", label)
+    }
+}
+
+fn enabled_servers(state: SharedState) -> u64 {
+    state.value.child("servers").values.filter({ server => server.as_object().is_true("enabled") }).len()
+}
+
+fn Html.server_list(mut h: Html, v: View, state: SharedState) {
+    let servers = state.value.child("servers")
+    h.within("div", "panel-heading") { h =>
+        h.heading_copy("MCP servers", "${enabled_servers(state)} enabled") { h =>
+            h.text("Stdio commands and Streamable HTTP endpoints, defined once in the repository and written to every supported agent.")
+        }
+        h.setup_actions(v, state, "/setup/server", "Add server")
+    }
+    h.within("div", "row-list") { h =>
+        for i in 0..servers.len() {
+            h.element("div", [("class", "row"), ("id", "server-${servers.keys[i]}")]) { h =>
+                h.server_row(v, state, servers.keys[i], servers.values[i].as_object())
+            }
+        }
+    }
+    if servers.len() == 0 {
+        h.empty("server", "Add a server, or import one an agent already has.")
+    }
+}
+
+fn Html.server_row(mut h: Html, v: View, state: SharedState, id: str, server: Object) {
+    let is_process = server.text("type") == "stdio"
+    let words: Vec<str> = [server.text("command")]
+    for item in server.items("args") {
+        words.push(item.as_text())
+    }
+    h.within("div", "row-copy") { h =>
+        h.leaf("h3", "", id)
+        h.leaf("small", "path", if is_process { std.text.join(words, " ") } else { server.text("url") })
+    }
+    h.badge("", if is_process { "stdio" } else { "HTTP" })
+    h.named_link("btn btn-sm btn-ghost", address("/setup/server", [("name", id.clone()), ("back", v.visit.here())]), "Edit", "Edit $id")
+    h.remove(state, "server-remove", id, id)
+    h.toggle(server.is_true("enabled"), "Enable $id", review_address(state, "server-toggle"), id)
+}
+
+fn Html.remove(mut h: Html, state: SharedState, change: str, id: str, name: str) {
+    let attributes = [
+        ("type", "submit"), ("form", ACTION_FORM), ("formaction", review_address(state, change)), ("name", "id"), ("value", id.clone())
+        ("class", "btn btn-sm btn-ghost"), ("aria-label", "Remove $name")
+    ]
+    h.element("button", attributes) { h => h.text("Remove") }
+}
+
+fn Html.imports(mut h: Html, v: View, state: SharedState) {
+    if state.imports.is_empty() {
+        return
+    }
+    h.within("details", "inline-notes") { h =>
+        h.leaf("summary", "", "Import servers found in native settings (${state.imports.len()})")
+        h.leaf("p", "", "Importing copies the definition into the repository and shares it with every supported agent. Do not import entries with inline credentials.")
+        for item in state.imports {
+            h.within("div", "row compact") { h =>
+                h.within("div", "row-copy") { h =>
+                    h.leaf("h3", "", item.name)
+                    h.leaf("small", "", v.tool_name(item.tool))
+                }
+                h.confirm("", "Import & sync", "Share ${item.name} with all supported agents?") { h =>
+                    h.form(v, "", "/setup/import") { h =>
+                        h.hidden("tool", item.tool)
+                        h.hidden("name", item.name)
+                        h.hidden("revision", item.revision)
+                        h.hidden("source", state.revision)
+                        h.submit("btn-sm btn-primary", "", "Import ${item.name}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn sync_label(target: Target) -> str {
+    match target.status {
+        "synced" => "Synced"
+        "unsupported" => "No adapter"
+        "error" => "Blocked"
+        _ => "Needs attention"
+    }
+}
+
+fn Html.sync_status(mut h: Html, state: SharedState, is_servers: bool) {
+    let found = state.agents()
+    let missing = state.targets.filter({ target => !target.available })
+    h.within("section", "panel") { h =>
+        h.panel_heading("Agent sync status", "${found.len()} detected", "Configuration checks only. Connection health, OAuth, and project overrides need each agent’s own tools.")
+        h.within("div", "parity-targets") { h =>
+            for target in found {
+                let detail = if is_servers {
+                    "${target.matched}/${enabled_servers(state)} servers"
+                } else {
+                    "${if target.hooks { "context hooks" } else { "no context hooks" }}${if target.command_hooks { ", commands" } else { "" }}"
+                }
+                h.target(target, "${sync_label(target)}, $detail", is_servers)
+            }
+        }
+        if !missing.is_empty() {
+            let names = std.text.join([target.name.clone() for target in missing], ", ")
+            h.leaf("div", "panel-footer", "Not detected: $names. They join automatically when their command or config directory appears.")
+        }
+    }
+}
+
+fn Html.target(mut h: Html, target: Target, label: str, is_servers: bool) {
+    let is_synced = target.status == "synced"
+    h.within("details", if is_synced { "parity-target synced" } else { "parity-target drift" }) { h =>
+        h.element("summary", []) { h =>
+            h.icon(if is_synced { "check" } else { "circle-help" }, 14)
+            h.leaf("strong", "", target.name)
+            h.leaf("span", "", label)
+        }
+        if is_servers && !target.extra.is_empty() {
+            h.leaf("p", "", "Additional native servers: ${std.text.join(target.extra, ", ")}")
+        }
+        if target.issues.is_empty() {
+            h.leaf("p", "", "No issues reported.")
+        }
+        h.bullets("", target.issues)
+        h.bullets("notes", target.notes)
+    }
+}
+
+fn Html.source_note(mut h: Html, state: SharedState) {
+    h.within("p", "footnote") { h =>
+        h.text("Source of truth: ")
+        h.path_code(state.path)
+        h.text(". Native files are generated from it and each write keeps a private backup under ")
+        h.path_code("~/.local/share/agent-hub/shared-backups/")
+        h.text(". Do not put secrets in server definitions or hook commands.")
+    }
+}

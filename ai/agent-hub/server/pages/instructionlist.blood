@@ -1,0 +1,91 @@
+/// The instruction files and managed settings that the editor can open.
+namespace hub
+
+fn kind_name(kind: str) -> str {
+    match kind {
+        "hook" => "Hooks"
+        "plugin" => "Plugins"
+        "hook-source" => "Hook source"
+        "config" => "Native config"
+        _ => kind.clone()
+    }
+}
+
+/// `typed` is a project path that was refused.
+fn View.instructions(v: View, typed: str) -> http.Response {
+    let documents = v.page.state.documents.clone()
+    let instructions = documents.filter({ document => document.kind == "instruction" })
+    let shared = instructions.filter({ document => !document.id.starts_with("project:") })
+    let projects = instructions.filter({ document => document.id.starts_with("project:") })
+    let settings = documents.filter({ document => kind_name(document.kind) != document.kind })
+    v.show() { h =>
+        h.within("section", "panel") { h =>
+            h.within("div", "panel-heading") { h =>
+                h.heading_copy("Global instructions", "${shared.len()}") { h =>
+                    h.text("Every supported agent links to the shared ")
+                    h.path_code("ai/AGENTS.md")
+                    h.text(". Optional policies such as ADHD or Ponytail are managed in Hooks.")
+                }
+            }
+            h.within("div", "row-list") { h =>
+                for document in shared {
+                    h.document_row(v, document, v.tool_name(document.tool))
+                }
+            }
+        }
+        h.within("section", "panel") { h =>
+            h.panel_heading("Project instructions", "${projects.len()}", "Add a local project to edit the instruction files agents read inside it.")
+            h.form(v, "project-form", "/instructions/project") { h =>
+                h.single("input", [("class", "input"), ("name", "path"), ("value", typed.clone()), ("aria-label", "Project directory"), ("placeholder", "/Users/you/projects/my-app"), ("required", "")])
+                h.submit("btn-primary", "", "Add project")
+            }
+            if projects.is_empty() {
+                h.empty("file-text", "No project selected yet.")
+            } else {
+                h.within("div", "row-list") { h =>
+                    for document in projects {
+                        h.document_row(v, document, "${document.name}, ${v.tool_name(document.tool)}")
+                    }
+                }
+            }
+        }
+        h.within("section", "panel") { h =>
+            h.within("div", "panel-heading") { h =>
+                h.heading_copy("Managed configuration", "${settings.len()}") { h =>
+                    h.text("Hook definitions, plugin registrations, and native settings sections that Agent Hub owns under ")
+                    h.path_code("ai/")
+                    h.text(".")
+                }
+            }
+            h.within("div", "row-list") { h =>
+                for document in settings {
+                    let owner = if v.tool(document.tool) is .Some(tool) { tool.name.clone() } else { document.name.clone() }
+                    h.document_row(v, document, "${kind_name(document.kind)}, $owner")
+                }
+            }
+        }
+    }
+}
+
+fn Html.document_row(mut h: Html, v: View, document: DocumentInfo, title: str) {
+    h.within("div", "row") { h =>
+        if document.kind == "instruction" {
+            h.tool_icon(v.tool(document.tool), 20)
+        } else {
+            h.icon("settings-2", 20)
+        }
+        h.within("div", "row-copy") { h =>
+            h.element("h3", []) { h =>
+                h.element("a", [("class", "row-link"), ("href", document_address(document.id, v.visit.here()))]) { h => h.text(title) }
+            }
+            h.leaf("small", "path", document.path)
+        }
+        if !document.exists {
+            h.badge("", "Not created yet")
+        }
+        if !document.editable {
+            h.badge("", "Read only")
+        }
+        h.colored_icon("chevron-right", 16, "muted")
+    }
+}

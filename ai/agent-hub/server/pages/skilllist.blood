@@ -1,0 +1,187 @@
+/// The shared skill library and how each agent matches it.
+namespace hub
+
+const PLUGIN_ISSUE: str = ": enabled plugin contributes skills/commands"
+
+fn View.skills(v: View) -> http.Response needs { std.sys.Clock } {
+    v.show() { h =>
+        h.library(v)
+        h.skill_filters(v)
+        h.skill_rows(v)
+    }
+}
+
+fn Html.library(mut h: Html, v: View) needs { std.sys.Clock } {
+    let state = v.page.state.clone()
+    let enabled = state.skills.filter({ skill => skill.enabled }).len()
+    h.within("section", "panel") { h =>
+        h.within("div", "panel-heading") { h =>
+            h.heading_copy(state.library.name, "$enabled enabled") { h =>
+                h.text("Source: ")
+                h.path_code(state.library.path)
+                h.text(". Enabled skills are exported to every supported agent; checks compare each agent with this set.")
+            }
+            h.within("div", "button-row") { h =>
+                h.act("btn-sm", "/skills/sync", "", "", "refresh-cw", "Review sync")
+                h.link_button("btn-sm btn-primary", address("/skills/new", [("back", v.visit.here())]), "plus", "New skill")
+            }
+        }
+        h.within("div", "parity-strip") { h =>
+            h.parity_summary(state.sync)
+            if !state.sync.checks.is_empty() {
+                h.within("div", "parity-targets") { h =>
+                    for check in state.sync.checks {
+                        h.check(v, check)
+                    }
+                }
+            }
+            h.notes("inline-notes", "Runtime limitations", state.sync.warnings)
+        }
+    }
+}
+
+fn Html.parity_summary(mut h: Html, sync: SyncState) needs { std.sys.Clock } {
+    let total = sync.checks.len()
+    let drifted = sync.checks.filter({ check => check.status != "synced" }).len()
+    h.within("div", "parity-summary") { h =>
+        if total == 0 {
+            h.leaf("strong", "", "Not verified yet")
+        } else if drifted > 0 {
+            h.colored_icon("circle-help", 15, "text-warn")
+            h.leaf("strong", "", "$drifted of $total agents need attention")
+        } else {
+            h.colored_icon("check", 15, "text-ok")
+            h.leaf("strong", "", "All $total agents match")
+        }
+        h.leaf("span", "", if sync.verified_at.is_empty() { "Review sync to link agents" } else { "Checked ${moment_text(sync.verified_at)}" })
+    }
+}
+
+fn Html.check(mut h: Html, v: View, check: Check) {
+    let is_synced = check.status == "synced"
+    h.within("details", "parity-target ${check.status}") { h =>
+        h.element("summary", []) { h =>
+            h.icon(if is_synced { "check" } else { "circle-help" }, 14)
+            h.leaf("strong", "", if check.target == "codex-user" { "Shared discovery" } else { v.tool_name(check.target) })
+            if !check.issues.is_empty() {
+                h.leaf("span", "", plural(check.issues.len(), "issue", "issues"))
+            } else if !check.notes.is_empty() {
+                h.leaf("span", "", plural(check.notes.len(), "note", "notes"))
+            }
+            h.leaf("span", "measured", "${check.matched}/${check.expected}")
+        }
+        if check.issues.is_empty() {
+            h.leaf("p", "", "Synced: every enabled skill resolves to the shared library.")
+        }
+        for (class, texts) in [("", check.issues.clone()), ("notes", check.notes.clone())] {
+            if !texts.is_empty() {
+                h.within("ul", class) { h =>
+                    for text in texts {
+                        h.element("li", []) { h => h.issue(v, check.target, text) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An issue as text, or with a way out when a plugin causes it.
+fn Html.issue(mut h: Html, v: View, target: str, issue: str) {
+    let id = issue.strip_suffix(PLUGIN_ISSUE) ?? ""
+    let plugin = v.page.state.plugins.find({ plugin => plugin.tool == target && plugin.id == id && plugin.manageable })
+    let .Some(found) = plugin else {
+        h.text(issue)
+        return
+    }
+    h.within("div", "issue-action") { h =>
+        h.element("span", []) { h =>
+            h.leaf("strong", "", found.name)
+            h.text(" plugin bundles its own skills and commands.")
+        }
+        let question = "Disable the ${found.name} plugin for ${v.tool_name(target)}? Its skills, commands, and hooks stop loading."
+        h.confirm("", "Disable plugin", question) { h =>
+            h.act("btn-sm btn-danger", "/plugins/toggle", "disable", "$target:$id", "", "Disable ${found.name}")
+        }
+    }
+}
+
+fn skill_sources(skills: Vec<Skill>) -> Vec<str> {
+    without_repeats([skill.source.clone() for skill in skills])
+}
+
+fn Html.skill_filters(mut h: Html, v: View) {
+    let sources = skill_sources(v.page.state.skills)
+    h.element("form", [("class", "toolbar"), ("method", "get"), ("action", "/skills"), ("role", "search")]) { h =>
+        h.search_field("Search skills", v.visit.filter("q"))
+        h.within("div", "toolbar-end") { h =>
+            if sources.len() > 1 {
+                let choices: Vec<(str, str)> = [(EVERYTHING.clone(), "All sources")]
+                for source in sources {
+                    choices.push((source.clone(), source.clone()))
+                }
+                h.select("source", "Source", or_everything(v.visit.filter("source")), choices)
+            }
+            h.within("label", "check-field") { h =>
+                let attributes: Vec<(str, str)> = [("type", "checkbox"), ("name", "disabled"), ("value", "1")]
+                if !v.visit.filter("disabled").is_empty() {
+                    attributes.push(("checked", ""))
+                }
+                h.single("input", attributes)
+                h.text("Show disabled")
+            }
+            h.submit("btn-sm", "", "Apply")
+        }
+    }
+}
+
+fn View.found_skills(v: View) -> Vec<Skill> {
+    let search = v.visit.filter("q")
+    let source = v.visit.filter("source")
+    let shows_disabled = !v.visit.filter("disabled").is_empty()
+    v.page.state.skills.filter({ skill =>
+        (shows_disabled || skill.enabled) && matches(source, skill.source) && contains_ignoring_case("${skill.name} ${skill.description}", search)
+    })
+}
+
+fn Html.skill_rows(mut h: Html, v: View) {
+    let skills = v.found_skills()
+    let has_sources = skill_sources(v.page.state.skills).len() > 1
+    h.within("section", "panel") { h =>
+        h.within("div", "row-list") { h =>
+            for skill in skills {
+                h.element("div", [("class", "row"), ("id", "skill-${skill.id}")]) { h => h.skill_row(v, skill, has_sources) }
+            }
+        }
+        if skills.is_empty() {
+            let is_complete = !v.visit.filter("disabled").is_empty()
+            h.empty("circle-help", if is_complete { "No skills match this search." } else { "No enabled skill matches this search. Show disabled skills to see the rest." })
+        }
+    }
+}
+
+fn Html.skill_row(mut h: Html, v: View, skill: Skill, has_sources: bool) {
+    h.within("div", "row-copy") { h =>
+        h.element("h3", []) { h =>
+            h.text(skill.name)
+            if !skill.enabled {
+                h.badge("", "Disabled")
+            }
+        }
+        h.leaf("p", "", first_text(skill.description, "No description provided."))
+        h.leaf("small", "", if has_sources { "${skill.source}, ${skill.compatibility}" } else { skill.compatibility.clone() })
+    }
+    if !skill.document_id.is_empty() {
+        let label = if skill.editable { "Edit" } else { "Inspect" }
+        h.named_link("btn btn-sm btn-ghost", document_address(skill.document_id, v.visit.here()), label, "$label ${skill.name}")
+    }
+    h.toggle(skill.enabled, "Enable ${skill.name}", "/skills/toggle", skill.id)
+}
+
+/// A short link that says what it belongs to.
+fn Html.named_link(mut h: Html, class: str, place: str, text: str, name: str) {
+    h.element("a", [("class", class.clone()), ("href", place.clone()), ("aria-label", name.clone())]) { h => h.text(text) }
+}
+
+fn document_address(id: str, back: str) -> str {
+    address("/document", [("id", id.clone()), ("back", back.clone())])
+}

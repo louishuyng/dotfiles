@@ -11,7 +11,7 @@
   "footer": "none (app)",
   "imagery": "none",
   "photos": [],
-  "entry": "src/styles.css",
+  "entry": "public/hub.css",
   "fingerprint": "app/console/sidebar/ledger-first/stat-row/seamed-panel",
   "sections": [
    "stat row",

@@ -4,17 +4,14 @@ Open **http://agent-hub.localhost:1355** to manage this Mac's agent setup. This 
 
 **LX14-AI-Skills** is the repository library at [`ai/skills`](../skills). Its [`manifest.json`](../skills/manifest.json) defines the enabled set. Codex Desktop consumes this library; its discovered catalogue does not define the shared source.
 
-A [Blood](https://blood-lang.org) server, one binary at `~/.local/bin/agent-hub`, reads and writes the agent files. Its React/TypeScript UI has seven pages: **Dashboard** (recorded activity), **Agents** (detected tools and their capabilities), **Skills**, **Hooks**, **MCP servers**, **Plugins**, and **Instructions**. Daily and Monday-based weekly metrics come from Codex, Claude Code, OpenCode v2, and Pi history. The Agents page lists installed tools first; the rest of the 21-tool catalogue is collapsed below it.
+A [Blood](https://blood-lang.org) server, one binary at `~/.local/bin/agent-hub`, reads and writes the agent files and renders the pages, which run no script. There are seven: **Dashboard** (recorded activity), **Agents** (detected tools and their capabilities), **Skills**, **Hooks**, **MCP servers**, **Plugins**, and **Instructions**. Daily and Monday-based weekly metrics come from Codex, Claude Code, OpenCode v2, and Pi history. The Agents page lists installed tools first; the rest of the 21-tool catalogue is collapsed below it.
 
 ## Run and update
 
-Requires macOS, the Blood toolchain that [`server/package.blood`](server/package.blood) pins, Node 24+ (UI build and Portless), Portless, and Codex CLI with app-server support.
+Requires macOS, the Blood toolchain that [`server/package.blood`](server/package.blood) pins, Node 24+ (for Portless), Portless, and Codex CLI with app-server support.
 
 ```sh
-cd ~/.dotfiles/ai/agent-hub
-npm ci
-npm run build
-cd server
+cd ~/.dotfiles/ai/agent-hub/server
 blood pkg fetch
 blood build hub.main --release -o ~/.local/bin/agent-hub.new
 mv -f ~/.local/bin/agent-hub.new ~/.local/bin/agent-hub
@@ -27,9 +24,20 @@ Two user LaunchAgents start the isolated Portless proxy and compiled application
 
 To use **http://agent-hub.localhost** without a port, run `agent-hub service clean-url` in Terminal and enter your macOS administrator password when Portless requests it. This installs Portless's system startup service on loopback HTTP port 80, replaces the user proxy, and keeps the application running under your user at login. It requires an available port 80 and refuses to replace a system Portless service using another state directory. Subsequent installs preserve the clean URL. Uninstalling this system proxy also requires administrator authorization. No TLS certificate is installed.
 
-Setup reads the repository manifest and applies its global enabled set before installing the service. The dotfiles bootstrap runs the same dependency/build/setup/service sequence with `bash bootstrap/bootstrap.sh --tasks agent_hub` (use the wrapper's `--help` for platform/preview flags).
+Setup reads the repository manifest and applies its global enabled set before installing the service. The dotfiles bootstrap runs the same build/setup/service sequence with `bash bootstrap/bootstrap.sh --tasks agent_hub` (use the wrapper's `--help` for platform/preview flags).
 
-For development, run `npm run dev`. The Vite development UI proxies `/api` to the local service on port 4310.
+The pages are in [`server/pages`](server/pages/shell.blood). Style, fonts, icons and logo are in
+[`public`](public/hub.css), which the server reads from the repository: a change there needs only
+`agent-hub service restart`. To try a build beside the running service, start it on a temporary home:
+
+```sh
+blood build hub.main --release -o /tmp/agent-hub
+trial=$(mktemp -d)
+mkdir -p "$trial/.dotfiles/ai/agent-hub"
+cp -R ~/.dotfiles/ai/skills "$trial/.dotfiles/ai/"
+cp -R ~/.dotfiles/ai/agent-hub/public "$trial/.dotfiles/ai/agent-hub/"
+HOME="$trial" PORT=4399 /tmp/agent-hub serve
+```
 
 ## Shared skills and configuration
 
@@ -81,7 +89,7 @@ After the owner accepts the coupled Claude hook removal, `agent-hub setup --stri
 
 Native plugins and hook formats remain separate from the library. Sharing instructions does not provide an unavailable connector or lifecycle runtime. SuperGrok web has no local skill or subscription-usage bridge. Catalogue-only tools use their native application until an adapter exists.
 
-All editor saves show a diff, validate syntax, reject stale revisions, and preserve symlink targets. Native enablement toggles use supported Codex RPCs or the existing tool's configuration. Restart Claude/OpenCode after plugin changes. Configuration projections expose hooks/registrations instead of whole credential-bearing settings.
+An editor first shows its text, then a review of the changed lines, then saves. Saves validate syntax, reject a file or setup that changed since the editor opened, and preserve symlink targets. A file that mixes line ends or holds a zero byte is read-only, because a browser would change it. Native enablement toggles use supported Codex RPCs or the existing tool's configuration. Restart Claude/OpenCode after plugin changes. Configuration projections expose hooks/registrations instead of whole credential-bearing settings.
 
 ## Side questions: Pi and Pitago
 
@@ -117,7 +125,7 @@ Metrics are recorded activity, not a subscription bill. Input totals include cac
 
 The incremental SQLite cache stores metric metadata and file offsets, not prompts or responses. OpenCode's database is opened read-only. Dates use the machine timezone; weeks start Monday. Unsupported schemas, missing history, malformed records, and records above the 16 MB streaming limit produce visible warnings.
 
-The API binds loopback, checks Host and Origin, and requires an in-memory token for writes. Runtime data lives under `~/.local/share/agent-hub/`: `state.json`, `cache/usage.sqlite`, `skills/`, `backups/`, and `logs/`. Backups contain original configuration and are private local files; do not commit or share them.
+The server binds loopback, checks Host and Origin, and requires an in-memory token for writes. A restart makes a new token: a form opened before it is refused, so go back, copy the text and reload. Runtime data lives under `~/.local/share/agent-hub/`: `state.json`, `cache/usage.sqlite`, `skills/`, `backups/`, and `logs/`. Backups contain original configuration and are private local files; do not commit or share them.
 
 ## Inspect, restore, and remove
 
@@ -128,7 +136,7 @@ agent-hub service status
 agent-hub service restart
 ```
 
-Inspect `~/.local/share/agent-hub/logs/dev.agent-hub.error.log` and `dev.agent-hub.proxy.error.log` if the URL fails. Use the editor's backup selector to restore a document after confirming its target and backup timestamp.
+Inspect `~/.local/share/agent-hub/logs/dev.agent-hub.error.log` and `dev.agent-hub.proxy.error.log` if the URL fails. To restore a document, open it, expand **Backups** under the text, and check the target and time before you confirm.
 
 To undo skill-root sharing, stop the background jobs first, then restore preserved roots:
 

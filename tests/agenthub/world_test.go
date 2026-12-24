@@ -1,6 +1,7 @@
 // Runs two Agent Hub binaries against identical temporary homes and compares every reply and
 // every file they leave behind: the Go server that Agent Hub had until 2026-12-24, built from Git
-// history, and the one in this checkout. $AGENT_HUB_EXPECTED and $AGENT_HUB_ACTUAL name other binaries.
+// history, and the one in this checkout. The pages, which only the new one has, are tested on their
+// own in pages_test.go and forms_test.go. $AGENT_HUB_EXPECTED and $AGENT_HUB_ACTUAL name other binaries.
 package agenthub
 
 import (

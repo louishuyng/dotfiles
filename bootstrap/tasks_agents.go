@@ -45,11 +45,8 @@ func agentHubTask(s *setup) {
 	if s.linksOnly {
 		return
 	}
-	folder := s.inRepo("ai/agent-hub")
+	server := s.inRepo("ai/agent-hub/server")
 	hub := s.inHome(".local/bin/agent-hub")
-	s.run("npm", "--prefix", folder, "ci", "--no-audit", "--no-fund")
-	s.run("npm", "--prefix", folder, "run", "build")
-	server := folder + "/server"
 	compiler := s.bloodCompiler(server)
 	s.runIn(server, compiler, "pkg", "fetch")
 	s.run("mkdir", "-p", s.inHome(".local/bin"))
@@ -61,6 +58,7 @@ func agentHubTask(s *setup) {
 	}
 }
 
+// needForAgentHub checks for Portless and the Node it runs on.
 func (s *setup) needForAgentHub() {
 	for _, need := range [][2]string{{"node", "Node 24+"}, {"portless", "Portless"}} {
 		if !installed(need[0]) {

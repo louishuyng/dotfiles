@@ -1,0 +1,123 @@
+/// The table of recorded sessions. Each one opens a row with its details.
+namespace hub
+
+fn Html.sessions(mut h: Html, v: View, filters: Filters, usage: UsageReport) needs { std.sys.Clock } {
+    let count = usage.sessions.len()
+    let last_page = std.num.max(1, (count + PAGE_SIZE - 1) / PAGE_SIZE)
+    let page = std.num.min(filters.page, last_page)
+    let first = (page - 1) * PAGE_SIZE
+    let end = std.num.min(first + PAGE_SIZE, count)
+    h.element("section", [("class", "panel"), ("id", "sessions")]) { h =>
+        h.panel_heading("Sessions", "$count", "Latest request input is a context proxy, not a live context meter.")
+        if count == 0 {
+            h.empty("circle-help", "No sessions found. Use an agent, then refresh.")
+        } else {
+            h.within("div", "table-scroll") { h =>
+                h.within("table", "stack ledger") { h =>
+                    h.session_titles()
+                    h.element("tbody", []) { h =>
+                        for i in first..end {
+                            h.session_row(v, usage.sessions[i])
+                            h.session_details(usage.sessions[i])
+                        }
+                    }
+                }
+            }
+        }
+        h.within("div", "panel-footer split") { h =>
+            let range = if count == 0 { "0 sessions" } else { "${first + 1}–$end of $count" }
+            h.leaf("span", "", "$range, times in ${usage.timezone}")
+            h.within("div", "button-row") { h =>
+                h.link_button("btn-sm", if page > 1 { filters.for_page(page - 1) } else { "" }, "", "Previous")
+                h.link_button("btn-sm", if page < last_page { filters.for_page(page + 1) } else { "" }, "", "Next")
+            }
+        }
+    }
+}
+
+fn Html.session_titles(mut h: Html) {
+    h.element("thead", []) { h =>
+        h.element("tr", []) { h =>
+            for title in ["Agent / model", "Project", "Last active"] {
+                h.leaf("th", "", title)
+            }
+            for title in ["Tokens", "Tool calls", "Latest input"] {
+                h.leaf("th", "num", title)
+            }
+            h.element("th", []) { h => h.leaf("span", "sr-only", "Details") }
+        }
+    }
+}
+
+fn Html.cell(mut h: Html, class: str, label: str, body: (mut Html) -> ()) {
+    h.element("td", [("class", class.clone()), ("data-label", label.clone())], body)
+}
+
+fn Html.session_row(mut h: Html, v: View, session: SessionRow) needs { std.sys.Clock } {
+    let tokens = session.totals.tokens.clone()
+    let name = v.tool_name(session.agent)
+    let updated = moment_text(session.updated_at)
+    h.element("tr", []) { h =>
+        h.element("td", []) { h =>
+            h.within("div", "session-agent") { h =>
+                h.tool_icon(v.tool(session.agent), 20)
+                h.leaf("strong", "", name)
+                h.leaf("small", "", first_text(session.model, "Model unavailable"))
+                if session.subagent {
+                    h.badge("", "subagent")
+                }
+            }
+        }
+        h.cell("", "Project") { h =>
+            h.element("span", [("class", "project-name"), ("title", session.project.clone())]) { h => h.text(first_text(base_name(session.project), "Unavailable")) }
+        }
+        h.cell("time", "Last active") { h => h.text(updated) }
+        h.cell("num", "Tokens") { h => h.text(count_text(tokens.input + tokens.output)) }
+        h.cell("num", "Tool calls") { h => h.text(count_text(session.totals.tool_calls)) }
+        h.cell("num", "Latest input") { h =>
+            if session.context is .Some(size) {
+                h.text(count_text(size))
+            } else {
+                h.leaf("span", "muted", "n/a")
+            }
+        }
+        // The style shows the next row while this is open. One name lets only one row be open.
+        h.element("td", []) { h =>
+            h.element("details", [("name", "session")]) { h =>
+                h.element("summary", [("class", "icon-button"), ("aria-label", "Details of the $name session, $updated")]) { h => h.icon("chevron-down", 16) }
+            }
+        }
+    }
+}
+
+fn Html.session_details(mut h: Html, session: SessionRow) needs { std.sys.Clock } {
+    let totals = session.totals.clone()
+    let tokens = totals.tokens.clone()
+    let details: Vec<(str, str)> = [
+        ("Input", count_text(tokens.input)), ("Output", count_text(tokens.output)), ("Cache read", count_text(tokens.cache_read))
+        ("Cache write", count_text(tokens.cache_write)), ("Reasoning", count_text(tokens.reasoning))
+        ("Latest request input", known_count(session.context)), ("Peak request input", known_count(session.peak_context))
+        ("Context limit", known_count(session.context_limit)), ("Compactions", count_text(totals.compactions)), ("Errors", count_text(totals.errors))
+        ("Cost", if totals.cost is .Some(cost) { money_text(cost, 4) } else { "Unavailable" }), ("Started", moment_text(session.started_at))
+    ]
+    h.within("tr", "session-detail") { h =>
+        h.element("td", [("colspan", "7")]) { h =>
+            h.within("div", "detail-grid") { h =>
+                for detail in details {
+                    h.element("span", []) { h =>
+                        h.text(detail.0)
+                        h.leaf("strong", "", detail.1)
+                    }
+                }
+            }
+            h.within("p", "detail-meta") { h =>
+                for (label, value) in [("Project: ", first_text(session.project, "Unavailable")), ("Session: ", session.id.clone())] {
+                    h.element("span", []) { h =>
+                        h.text(label)
+                        h.leaf("code", "", value)
+                    }
+                }
+            }
+        }
+    }
+}

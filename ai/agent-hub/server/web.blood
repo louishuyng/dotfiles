@@ -1,4 +1,4 @@
-/// Turns HTTP requests into calls of the application, and typed results into JSON.
+/// Turns HTTP requests into pages, files and calls of the application, and typed results into JSON.
 namespace hub
 
 const CONTENT_POLICY: str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
@@ -52,18 +52,26 @@ fn Hub.refusal_of(hub: Hub, req: http.Request) -> Option<http.Response> {
         return .Some(problem_reply(403, "Agent Hub accepts only local requests."))
     }
     let path = request_path(req)
-    if !path.starts_with("/api/") || !(req.method() is .Post) {
+    if !(req.method() is .Post) {
         return .None
     }
-    let is_ours = is_same_origin(req.header("Origin") ?? "", host) && is_token(req.header("X-Agent-Hub-Token") ?? "", hub.token)
-    if !is_ours {
-        return .Some(problem_reply(403, "This request needs a same-origin Agent Hub session. Refresh the page."))
+    let is_ours = is_same_origin(req.header("Origin") ?? "", host)
+    let is_large = req.head().content_length > MAX_BODY
+    if path.starts_with("/api/") {
+        if !is_ours || !is_token(req.header("X-Agent-Hub-Token") ?? "", hub.token) {
+            return .Some(problem_reply(403, "This request needs a same-origin Agent Hub session. Refresh the page."))
+        }
+        if !is_action(path[5..].clone()) {
+            return .Some(problem_reply(404, "Unknown action."))
+        }
+        return if is_large { .Some(problem_reply(400, "Request exceeds the 3 MB limit.")) } else { .None }
     }
-    if !is_action(path[5..].clone()) {
-        return .Some(problem_reply(404, "Unknown action."))
+    // The token of a form is in its body, so `submit` compares it.
+    if is_form_action(path) && !is_ours {
+        return .Some(message_page(403, hub.version, chosen_theme(req), "The form was refused", "Agent Hub accepts forms only from its own pages."))
     }
-    if req.head().content_length > MAX_BODY {
-        return .Some(problem_reply(400, "Request exceeds the 3 MB limit."))
+    if is_form_action(path) && is_large {
+        return .Some(message_page(400, hub.version, chosen_theme(req), "The form was refused", "Request exceeds the 3 MB limit."))
     }
     .None
 }
@@ -90,10 +98,19 @@ fn Hub.answer(hub: Hub, req: http.Request) -> http.Response needs { Host, std.ta
             .Err(problem) => if problem.message == UNKNOWN_ENDPOINT { problem_reply(404, UNKNOWN_ENDPOINT) } else { failure_reply(problem) }
         }
     }
+    if req.method() is .Post && is_form_action(path) {
+        return hub.submit(path, req)
+    }
     if !(req.method() is .Get | .Head) {
         return problem_reply(405, "Method not supported.")
     }
-    serve_file(hub.dist, path) catch { problem => failure_reply(problem) }
+    if hub.visit(path, req) is .Some(page) {
+        return move page
+    }
+    if extension(path).is_empty() && !path.is_empty() {
+        return message_page(404, hub.version, chosen_theme(req), "Page not found", "Agent Hub has no page at this address.")
+    }
+    serve_file(hub.files, path) catch { problem => failure_reply(problem) }
 }
 
 const UNKNOWN_ENDPOINT: str = "Unknown endpoint."
@@ -181,8 +198,6 @@ fn extension(path: str) -> str {
 
 fn content_type(path: str) -> str {
     match extension(path) {
-        ".html" => "text/html; charset=utf-8"
-        ".js" => "application/javascript"
         ".css" => "text/css"
         ".svg" => "image/svg+xml"
         ".png" => "image/png"
@@ -191,28 +206,22 @@ fn content_type(path: str) -> str {
     }
 }
 
-/// Serves the built page. Unknown paths without an extension are page routes.
-fn serve_file(dist: str, path: str) -> http.Response needs { Host } fails { Failure } {
-    let name = if path == "/" || path == "/." { "index.html" } else { path.strip_prefix("/") ?? "" }
+/// Serves a style, font or icon.
+fn serve_file(folder: str, path: str) -> http.Response needs { Host } fails { Failure } {
+    let name = path.strip_prefix("/") ?? ""
     if !is_plain_path(name) {
         return problem_reply(403, "Invalid path.")
     }
-    if !is_folder(dist) {
-        fail path_failure("open", dist, .NotFound)
+    if !is_folder(folder) {
+        fail path_failure("open", folder, .NotFound)
     }
-    let root = real_path(dist)?
+    let root = real_path(folder)?
     // A link that leaves the folder counts as missing.
     let file = real_or(path_join(root, name), "")
-    let is_found = is_inside(root, file)
-    if !is_found && !extension(name).is_empty() {
+    if !is_inside(root, file) || is_folder(file) {
         return problem_reply(404, "File not found.")
     }
-    if !is_found || is_folder(file) {
-        name = "index.html"
-        file = path_join(root, name)
-    }
-    let caching = if name == "index.html" { "no-cache" } else { "public, max-age=3600" }
     http.Response.bytes(200, read_bytes(file)?)
         .with_content_type(content_type(name))
-        .with_header("Cache-Control", caching)
+        .with_header("Cache-Control", "public, max-age=3600")
 }

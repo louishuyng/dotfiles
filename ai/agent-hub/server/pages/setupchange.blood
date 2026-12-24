@@ -1,0 +1,209 @@
+/// Changes to the shared setup, as a form describes them. The review and the save both work the
+/// change out from the current setup, so only the change travels through the browser.
+namespace hub
+
+const NEW_SERVER: str = "{
+  \"type\": \"stdio\",
+  \"command\": \"npx\",
+  \"args\": [
+    \"-y\",
+    \"@modelcontextprotocol/server-everything\"
+  ],
+  \"env\": {},
+  \"enabled\": true
+}"
+
+const STALE_SETUP: str = "Shared setup changed. Reload before saving."
+
+fn change_fields() -> Vec<str> {
+    ["change", "revision", "original", "name", "draft", "type", "text", "skill", "command", "event", "id", "enable", "disable"]
+}
+
+/// The page that shows what a form changes.
+fn section_of_change(form: Form) -> str {
+    if form.option("change").starts_with("hook") { "/hooks" } else { "/setup" }
+}
+
+/// True for a change that comes from an editor, which must show again after a refusal.
+fn is_edit(form: Form) -> bool {
+    let change = form.option("change")
+    change == "hook" || change == "server"
+}
+
+fn changed_setup(state: SharedState, form: Form) -> Object fails { Failure } {
+    if form.field("revision")? != state.revision {
+        fail refusal(STALE_SETUP)
+    }
+    let setup = state.value.clone()
+    match form.field("change")? {
+        "server" => edit_server(mut setup, form)?
+        "server-remove" => {
+            let servers = setup.child("servers")
+            servers.delete(form.field("id")?)
+            setup.set("servers", Json.Map(servers))
+        }
+        "server-toggle" => {
+            let (id, is_on) = form.switched()?
+            let servers = setup.child("servers")
+            let server = servers.child(id)
+            server.set("enabled", Json.Bool(is_on))
+            servers.set(id, Json.Map(server))
+            setup.set("servers", Json.Map(servers))
+        }
+        "hook" => edit_hook(mut setup, state, form)?
+        "hook-remove" => {
+            let id = form.field("id")?
+            set_hooks(mut setup, hooks_of(setup).filter({ hook => hook.text("id") != id }))
+        }
+        "hook-toggle" => {
+            let (id, is_on) = form.switched()?
+            change_hook(mut setup, id) { mut hook => hook.set("enabled", Json.Bool(is_on)) }
+        }
+        "hook-agent" => {
+            let (value, is_on) = form.switched()?
+            let (agent, id) = split_pair(value)
+            change_hook(mut setup, id) { mut hook => opt_out(mut hook, agent, !is_on) }
+        }
+        _ => fail refusal("Unknown action.")
+    }
+    validate_setup(Json.Map(setup))?
+}
+
+/// The two parts around the first colon.
+fn split_pair(text: str) -> (str, str) {
+    let at = text.skip_bytes(0, { c => c != ':' })
+    if at == text.len() { (text.clone(), "") } else { (text[..at].clone(), text[at + 1..].clone()) }
+}
+
+fn set_hooks(mut setup: Object, hooks: Vec<Object>) {
+    setup.set("hooks", Json.List([Json.Map(hook.clone()) for hook in hooks]))
+}
+
+fn change_hook(mut setup: Object, id: str, change: (mut Object) -> ()) {
+    let hooks = hooks_of(setup)
+    if hooks.find_index({ hook => hook.text("id") == id }) is .Some(at) {
+        change(mut hooks[at])
+    }
+    set_hooks(mut setup, hooks)
+}
+
+fn opt_out(mut hook: Object, agent: str, is_out: bool) {
+    let agents = hook.items("disabledAgents").filter({ item => !item.is_text(agent) })
+    if is_out {
+        agents.push(json_text(agent))
+    }
+    hook.set("disabledAgents", Json.List(move agents))
+}
+
+fn edit_server(mut setup: Object, form: Form) fails { Failure } {
+    let name = form.field("name")?
+    let original = form.option("original")
+    let draft = form.lines("draft")?
+    let value = parse_json(draft) catch { BadSyntax {} => fail refusal("Fix the JSON before continuing.") }
+    require(is_identifier(name), "Use a server name with letters, numbers, underscores, and hyphens.")?
+    let servers = setup.child("servers")
+    if name != original {
+        require(!servers.has(name), "A shared server already has this name.")?
+        servers.delete(original)
+    }
+    servers.set(name, move value)
+    setup.set("servers", Json.Map(servers))
+}
+
+fn edit_hook(mut setup: Object, state: SharedState, form: Form) fails { Failure } {
+    let hook = hook_from(state, form)?
+    let id = hook.text("id")
+    let original = form.option("original")
+    let hooks = hooks_of(setup)
+    if id != original {
+        require(!hooks.any({ known => known.text("id") == id }), "A shared hook already has this id.")?
+    }
+    if hooks.find_index({ known => known.text("id") == original }) is .Some(at) {
+        hooks[at] = move hook
+    } else {
+        hooks.push(move hook)
+    }
+    set_hooks(mut setup, hooks)
+}
+
+fn hook_named(setup: Object, id: str) -> Object {
+    hooks_of(setup).find({ hook => hook.text("id") == id }) ?? Object.new()
+}
+
+fn hook_from(state: SharedState, form: Form) -> Object fails { Failure } {
+    let id = form.field("name")?
+    require(is_identifier(id), "Use a hook name with letters, numbers, underscores, and hyphens.")?
+    let existing = hook_named(state.value, form.option("original"))
+    let kind = form.field("type")?
+    let hook = object_of([
+        ("id", json_text(id))
+        ("event", json_text(if kind == "command" { form.field("event")? } else { "sessionStart" }))
+        ("enabled", Json.Bool(!existing.is_false("enabled")))
+        ("disabledAgents", Json.List(existing.items("disabledAgents")))
+    ])
+    match kind {
+        "text" => {
+            let text = form.lines("text")?
+            require(!is_blank_text(text), "Enter the context text.")?
+            hook.set("text", json_text(text))
+        }
+        "skill" => {
+            let skill = form.field("skill")?
+            require(state.skills.any({ known => known.name == skill }), "Choose a shared skill.")?
+            hook.set("skill", json_text(skill))
+        }
+        "command" => {
+            let command = form.lines("command")?
+            require(!is_blank_text(command), "Enter a command.")?
+            hook.set("command", json_text(command))
+        }
+        "preset" => hook.set("context", existing.value("context"))
+        _ => fail refusal("Choose a hook type.")
+    }
+    move hook
+}
+
+fn sample_state() -> SharedState {
+    let setup = parse_json("{\"servers\":{\"a\":{\"type\":\"stdio\",\"command\":\"x\",\"enabled\":true},\"b\":{\"type\":\"stdio\",\"command\":\"y\",\"enabled\":true}},\"hooks\":[{\"id\":\"h\",\"event\":\"stop\",\"command\":\"true\",\"enabled\":true,\"disabledAgents\":[\"pi\"]}]}") ?? Json.Null
+    SharedState {
+        value: setup.as_object(), revision: "r", path: "", targets: [], imports: [], contexts: Map.new(), pending: false
+        skills: [SkillView { name: "s", description: "" }]
+    }
+}
+
+fn change_text(query: str) -> str {
+    match try changed_setup(sample_state(), Form { fields: query_pairs(query) }) {
+        .Ok(setup) => setup.stringify()
+        .Err(problem) => problem.message.clone()
+    }
+}
+
+test "a change keeps everything it does not name" {
+    assert change_text("revision=r&change=server-remove&id=a") == "{\"servers\":{\"b\":{\"type\":\"stdio\",\"command\":\"y\",\"enabled\":true}},\"hooks\":[{\"id\":\"h\",\"event\":\"stop\",\"command\":\"true\",\"enabled\":true,\"disabledAgents\":[\"pi\"]}]}"
+    assert change_text("revision=r&change=server-toggle&disable=a").contains("\"command\":\"x\",\"enabled\":false}")
+    assert change_text("revision=r&change=hook-agent&disable=claude:h").contains("\"disabledAgents\":[\"pi\",\"claude\"]")
+    assert change_text("revision=r&change=hook-agent&enable=pi:h").contains("\"disabledAgents\":[]")
+    assert change_text("revision=r&change=hook-toggle&disable=h").contains("\"command\":\"true\",\"enabled\":false")
+    assert change_text("revision=r&change=hook-remove&id=h").contains("\"hooks\":[]")
+}
+
+test "an edited hook keeps its switches" {
+    let text = change_text("revision=r&change=hook&original=h&name=new&type=text&text=a%0D%0Ab&skill=&command=&event=stop")
+    assert text.contains("\"hooks\":[{\"id\":\"new\",\"event\":\"sessionStart\",\"enabled\":true,\"disabledAgents\":[\"pi\"],\"text\":\"a\\nb\"}]")
+}
+
+test "a wrong change is refused in words" {
+    for (query, message) in [
+        ("revision=old&change=server-remove&id=a", STALE_SETUP)
+        ("revision=r&change=server&original=&name=a&draft={}", "A shared server already has this name.")
+        ("revision=r&change=server&original=a&name=a&draft={", "Fix the JSON before continuing.")
+        ("revision=r&change=server&original=a&name=a b&draft={}", "Use a server name with letters, numbers, underscores, and hyphens.")
+        ("revision=r&change=hook&original=&name=h&type=text&text=a", "A shared hook already has this id.")
+        ("revision=r&change=hook&original=&name=n&type=skill&skill=x", "Choose a shared skill.")
+        ("revision=r&change=server-toggle&enable=missing", "Server type must be stdio or http.")
+        ("change=server-remove&id=a", "The form arrived incomplete. Open the page again and retry.")
+        ("revision=r&change=else", "Unknown action.")
+    ] {
+        assert change_text(query) == message
+    }
+}

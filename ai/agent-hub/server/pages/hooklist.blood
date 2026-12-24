@@ -1,0 +1,161 @@
+/// The shared hooks with their switches per agent.
+namespace hub
+
+fn events() -> Vec<(str, str)> {
+    [
+        ("sessionStart", "Session start"), ("promptSubmit", "Prompt submitted"), ("beforeTool", "Before tool use")
+        ("permissionRequest", "Approval requested"), ("afterTool", "After tool use"), ("stop", "Response complete")
+    ]
+}
+
+fn event_name(id: str) -> str {
+    let found = events().find({ event => event.0 == id })
+    if found is .Some(event) { event.1.clone() } else { id.clone() }
+}
+
+fn context_name(id: str) -> str {
+    match id {
+        "adhd" => "ADHD"
+        "ponytail" => "Ponytail"
+        "instructions" => "Shared instructions"
+        _ => id.clone()
+    }
+}
+
+fn hook_name(hook: Object) -> str {
+    if hook.has("context") { context_name(hook.text("context")) } else { hook.text("id") }
+}
+
+fn hook_type(hook: Object) -> str {
+    if hook.has("context") {
+        return "preset"
+    }
+    if hook.has("skill") { "skill" } else if hook.has("command") { "command" } else { "text" }
+}
+
+fn hook_type_name(kind: str) -> str {
+    match kind {
+        "preset" => "Shared source"
+        "skill" => "Skill reference"
+        "command" => "Command"
+        _ => "Context text"
+    }
+}
+
+fn hook_summary(hook: Object) -> str {
+    let out = event_name(hook.text("event"))
+    if hook.has("skill") {
+        out.push(", skill ${hook.text("skill")}")
+    }
+    let count = hook.items("disabledAgents").len()
+    if count > 0 {
+        out.push(", ${plural(count, "agent", "agents")} opted out")
+    }
+    move out
+}
+
+fn hook_address(v: View, id: str) -> str {
+    address("/hooks/hook", [("id", id.clone()), ("back", v.visit.here())])
+}
+
+fn View.hooks(v: View, state: SharedState) -> http.Response {
+    let hooks = hooks_of(state.value)
+    let enabled = hooks.filter({ hook => hook.is_true("enabled") }).len()
+    v.show() { h =>
+        h.within("div", "shared-setup") { h =>
+            h.pending(state)
+            h.within("section", "panel") { h =>
+                h.within("div", "panel-heading") { h =>
+                    h.heading_copy("Shared hooks", "$enabled enabled") { h =>
+                        h.text("Context hooks inject instructions at session start. Command hooks run at a native event. Each agent can opt out of any hook without changing the shared source.")
+                    }
+                    h.setup_actions(v, state, "/hooks/hook", "Add hook")
+                }
+                h.within("div", "row-list") { h =>
+                    for hook in hooks {
+                        h.element("details", [("class", "hook-item"), ("id", "hook-${hook.text("id")}")]) { h =>
+                            h.hook_heading(v, state, hook)
+                            h.hook_body(v, state, hook)
+                        }
+                    }
+                }
+                if hooks.is_empty() {
+                    h.empty("workflow", "No shared hooks yet.")
+                }
+            }
+            h.sync_status(state, false)
+            h.source_note(state)
+        }
+    }
+}
+
+fn Html.hook_heading(mut h: Html, v: View, state: SharedState, hook: Object) {
+    let id = hook.text("id")
+    let name = hook_name(hook)
+    h.within("summary", "row") { h =>
+        h.within("div", "row-copy") { h =>
+            h.element("h3", []) { h =>
+                h.text(name)
+                h.badge("", hook_type_name(hook_type(hook)))
+            }
+            h.leaf("small", "", hook_summary(hook))
+        }
+        h.named_link("btn btn-sm btn-ghost", hook_address(v, id), "Edit", "Edit $name")
+        h.remove(state, "hook-remove", id, name)
+        h.toggle(hook.is_true("enabled"), "Enable $name for all agents", review_address(state, "hook-toggle"), id)
+    }
+}
+
+fn Html.hook_body(mut h: Html, v: View, state: SharedState, hook: Object) {
+    let is_context = is_context_hook(hook)
+    h.within("div", "hook-body") { h =>
+        h.leaf("h4", "", "Agents")
+        h.within("div", "hook-agent-switches") { h =>
+            for target in state.agents() {
+                h.agent_switch(state, hook, target, if is_context { target.hooks } else { target.command_hooks })
+            }
+        }
+        if is_context {
+            h.leaf("h4", "", "Injected context")
+            h.hook_context(v, state, hook)
+        }
+        if hook.has("command") {
+            h.leaf("h4", "", "Command")
+            h.leaf("pre", "hook-context-text", hook.text("command"))
+        }
+    }
+}
+
+fn Html.agent_switch(mut h: Html, state: SharedState, hook: Object, target: Target, is_supported: bool) {
+    let is_on = is_supported && is_enabled_for(hook, target.id)
+    h.within("div", if is_supported { "hook-agent-switch" } else { "hook-agent-switch unsupported" }) { h =>
+        h.element("span", []) { h =>
+            h.text(target.name)
+            h.leaf("small", "", if !is_supported { "Unsupported" } else if is_on { "On" } else { "Off" })
+        }
+        let can_change = is_supported && hook.is_true("enabled")
+        let place = if can_change { review_address(state, "hook-agent") } else { "" }
+        h.toggle(is_on, "Enable ${hook_name(hook)} for ${target.name}", place, "${target.id}:${hook.text("id")}")
+    }
+}
+
+fn Html.hook_context(mut h: Html, v: View, state: SharedState, hook: Object) {
+    let id = hook.text("id")
+    let context = state.contexts.get_cloned(id) ?? ContextView {}
+    h.within("div", "hook-context") { h =>
+        if !context.path.is_empty() {
+            h.within("p", "muted") { h =>
+                h.text("Source: ")
+                h.path_code(context.path)
+            }
+        }
+        if context.content.is_empty() {
+            h.leaf("p", "", first_text(context.error, "Context unavailable. Refresh to retry."))
+        } else {
+            let attributes = [("class", "hook-context-text"), ("tabindex", "0"), ("role", "region"), ("aria-label", "${hook_name(hook)} injected context")]
+            h.element("pre", attributes) { h => h.text(context.content) }
+        }
+        let place = if context.document_id.is_empty() { hook_address(v, id) } else { document_address(context.document_id, v.visit.here()) }
+        h.link_button("btn-sm", place, "", "Edit context")
+    }
+}

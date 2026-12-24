@@ -20,7 +20,7 @@ func TestHostileInputKeepsTheServerRunning(t *testing.T) {
 	defer w.stop()
 	ask := func(cause string) {
 		t.Helper()
-		for _, path := range []string{"/api/state", "/api/shared", "/api/vendors", "/api/document?id=hooks%3Aclaude", "/api/usage?days=366", "/api/health"} {
+		for _, path := range append([]string{"/api/state", "/api/shared", "/api/vendors", "/api/document?id=hooks%3Aclaude", "/api/usage?days=366", "/document?id=hooks%3Aclaude"}, append(navigation, "/api/health")...) {
 			if answer := w.get(path); path == "/api/health" && answer.status != http.StatusOK {
 				t.Errorf("after %s the server answered %d", cause, answer.status)
 			}
@@ -84,6 +84,8 @@ func TestHostileInputKeepsTheServerRunning(t *testing.T) {
 	ask("strange session logs")
 	for _, query := range []string{"from=0000-01-01&to=0000-01-01", "to=9999-12-31", "days=1e300", "days=-1e300", "from=1677-01-01&to=1677-12-01", "from=2261-06-01&to=2262-05-01", "to=0000-01-01&days=366"} {
 		w.get("/api/usage?" + query)
+		w.get("/?" + query)
+		w.get("/?interval=weekly&" + query)
 	}
 	ask("strange periods")
 }

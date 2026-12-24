@@ -1,0 +1,211 @@
+/// Compares two texts line by line.
+namespace hub
+
+/// Beyond this many changed lines the middle of a text is shown as replaced, which bounds the
+/// work for two unrelated files.
+const MAX_EDITS: i64 = 1000
+
+@derive(Copy, std.Eq)
+enum Side { Same, Removed, Added }
+
+/// Lines in a row that share one fate.
+struct DiffBlock {
+    side: Side
+    lines: Vec<str>
+}
+
+/// The lines of a text, each with its line end, so a missing last one counts as a change.
+fn lines_of(text: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    let start: u64 = 0
+    while start < text.len() {
+        let end = text.skip_bytes(start, { c => c != '\n' })
+        let next = std.num.min(end + 1, text.len())
+        lines.push(text[start..next].clone())
+        start = next
+    }
+    move lines
+}
+
+fn add_line(mut blocks: Vec<DiffBlock>, side: Side, line: str) {
+    let last = blocks.len()
+    if last > 0 && blocks[last - 1].side == side {
+        blocks[last - 1].lines.push(line.clone())
+        return
+    }
+    blocks.push(DiffBlock { side, lines: [line.clone()] })
+}
+
+fn compare_texts(before: str, after: str) -> Vec<DiffBlock> {
+    let old = lines_of(before)
+    let new = lines_of(after)
+    let shared = std.num.min(old.len(), new.len())
+    let head: u64 = 0
+    while head < shared && old[head] == new[head] {
+        head += 1
+    }
+    let tail: u64 = 0
+    while tail < shared - head && old[old.len() - 1 - tail] == new[new.len() - 1 - tail] {
+        tail += 1
+    }
+    let blocks: Vec<DiffBlock> = []
+    for i in 0..head {
+        add_line(mut blocks, .Same, old[i])
+    }
+    compare_lines(mut blocks, old.slice(head, old.len() - tail), new.slice(head, new.len() - tail))
+    for i in old.len() - tail..old.len() {
+        add_line(mut blocks, .Same, old[i])
+    }
+    move blocks
+}
+
+/// Myers' shortest edit script: `reached[k]` is how far into the old lines a path on diagonal k
+/// gets with d edits.
+fn compare_lines(mut blocks: Vec<DiffBlock>, old: Vec<str>, new: Vec<str>) {
+    let n = old.len().to_i64()
+    let m = new.len().to_i64()
+    let limit = std.num.min(n + m, MAX_EDITS)
+    let reached: Vec<i64> = [0 for _ in 0..(2 * limit + 3).to_u64()]
+    let history: Vec<Vec<i64>> = []
+    for d in 0..limit + 1 {
+        history.push(reached.slice((limit + 1 - d).to_u64(), (limit + 2 + d).to_u64()))
+        let k = -d
+        while k <= d {
+            let at = (k + limit + 1).to_u64()
+            let goes_down = k == -d || (k != d && reached[at - 1] < reached[at + 1])
+            let x = if goes_down { reached[at + 1] } else { reached[at - 1] + 1 }
+            while x < n && x - k < m && x >= 0 && x - k >= 0 && old[x.to_u64()] == new[(x - k).to_u64()] {
+                x += 1
+            }
+            reached[at] = x
+            if x >= n && x - k >= m {
+                write_script(mut blocks, old, new, history)
+                return
+            }
+            k += 2
+        }
+    }
+    for line in old {
+        add_line(mut blocks, .Removed, line)
+    }
+    for line in new {
+        add_line(mut blocks, .Added, line)
+    }
+}
+
+/// Walks the edits back from the end. `history[d]` holds the diagonals -d to d before step d.
+fn write_script(mut blocks: Vec<DiffBlock>, old: Vec<str>, new: Vec<str>, history: Vec<Vec<i64>>) {
+    let steps: Vec<(Side, u64)> = []
+    let x = old.len().to_i64()
+    let y = new.len().to_i64()
+    let d = history.len().to_i64() - 1
+    while d > 0 {
+        let reached = history[d.to_u64()].clone()
+        let k = x - y
+        let goes_down = k == -d || (k != d && diagonal(reached, d, k - 1) < diagonal(reached, d, k + 1))
+        let from = if goes_down { k + 1 } else { k - 1 }
+        let start = diagonal(reached, d, from)
+        while x > start && y > start - from && x > 0 && y > 0 && old[(x - 1).to_u64()] == new[(y - 1).to_u64()] {
+            x -= 1
+            y -= 1
+            steps.push((.Same, x.to_u64()))
+        }
+        if goes_down {
+            y -= 1
+            steps.push((.Added, y.to_u64()))
+        } else {
+            x -= 1
+            steps.push((.Removed, x.to_u64()))
+        }
+        d -= 1
+    }
+    while x > 0 {
+        x -= 1
+        steps.push((.Same, x.to_u64()))
+    }
+    steps.reverse()
+    for (side, at) in steps {
+        add_line(mut blocks, side, if side == .Added { new[at] } else { old[at] })
+    }
+}
+
+fn diagonal(reached: Vec<i64>, d: i64, k: i64) -> i64 {
+    if k < -d || k > d { -1 } else { reached[(k + d).to_u64()] }
+}
+
+fn Html.difference(mut h: Html, label: str, before: str, after: str) {
+    h.element("div", [("class", "diff-view"), ("role", "region"), ("aria-label", label.clone()), ("tabindex", "0")]) { h =>
+        for block in compare_texts(before, after) {
+            h.diff_block(block)
+        }
+    }
+}
+
+fn Html.diff_block(mut h: Html, block: DiffBlock) {
+    let (class, mark, name) = match block.side {
+        .Same => ("", " ", "")
+        .Removed => ("diff-removed", "-", "Removed:")
+        .Added => ("diff-added", "+", "Added:")
+    }
+    if !name.is_empty() {
+        h.leaf("span", "sr-only", name)
+    }
+    h.within("pre", class) { h =>
+        for line in block.lines {
+            h.text("$mark $line")
+        }
+    }
+}
+
+fn script_text(before: str, after: str) -> str {
+    let out = ""
+    for block in compare_texts(before, after) {
+        for line in block.lines {
+            out.push(match block.side { .Same => " ", .Removed => "-", .Added => "+" })
+            out.push(line.trim())
+        }
+    }
+    move out
+}
+
+test "only changed lines are marked" {
+    for (before, after, script) in [
+        ("", "", ""), ("a\n", "a\n", " a"), ("", "a\nb\n", "+a+b"), ("a\nb\n", "", "-a-b"), ("a\nb\nc\n", "a\nx\nc\n", " a-b+x c")
+        ("a\nb\nc\nd\n", "b\nc\ne\nd\n", "-a b c+e d"), ("a", "a\n", "-a+a"), ("a\nb\n", "b\na\n", "-a b+a")
+    ] {
+        assert script_text(before, after) == script
+    }
+}
+
+/// The script rebuilds both texts, whatever they are.
+fn holds_both(before: str, after: str) -> bool {
+    let old = ""
+    let new = ""
+    for block in compare_texts(before, after) {
+        for line in block.lines {
+            if block.side != .Added {
+                old.push(line)
+            }
+            if block.side != .Removed {
+                new.push(line)
+            }
+        }
+    }
+    old == before && new == after
+}
+
+test "a comparison never loses a line" {
+    let seed: u64 = 7
+    for _ in 0..300 {
+        let texts: [str; 2] = ["", ""]
+        for side in 0u64..2 {
+            for _ in 0..seed % 23 {
+                seed = (seed * 1103515245 + 12345) % 2147483648
+                texts[side].push(["a\n", "b\n", "c\n", "\n"][seed / 65536 % 4])
+            }
+        }
+        assert holds_both(texts[0], texts[1])
+    }
+    let long = std.text.repeat("a\nb\n", 900)
+    assert holds_both(long, std.text.repeat("c\n", 1700))
+}

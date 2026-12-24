@@ -1,0 +1,228 @@
+/// Carries out what a page form asks for. A success leads to another page with a 303, so a
+/// reload repeats nothing. A refusal shows the form again with what was typed.
+namespace hub
+
+const NEW_SESSION: str = "This page belongs to an earlier session. Go back to keep what you typed, copy it, and open the page again."
+
+fn is_form_action(path: str) -> bool {
+    match path {
+        "/theme" | "/skills/toggle" | "/skills/create" | "/skills/sync" | "/skills/sync/apply" | "/instructions/project" => true
+        "/document/review" | "/document/edit" | "/document/save" | "/document/restore" => true
+        "/setup/review" | "/setup/edit" | "/setup/save" | "/setup/sync" | "/setup/import" => true
+        "/plugins/toggle" | "/plugins/vendor/check" | "/plugins/vendor/preview" | "/plugins/vendor/apply" | "/plugins/vendor/discard" | "/plugins/vendor/native" => true
+        _ => false
+    }
+}
+
+fn redirect(place: str) -> http.Response {
+    http.Response.status(303).with_header("Location", place).with_header("Cache-Control", "no-store")
+}
+
+/// Leads to `place` and shows the message there. `anchor` names the row that changed.
+fn Hub.done(hub: Hub, place: str, anchor: str, message: str) -> http.Response needs { Host } fails { Failure } {
+    let shown = address(place, [("notice", hub.leave_notice(message)?)])
+    if anchor.is_empty() {
+        return redirect(shown)
+    }
+    shown.push("#")
+    std.url.encode_component(mut shown, anchor)
+    redirect(shown)
+}
+
+/// Answers a form whose head was accepted. The token comes from the body, never from the address.
+fn Hub.submit(hub: Hub, path: str, req: http.Request) -> http.Response needs { Host, std.tasks.Tasks } {
+    let theme = chosen_theme(req)
+    let form = read_form(req.header("Content-Type") ?? "", req.body_bytes()) catch {
+        problem => return message_page(400, hub.version, theme, "The form was refused", problem.message)
+    }
+    if !is_token(form.option(TOKEN_FIELD), hub.token) {
+        return message_page(403, hub.version, theme, "The form was refused", NEW_SESSION)
+    }
+    let query = query_pairs(std.text.from_utf8_lossy(req.query()))
+    form.fields.append_move(move query)
+    let visit = visit_at(return_address(form.option("back")), theme)
+    let result = try hub.perform(path, form, visit)
+    match move result {
+        .Ok(reply) => reply
+        .Err(problem) => {
+            visit.problem = problem.message.clone()
+            hub.refused(path, form, visit) catch {
+                Failure { .. } => message_page(400, hub.version, theme, "The action failed", problem.message)
+            }
+        }
+    }
+}
+
+fn Hub.perform(hub: Hub, path: str, form: Form, visit: Visit) -> http.Response needs { Host } fails { Failure } {
+    let back = visit.here()
+    match path {
+        "/theme" => {
+            let theme = form.field("theme")?
+            require(theme == "light" || theme == "dark", "Choose the light or the dark theme.")?
+            redirect(back).with_added_header("Set-Cookie", theme_cookie(theme))
+        }
+        "/instructions/project" => {
+            hub.select_project(form.field("path")?)?
+            hub.done(back, "", "Project added.")?
+        }
+        _ => if path.starts_with("/document/") {
+            hub.edit_document(path, form, visit)?
+        } else if path.starts_with("/setup/") {
+            hub.change_setup(path, form, visit)?
+        } else if path.starts_with("/skills/") {
+            hub.change_skills(path, form, visit)?
+        } else {
+            hub.change_plugins(path, form, visit)?
+        }
+    }
+}
+
+fn Hub.edit_document(hub: Hub, path: str, form: Form, visit: Visit) -> http.Response needs { Host } fails { Failure } {
+    let back = visit.here()
+    if path == "/document/restore" {
+        let restored = hub.restore_document(form.field("backup")?, form.field("revision")?)?
+        return hub.done(document_address(restored.id, back), "", "Backup restored.")?
+    }
+    let draft = draft_of(form)?
+    let v = hub.view(visit.clone())?
+    let file = hub.open_document(draft.id)?
+    if path == "/document/save" {
+        require(survives_a_form(file.content), MIXED_LINES)?
+        let _ = hub.save_document(draft.id, with_line_ends_of(file.content, draft.content), draft.revision)?
+        return hub.done(document_address(draft.id, back), "", "Saved. The previous version is kept as a backup.")?
+    }
+    if path == "/document/edit" || draft.revision != file.revision {
+        return v.editor(file, draft)
+    }
+    v.review_document(file, draft)
+}
+
+fn Hub.change_setup(hub: Hub, path: str, form: Form, visit: Visit) -> http.Response needs { Host } fails { Failure } {
+    let back = visit.here()
+    match path {
+        "/setup/sync" => {
+            let _ = hub.sync_shared()?
+            hub.done(back, "", "Sync checked. Agent results are updated below.")?
+        }
+        "/setup/import" => {
+            let _ = hub.import_shared(form.field("tool")?, form.field("name")?, form.field("revision")?, form.field("source")?)?
+            hub.done(back, "", "Server imported. Check agent results for conflicts.")?
+        }
+        "/setup/edit" => hub.view(visit.clone())?.setup_editor(hub.shared()?, form)
+        "/setup/save" => {
+            let next = changed_setup(hub.shared()?, form)?
+            let _ = hub.save_shared(Json.Map(next), form.field("revision")?)?
+            hub.done(back, change_anchor(form), "Shared setup saved and synced. Restart agents to load the change.")?
+        }
+        _ => {
+            let state = hub.shared()?
+            let next = changed_setup(state, form)?
+            hub.view(visit.clone())?.review_setup(state, form, next)
+        }
+    }
+}
+
+/// The row of the item that a form changes.
+fn change_anchor(form: Form) -> str {
+    let value = first_text(first_text(form.option("name"), form.option("id")), first_text(form.option("enable"), form.option("disable")))
+    let id = if form.option("change") == "hook-agent" { split_pair(value).1 } else { move value }
+    if !is_identifier(id) {
+        return ""
+    }
+    if section_of_change(form) == "/hooks" { "hook-$id" } else { "server-$id" }
+}
+
+fn Hub.change_skills(hub: Hub, path: str, form: Form, visit: Visit) -> http.Response needs { Host } fails { Failure } {
+    let back = visit.here()
+    match path {
+        "/skills/toggle" => {
+            let (id, is_on) = form.switched()?
+            let _ = hub.toggle_skill(id, is_on)?
+            let skill = hub.page()?.state.skills.find({ skill => skill.id == id })
+            let name = if skill is .Some(found) { found.name.clone() } else { "The skill" }
+            hub.done(back, "skill-$id", "$name ${if is_on { "enabled" } else { "disabled" }}. Shared links are updated automatically.")?
+        }
+        "/skills/create" => {
+            let _ = hub.create_skill(form.field("name")?, form.field("description")?, form.lines("content")?)?
+            hub.done(back, "", "Skill created and shared.")?
+        }
+        "/skills/sync/apply" => {
+            let _ = hub.sync_apply(form.field("revision")?)?
+            hub.done(back, "", "Shared skill links updated.")?
+        }
+        _ => {
+            let v = hub.view(visit.clone())?
+            v.review_sync(hub.sync_preview()?)
+        }
+    }
+}
+
+fn Hub.change_plugins(hub: Hub, path: str, form: Form, visit: Visit) -> http.Response needs { Host } fails { Failure } {
+    let back = visit.here()
+    if path == "/plugins/toggle" {
+        let (value, is_on) = form.switched()?
+        let (tool, id) = split_pair(value)
+        let _ = hub.toggle_plugin(tool, id, is_on)?
+        let state = hub.page()?.state.clone()
+        let plugin = state.plugins.find({ plugin => plugin.tool == tool && plugin.id == id })
+        let agent = state.tools.find({ known => known.id == tool })
+        let name = if plugin is .Some(found) { found.name.clone() } else { "The plugin" }
+        let owner = if agent is .Some(found) { found.name.clone() } else { "the agent" }
+        return hub.done(back, if visit.path == "/plugins" { plugin_anchor(tool, id) } else { "" }, "$name ${if is_on { "enabled" } else { "disabled" }}. Restart $owner to apply.")?
+    }
+    let vendor = hub.vendor(form.field("vendor")?)?
+    let anchor = "vendor-${vendor.name}"
+    match path {
+        "/plugins/vendor/check" => {
+            let _ = hub.check_vendor(vendor.name)?
+            redirect("$back#$anchor")
+        }
+        "/plugins/vendor/native" => {
+            let failed = hub.sync_vendor(vendor.name)?.filter({ result => !result.ok })
+            require(failed.is_empty(), std.text.join(["${result.target}: ${result.error}" for result in failed], " "))?
+            hub.done(back, anchor, "Native plugins synced. Restart those agents to load them.")?
+        }
+        "/plugins/vendor/discard" => {
+            let _ = hub.discard_vendor(vendor.name)
+            redirect("$back#$anchor")
+        }
+        "/plugins/vendor/apply" => {
+            let version = hub.apply_vendor(vendor.name, form.field("plan")?)?
+            hub.done(back, anchor, "${vendor.name} updated to v${version.version}. Sync native plugins next, then commit ai/vendor/${vendor.name}.")?
+        }
+        _ => {
+            let v = hub.view(visit.clone())?
+            let plan = hub.preview_vendor(vendor.name, form.field("ref")?)?
+            v.vendor_update(vendor, plan.ref, .Some(plan.clone()))
+        }
+    }
+}
+
+/// The page a refused form came from. The visit holds the reason.
+fn Hub.refused(hub: Hub, path: str, form: Form, visit: Visit) -> http.Response needs { Host, std.tasks.Tasks } fails { Failure } {
+    let v = hub.view(visit.clone())?
+    match path {
+        "/skills/create" => return v.new_skill(form)
+        "/instructions/project" => return v.instructions(form.option("path"))
+        "/document/review" | "/document/save" | "/document/edit" | "/document/restore" => {
+            let file = hub.open_document(form.option("id"))?
+            let draft = draft_of(form) ?? Draft { id: file.id.clone(), revision: file.revision.clone(), content: file.content.clone() }
+            return v.editor(file, draft)
+        }
+        "/plugins/vendor/preview" | "/plugins/vendor/apply" => return v.vendor_update(hub.vendor(form.option("vendor"))?, form.option("ref"), .None)
+        "/setup/review" | "/setup/save" | "/setup/edit" => {
+            if is_edit(form) {
+                return v.setup_editor(hub.shared()?, form)
+            }
+        }
+        _ => ()
+    }
+    hub.section(v)?
+}
+
+test "a change leads back to its row" {
+    let anchor_of = "change=hook-agent&disable=claude:audit"
+    assert change_anchor(Form { fields: query_pairs(anchor_of) }) == "hook-audit"
+    assert change_anchor(Form { fields: query_pairs("change=server&name=a%20b") }) == ""
+    assert change_anchor(Form { fields: query_pairs("change=server-toggle&enable=local") }) == "server-local"
+}

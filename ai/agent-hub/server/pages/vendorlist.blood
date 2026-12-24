@@ -1,0 +1,178 @@
+/// The plugins copied into ai/vendor and their updates.
+namespace hub
+
+/// What the last check against upstream found, as the badge and as a sentence.
+struct VendorNews {
+    kind: str
+    label: str
+    text: str
+}
+
+fn vendor_news(vendor: Vendor) -> VendorNews needs { std.sys.Clock } {
+    let latest = vendor.latest.clone() ?? VendorCheck {}
+    if latest.checked_at.is_empty() {
+        return VendorNews { kind: "", label: "Not checked", text: "Not checked against upstream yet." }
+    }
+    let checked = moment_text(latest.checked_at)
+    if !latest.error.is_empty() {
+        return VendorNews { kind: "bad", label: "Check failed", text: "${latest.error} Last tried $checked." }
+    }
+    if !latest.commit.is_empty() && latest.commit != vendor.commit {
+        let change = "${short_id(vendor.commit)} to ${short_id(latest.commit)}"
+        return VendorNews { kind: "accent", label: "Update available", text: "Update available on ${vendor.ref}: $change. Checked $checked." }
+    }
+    VendorNews { kind: "", label: "Up to date", text: "Up to date with ${vendor.ref}. Checked $checked." }
+}
+
+fn Html.vendors(mut h: Html, v: View, vendors: Vec<Vendor>) needs { std.sys.Clock } {
+    h.within("section", "panel") { h =>
+        h.within("div", "panel-heading") { h =>
+            h.heading_copy("Vendored plugins", "${vendors.len()}") { h =>
+                h.text("Plugin code copied into ")
+                h.path_code("ai/vendor")
+                h.text(" and shared through a library skill. Updates show the changed files first; review and commit them yourself.")
+            }
+        }
+        h.within("div", "row-list") { h =>
+            for vendor in vendors {
+                let news = vendor_news(vendor)
+                h.element("div", [("class", "row vendor-row"), ("id", "vendor-${vendor.name}")]) { h =>
+                    h.vendor_copy(v, vendor, news)
+                    h.vendor_actions(v, vendor, news)
+                }
+            }
+        }
+        if vendors.is_empty() {
+            h.empty("circle-help", "No vendored plugins. Add a folder with a vendor.json under ai/vendor.")
+        }
+    }
+}
+
+fn View.skill_status(v: View, name: str) -> str {
+    let .Some(skill) = v.page.state.skills.find({ skill => skill.name == name }) else {
+        return "missing from the library"
+    }
+    if skill.enabled { "enabled and shared" } else { "disabled" }
+}
+
+fn Html.vendor_copy(mut h: Html, v: View, vendor: Vendor, news: VendorNews) {
+    h.within("div", "row-copy") { h =>
+        h.element("h3", []) { h =>
+            h.text(first_text(vendor.title, vendor.name))
+            h.badge(news.kind, news.label)
+        }
+        h.element("p", []) { h =>
+            h.text("v${vendor.version}, ")
+            h.path_code(short_id(vendor.commit))
+            h.text(", ${vendor.date}, tracks ")
+            h.path_code(vendor.ref)
+        }
+        h.leaf("small", "", news.text)
+        h.element("ul", [("class", "vendor-links"), ("aria-label", "${vendor.name} links")]) { h =>
+            h.element("li", []) { h =>
+                h.text("Skill ")
+                h.path_code(vendor.skill)
+                h.text(": ${v.skill_status(vendor.skill)}")
+            }
+            for target in vendor.native.keys() {
+                h.element("li", []) { h => h.native_status(v, vendor, target) }
+            }
+            h.element("li", []) { h =>
+                h.outside_link("text-button", vendor.repo) { h =>
+                    h.text("Upstream")
+                    h.icon("external-link", 13)
+                }
+            }
+        }
+    }
+}
+
+fn Html.native_status(mut h: Html, v: View, vendor: Vendor, target: str) {
+    let status = vendor.native.get(target) catch {
+        std.NotFound { .. } => return
+    }
+    h.tool_icon(v.tool(target), 14)
+    h.text("${v.tool_name(target)} plugin: ")
+    if !status.error.is_empty() {
+        h.text(status.error)
+        return
+    }
+    if !status.installed {
+        h.text("not installed")
+        return
+    }
+    h.text("v${first_text(status.version, "?")}")
+    if !status.version.is_empty() && status.version != vendor.version {
+        h.leaf("span", "text-warn", " (vendored v${vendor.version})")
+    }
+}
+
+fn Html.vendor_actions(mut h: Html, v: View, vendor: Vendor, news: VendorNews) {
+    h.within("div", "button-row vendor-actions") { h =>
+        h.act("btn-sm", "/plugins/vendor/check", "vendor", vendor.name, "refresh-cw", "Check")
+        if vendor.native.len() > 0 {
+            let names = std.text.join([v.tool_name(target) for target in vendor.native.keys()], " and ")
+            let question = "Install or update the ${vendor.name} plugin in $names from upstream ${vendor.ref}? Native plugins take upstream's latest version, not the reviewed vendored commit."
+            h.confirm("plug", "Sync native", question) { h =>
+                h.act("btn-sm btn-primary", "/plugins/vendor/native", "vendor", vendor.name, "", "Sync ${vendor.name}")
+            }
+        }
+        let class = if news.kind == "accent" { "btn-sm btn-primary" } else { "btn-sm" }
+        h.link_button(class, address("/plugins/vendor", [("name", vendor.name.clone()), ("back", v.visit.here())]), "download", "Update…")
+    }
+}
+
+/// Asks for a ref, or shows what `plan` would change.
+fn View.vendor_update(v: View, vendor: Vendor, ref: str, plan: Option<VendorPlan>) -> http.Response {
+    let title = "Update ${first_text(vendor.title, vendor.name)}"
+    let description = "Fetches upstream into a temporary folder and lists what would change in ai/vendor/${vendor.name}. Nothing changes until you apply."
+    let back = v.visit.here()
+    v.task("/plugins", "sync-dialog", title, description, back) { h =>
+        h.form(v, "form", "/plugins/vendor/preview") { h =>
+            h.hidden("vendor", vendor.name)
+            h.element("label", []) { h =>
+                h.text("Branch, tag, or commit")
+                h.single("input", [("class", "input"), ("name", "ref"), ("value", ref.clone()), ("pattern", "[A-Za-z0-9._\\/\\-]{1,128}"), ("maxlength", "128"), ("required", ""), ("autocomplete", "off")])
+                h.leaf("small", "", "The tracked ref stays ${vendor.ref}; use a tag or commit to pin a specific version.")
+            }
+            h.within("div", "dialog-actions") { h =>
+                if plan is .None {
+                    h.link_button("", back, "", "Cancel")
+                }
+                h.submit(if plan is .None { "btn-primary" } else { "" }, "refresh-cw", if plan is .None { "Preview changes" } else { "Preview again" })
+            }
+        }
+        if plan is .Some(found) {
+            h.vendor_plan(v, found)
+        }
+    }
+}
+
+fn Html.vendor_plan(mut h: Html, v: View, plan: VendorPlan) {
+    h.element("p", [("role", "status")]) { h =>
+        h.leaf("strong", "", "v${plan.from.version} (${short_id(plan.from.commit)}) to v${plan.version} (${short_id(plan.commit)})")
+        let count = if plan.changes.is_empty() { "No file changes." } else { "${plural(plan.changes.len(), "file changes", "files change")}." }
+        h.text(", committed ${plan.date}. $count")
+    }
+    h.within("div", "sync-changes") { h =>
+        for change in plan.changes {
+            h.element("div", []) { h =>
+                h.badge(if change.status == "removed" { "bad" } else { "" }, change.status)
+                h.path_code(change.path)
+            }
+        }
+        if plan.changes.is_empty() {
+            h.empty("circle-help", "The vendored files already match this ref.")
+        }
+    }
+    h.leaf("p", "notice warning", "Vendored prompts run in every agent. Review the diff with git before committing.")
+    h.form(v, "dialog-actions", "/plugins/vendor/apply") { h =>
+        h.hidden("vendor", plan.name)
+        h.hidden("plan", plan.id)
+        h.hidden("ref", plan.ref)
+        h.submit_to("", "/plugins/vendor/discard", "Cancel")
+        if !plan.changes.is_empty() {
+            h.submit("btn-primary", "download", "Apply update")
+        }
+    }
+}

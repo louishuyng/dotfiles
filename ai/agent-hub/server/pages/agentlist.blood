@@ -1,0 +1,130 @@
+/// The agents on this Mac and in the catalogue, and what Agent Hub manages for each.
+namespace hub
+
+const COMPUTER_SERVER: str = "cua-driver"
+
+fn capability_name(id: str) -> str {
+    match id {
+        "skills" => "Skills"
+        "plugins" => "Plugins"
+        "hooks" => "Hooks"
+        "instructions" => "Instructions"
+        "usage" => "Usage"
+        _ => id.clone()
+    }
+}
+
+/// Whether an agent can use the shared server that controls the computer.
+fn computer_control(shared: Option<SharedState>, id: str) -> str {
+    let .Some(state) = shared else { return "Unknown" }
+    let .Some(target) = state.targets.find({ target => target.id == id && target.mcp }) else { return "No MCP adapter" }
+    if !target.available {
+        return "Not installed"
+    }
+    if !state.value.child("servers").child(COMPUTER_SERVER).is_true("enabled") {
+        return "Off"
+    }
+    if target.status == "synced" { "On" } else { "Not synced" }
+}
+
+fn Hub.agents(hub: Hub, v: View) -> http.Response needs { Host } {
+    let shared = (try hub.shared()).ok()
+    let search = v.visit.filter("q")
+    let found = v.page.state.tools.filter({ tool => contains_ignoring_case("${tool.name} ${tool.note}", search) })
+    let installed = found.filter({ tool => tool.installed })
+    let others = found.filter({ tool => !tool.installed })
+    v.show() { h =>
+        h.element("form", [("class", "toolbar"), ("method", "get"), ("action", "/agents"), ("role", "search")]) { h =>
+            h.search_field("Search agents", search)
+            h.submit("btn-sm", "", "Search")
+        }
+        h.within("section", "panel") { h =>
+            h.panel_heading("Installed on this Mac", "${installed.len()}", "Capabilities show what Agent Hub can manage for each tool.")
+            if installed.is_empty() {
+                h.empty("circle-help", "No installed agent matches this search.")
+            } else {
+                h.agent_table(v, installed, shared)
+            }
+        }
+        let attributes: Vec<(str, str)> = [("class", "panel catalog-rest")]
+        if !search.is_empty() {
+            attributes.push(("open", ""))
+        }
+        h.element("details", attributes) { h =>
+            h.leaf("summary", "", "Not detected on this Mac (${others.len()})")
+            h.leaf("p", "muted", "Catalogue entries join automatically once their command or configuration directory appears.")
+            h.agent_table(v, others, shared)
+        }
+    }
+}
+
+fn Html.agent_table(mut h: Html, v: View, tools: Vec<Tool>, shared: Option<SharedState>) {
+    h.within("div", "table-scroll agents-table") { h =>
+        h.within("table", "stack") { h =>
+            h.element("thead", []) { h =>
+                h.element("tr", []) { h =>
+                    for title in ["Agent", "Kind", "Notes", "Managed by Agent Hub", "Computer control"] {
+                        h.leaf("th", "", title)
+                    }
+                }
+            }
+            h.element("tbody", []) { h =>
+                for tool in tools {
+                    h.element("tr", []) { h => h.agent_cells(v, tool, computer_control(shared, tool.id)) }
+                }
+            }
+        }
+    }
+}
+
+fn Html.agent_cells(mut h: Html, v: View, tool: Tool, control: str) {
+    h.element("td", []) { h =>
+        h.within("div", "agent-name") { h =>
+            h.tool_icon(.Some(tool.clone()), 20)
+            h.element("h3", []) { h =>
+                let place = address("/agents/view", [("id", tool.id.clone()), ("back", v.visit.here())])
+                h.element("a", [("class", "row-link"), ("href", move place)]) { h => h.text(tool.name) }
+            }
+        }
+    }
+    h.cell("", "Kind") { h => h.text(tool.kind) }
+    h.cell("", "Notes") { h => h.text(tool.note) }
+    h.cell("", "Managed by Agent Hub") { h =>
+        if tool.capabilities.is_empty() {
+            h.leaf("span", "muted", "No adapter yet")
+        } else {
+            h.text(std.text.join([capability_name(id) for id in tool.capabilities], ", "))
+        }
+    }
+    h.cell(if control == "On" { "" } else { "muted" }, "Computer control") { h => h.text(control) }
+}
+
+fn Hub.agent(hub: Hub, v: View, id: str) -> http.Response needs { Host } fails { Failure } {
+    let .Some(tool) = v.tool(id) else { fail Failure { message: "Agent Hub does not know this agent.", missing: true } }
+    let control = computer_control((try hub.shared()).ok(), id)
+    v.task("/agents", "", tool.name, tool.note, v.visit.here()) { h =>
+        h.within("div", "badge-row") { h =>
+            h.badge("", if tool.installed { "Installed locally" } else { "Not detected locally" })
+            h.badge("", tool.kind)
+            if !tool.subscription.is_empty() {
+                h.badge("", tool.subscription)
+            }
+            h.badge("", "Computer control: $control")
+        }
+        h.leaf("h2", "dialog-subheading", "Managed by Agent Hub")
+        h.within("div", "capability-list") { h =>
+            for capability in tool.capabilities {
+                h.element("span", []) { h => h.label("check", capability_name(capability)) }
+            }
+            if tool.capabilities.is_empty() {
+                h.leaf("p", "", "Nothing yet. Configure this tool in its own app.")
+            }
+        }
+        h.within("div", "dialog-actions") { h =>
+            h.outside_link("external-button", tool.url) { h =>
+                h.text("Open docs")
+                h.icon("external-link", 15)
+            }
+        }
+    }
+}

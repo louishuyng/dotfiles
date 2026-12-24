@@ -1,0 +1,143 @@
+/// The forms for one server or hook, and the review of a change to the shared setup.
+namespace hub
+
+/// The form of a server as the page opens it. An empty name starts a new one.
+fn server_form(state: SharedState, name: str) -> Form fails { Failure } {
+    let servers = state.value.child("servers")
+    if !name.is_empty() && !servers.has(name) {
+        fail Failure { message: "This server is no longer shared.", missing: true }
+    }
+    let draft = if name.is_empty() { NEW_SERVER.clone() } else { servers.value(name).pretty() }
+    Form { fields: [("change", "server"), ("revision", state.revision.clone()), ("original", name.clone()), ("name", name.clone()), ("draft", move draft)] }
+}
+
+fn hook_form(state: SharedState, id: str) -> Form fails { Failure } {
+    let hook = hook_named(state.value, id)
+    if !id.is_empty() && hook.len() == 0 {
+        fail Failure { message: "This hook is no longer shared.", missing: true }
+    }
+    let is_command = hook.has("command")
+    Form { fields: [
+        ("change", "hook"), ("revision", state.revision.clone()), ("original", id.clone()), ("name", id.clone()), ("type", hook_type(hook))
+        ("text", hook.text("text")), ("skill", hook.text("skill")), ("command", hook.text("command")), ("event", if is_command { hook.text("event") } else { "afterTool" })
+    ] }
+}
+
+/// The editor a form came from, filled with what it holds.
+fn View.setup_editor(v: View, state: SharedState, form: Form) -> http.Response {
+    let is_new = form.option("original").is_empty()
+    let back = v.visit.here()
+    let is_hook = section_of_change(form) == "/hooks"
+    let title = if is_hook {
+        if is_new { "Add shared hook" } else { "Edit shared hook" }
+    } else {
+        if is_new { "Add MCP server" } else { "Edit MCP server" }
+    }
+    let description = if is_hook {
+        "Context text, a shared skill reference, or a native command. Agents can opt out individually."
+    } else {
+        "Use type \"stdio\" with command, args, and env, or \"http\" with url and headers."
+    }
+    v.task(section_of_change(form), "editor-dialog", title, description, back) { h =>
+        h.form(v, "form", "/setup/review") { h =>
+            for name in ["change", "revision", "original"] {
+                h.hidden(name, form.option(name))
+            }
+            if is_hook {
+                h.hook_fields(state, form)
+            } else {
+                h.server_fields(form)
+            }
+            h.within("div", "dialog-actions") { h =>
+                h.link_button("", back, "", "Cancel")
+                h.submit("btn-primary", "git-compare-arrows", "Review changes")
+            }
+        }
+    }
+}
+
+fn Html.name_field(mut h: Html, label: str, value: str, example: str) {
+    h.element("label", []) { h =>
+        h.text(label)
+        h.single("input", [("class", "input"), ("name", "name"), ("value", value.clone()), ("maxlength", "80"), ("placeholder", example.clone()), ("required", ""), ("autocomplete", "off")])
+    }
+}
+
+fn Html.server_fields(mut h: Html, form: Form) {
+    h.name_field("Server name", form.option("name"), "")
+    h.element("label", []) { h =>
+        h.text("Configuration (JSON)")
+        h.text_area([("name", "draft"), ("class", "code-editor"), ("rows", "12"), ("spellcheck", "false")], plain_lines(form.option("draft")))
+    }
+}
+
+/// Every type has its fields on the page; the style shows those of the chosen one.
+fn Html.hook_fields(mut h: Html, state: SharedState, form: Form) {
+    let existing = hook_named(state.value, form.option("original"))
+    h.name_field("Hook name", form.option("name"), "my-hook")
+    h.element("label", []) { h =>
+        h.text("Hook type")
+        let types: Vec<(str, str)> = [("text", "Context text"), ("skill", "Skill reference"), ("command", "Command")]
+        if existing.has("context") {
+            types.push(("preset", "Existing shared source"))
+        }
+        h.element("select", [("name", "type"), ("class", "hook-type")]) { h => h.options(form.option("type"), types) }
+    }
+    h.within("label", "for-text") { h =>
+        h.text("Context text")
+        h.text_area([("name", "text"), ("rows", "8"), ("placeholder", "Instructions to add to the agent’s context…")], plain_lines(form.option("text")))
+        h.leaf("small", "", "Loaded into new sessions. No command runs.")
+    }
+    h.within("label", "for-skill") { h =>
+        h.text("Shared skill")
+        let skills: Vec<(str, str)> = [("", "Choose a shared skill")]
+        for skill in state.skills {
+            skills.push((skill.name.clone(), skill.name.clone()))
+        }
+        h.element("select", [("name", "skill")]) { h => h.options(form.option("skill"), skills) }
+        h.leaf("small", "", "Loads the current SKILL.md text at session start. Its scripts do not run.")
+    }
+    h.within("label", "for-command") { h =>
+        h.text("Event")
+        h.element("select", [("name", "event")]) { h => h.options(form.option("event"), events()) }
+    }
+    h.within("label", "for-command") { h =>
+        h.text("Command")
+        h.text_area([("name", "command"), ("rows", "4"), ("placeholder", "/absolute/path/to/hook-script")], plain_lines(form.option("command")))
+        h.leaf("small", "", "Runs in each agent’s native hook runtime and receives that agent’s event JSON.")
+    }
+    if existing.has("context") {
+        h.leaf("p", "muted for-preset", "Uses the ${hook_name(existing)} source. Expand the hook and choose Edit context to change its instructions.")
+    }
+}
+
+/// What a change does, when the reader did not type it.
+fn change_question(state: SharedState, form: Form) -> str {
+    let id = form.option("id")
+    match form.option("change") {
+        "hook-remove" => "Remove the shared hook “${hook_name(hook_named(state.value, id))}” from every agent?"
+        "server-remove" => "Remove the shared MCP server “$id” from every agent?"
+        _ => "Saving writes these changes to every supported detected agent."
+    }
+}
+
+fn View.review_setup(v: View, state: SharedState, form: Form, next: Object) -> http.Response {
+    let is_changed = !next.same(state.value)
+    v.task(section_of_change(form), "editor-dialog", "Review changes", change_question(state, form), v.visit.here()) { h =>
+        h.difference("Shared setup changes", state.value.pretty(), next.pretty())
+        h.form(v, "dialog-actions", "/setup/save") { h =>
+            for name in change_fields() {
+                if form.has(name) {
+                    h.hidden(name, form.option(name))
+                }
+            }
+            h.link_button("", v.visit.here(), "", "Cancel")
+            if is_edit(form) {
+                h.submit_to("", "/setup/edit", "Back to editor")
+            }
+            if is_changed {
+                h.submit("btn-primary", "git-compare-arrows", "Save & sync")
+            }
+        }
+    }
+}

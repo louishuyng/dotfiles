@@ -76,7 +76,7 @@ func TestBytesThatAreNotTextAreLeftAlone(t *testing.T) {
 	}
 }
 
-// The web server refuses an encoded slash inside a path, although it could name a page file, and a
+// The web server refuses an encoded slash inside a path, although it could name a file, and a
 // broken escape in a query.
 func TestUnclearAddressesAreRefused(t *testing.T) {
 	if expected == actual {
@@ -85,10 +85,10 @@ func TestUnclearAddressesAreRefused(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, actual, fixtureTime)
 	defer w.wipe()
-	w.put(w.ai("agent-hub/dist/assets/app.js"), "script")
+	w.put(w.ai("agent-hub/public/icons/a.svg"), "<svg/>")
 	w.serve()
 	defer w.stop()
-	for _, path := range []string{"/assets%2Fapp.js", "/api/usage?days=%zz&to=2026-10-14"} {
+	for _, path := range []string{"/icons%2Fa.svg", "/api/usage?days=%zz&to=2026-10-14"} {
 		if answer := w.get(path); answer.status != http.StatusBadRequest {
 			t.Errorf("%s answered %d", path, answer.status)
 		}

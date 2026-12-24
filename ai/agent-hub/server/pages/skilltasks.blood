@@ -1,0 +1,74 @@
+/// Creating a skill, and reviewing the links to the shared library.
+namespace hub
+
+/// `typed` holds what was entered before, after a refusal.
+fn View.new_skill(v: View, typed: Form) -> http.Response {
+    let library = v.page.state.library.name.clone()
+    let back = v.visit.here()
+    v.task("/skills", "", "Create a shared skill", "Adds a folder with a SKILL.md to $library; it is exported to agents automatically.", back) { h =>
+        h.form(v, "form", "/skills/create") { h =>
+            h.element("label", []) { h =>
+                h.text("Skill name")
+                h.single("input", [
+                    ("class", "input"), ("name", "name"), ("value", typed.option("name")), ("placeholder", "review-changes")
+                    ("pattern", "[a-z0-9]+(-[a-z0-9]+)*"), ("maxlength", "80"), ("required", ""), ("autocomplete", "off")
+                ])
+                h.leaf("small", "", "Lowercase words separated by hyphens.")
+            }
+            h.element("label", []) { h =>
+                h.text("Description")
+                h.single("input", [("class", "input"), ("name", "description"), ("value", typed.option("description")), ("required", ""), ("autocomplete", "off")])
+                h.leaf("small", "", "Agents use this to decide when the skill applies.")
+            }
+            h.element("label", []) { h =>
+                h.text("Instructions")
+                let attributes = [("name", "content"), ("rows", "8"), ("required", ""), ("placeholder", "Explain when to use this skill and what the agent should do.")]
+                h.text_area(attributes, typed.option("content"))
+            }
+            h.within("div", "dialog-actions") { h =>
+                h.link_button("", back, "", "Cancel")
+                h.submit("btn-primary", "plus", "Create skill")
+            }
+        }
+    }
+}
+
+/// Browsers drop one line end after the opening tag, so the text gets one of its own.
+fn Html.text_area(mut h: Html, attributes: [(str, str)], text: str) {
+    h.element("textarea", attributes) { h =>
+        h.text("\n")
+        h.text(text)
+    }
+}
+
+fn View.review_sync(v: View, plan: SyncPreview) -> http.Response {
+    let back = v.visit.here()
+    let description = "Links point at the ${v.page.state.library.name} source folders. Conflicting native files are preserved."
+    v.task("/skills", "sync-dialog", "Review shared skill sync", description, back) { h =>
+        h.within("div", "sync-changes") { h =>
+            for change in plan.changes {
+                h.element("div", []) { h =>
+                    h.badge("", change.action)
+                    h.element("span", []) { h =>
+                        h.leaf("strong", "", v.tool_name(change.target))
+                        h.path_code(change.path)
+                        h.leaf("small", "", "Source: ${change.source}")
+                    }
+                }
+            }
+            if plan.changes.is_empty() {
+                h.empty("circle-help", "No file changes needed. Check the per-agent results for runtime limitations.")
+            }
+        }
+        for warning in plan.warnings {
+            h.leaf("p", "notice warning", warning)
+        }
+        h.form(v, "dialog-actions", "/skills/sync/apply") { h =>
+            h.hidden("revision", plan.revision)
+            h.link_button("", back, "", "Cancel")
+            if !plan.changes.is_empty() {
+                h.submit("btn-primary", "refresh-cw", "Apply sync")
+            }
+        }
+    }
+}

@@ -1,5 +1,5 @@
 /// The application: everything a page or a request can ask for, with the locks it needs.
-/// It returns typed values; `web` turns them into JSON.
+/// It returns typed values; `web` turns them into JSON, and `pages` into HTML.
 namespace hub
 
 struct Hub {
@@ -13,7 +13,12 @@ struct Hub {
     vendors: Vendors
     service: Service
     token: str
-    dist: str
+    /// Outcomes of actions, each waiting for the page that shows it.
+    notices: std.sync.Mutex<Vec<(str, str)>>
+    /// The folder with the style, fonts and icons.
+    files: str
+    /// Changes when the style or the icons change.
+    version: str
 }
 
 /// The last failure at start and of the maintenance, shown on the page.
@@ -51,10 +56,14 @@ fn open_hub(home: str, root: str, data: str) -> Hub needs { Host } fails { Failu
     if (try config.apply_all()) is .Err(problem) {
         warnings.startup = problem.message.clone()
     }
+    let files = path_join(config.root, "ai/agent-hub/public")
+    let look = "${read_or(path_join(files, "hub.css"), "") ?? ""}${read_or(path_join(files, "icons.svg"), "") ?? ""}"
     Hub {
+        version: sha256_hex(look)[..12].clone()
+        files: move files
+        notices: std.sync.Mutex.new([])
         vendors: open_vendors(config.home, config.root, config.data)
         service: Service { home: config.home.clone(), root: config.root.clone(), data: config.data.clone() }
-        dist: path_join(config.root, "ai/agent-hub/dist")
         usage: std.sync.Mutex.new(UsageIndex { home: config.home.clone(), cache: path_join(config.data, "cache") })
         config: std.sync.Mutex.new(move config)
         stages: std.sync.Mutex.new([])
@@ -64,7 +73,7 @@ fn open_hub(home: str, root: str, data: str) -> Hub needs { Host } fails { Failu
 }
 
 fn close_hub(move hub: Hub) needs { Host } {
-    let Hub { config, stages, warnings, usage, .. } = move hub
+    let Hub { config, stages, warnings, usage, notices, .. } = move hub
     close_config(std.sync.Mutex.into_inner(move config))
     let left = std.sync.Mutex.into_inner(move stages)
     for stage in left {
@@ -72,6 +81,7 @@ fn close_hub(move hub: Hub) needs { Host } {
     }
     let _ = std.sync.Mutex.into_inner(move warnings)
     let _ = std.sync.Mutex.into_inner(move usage)
+    let _ = std.sync.Mutex.into_inner(move notices)
 }
 
 fn Config.apply_all(mut c: Config) needs { Host } fails { Failure } {

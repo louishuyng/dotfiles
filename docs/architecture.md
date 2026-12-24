@@ -134,8 +134,7 @@ location:
 | `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, formatting and parsing |
 | `barkit` | `(cd blood/barkit && blood pkg fetch && blood check barkit barkit.wifiscan && blood test)` | Types, ownership and parsing |
 | App switcher | `(cd desktop/appswitcher && cargo clippy && cargo test)` | Lints, themes and fuzzy search |
-| Agent Hub server | `(cd ai/agent-hub/server && blood pkg fetch && blood check hub && blood test)`, then `go -C tests/agenthub test .` | Config edits, sync, usage, hooks, and the HTTP API, on temporary homes |
-| Agent Hub UI | `(cd ai/agent-hub && npm run build)` | Types and the production build |
+| Agent Hub | `(cd ai/agent-hub/server && blood pkg fetch && blood check hub && blood test)`, then `go -C tests/agenthub test .` | Config edits, sync, usage, hooks, the HTTP API, and the pages with their forms, on temporary homes |
 | Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The shared-hook adapters |
 | `dotbin` commands | `(cd tests/dotbin && go test .)` | The installed binary: tmux agents and projects, playzones, popups, `scripts/`, `raycast/` |
 | Languages | `go run tests/languages/languages.go` | Every file is in a language the [rule](#languages) allows; prints the shares |

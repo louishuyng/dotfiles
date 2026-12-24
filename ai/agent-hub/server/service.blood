@@ -206,8 +206,8 @@ fn Service.install_system_proxy(s: Service, portless: Portless, replace: bool) n
 }
 
 fn Service.install(s: Service, is_clean: bool, replace_proxy: bool) needs { Host, std.sys.Stdio } fails { Failure } {
-    if !exists(path_join(s.app(), "dist/index.html")) {
-        fail refusal("Run npm run build in ai/agent-hub before installing the service.")
+    if !exists(path_join(s.app(), "public/hub.css")) {
+        fail refusal("The page files are missing from ai/agent-hub/public. Restore them before installing the service.")
     }
     let binary = path_join(s.home, BINARY_PATH)
     if !exists(binary) {

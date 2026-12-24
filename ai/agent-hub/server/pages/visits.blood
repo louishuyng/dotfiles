@@ -1,0 +1,137 @@
+/// Finds the page for an address.
+namespace hub
+
+const MAX_NOTICES: u64 = 32
+
+/// Keeps the outcome of an action for the page that follows it, and returns the key to it. The
+/// address holds only the key, so a link cannot make the page say anything.
+fn Hub.leave_notice(hub: Hub, message: str) -> str needs { Host } fails { Failure } {
+    let key = random_hex(8)?
+    hub.notices.with({ mut notices =>
+        notices.push((key.clone(), message.clone()))
+        if notices.len() > MAX_NOTICES {
+            let _ = try notices.remove(0)
+        }
+    })
+    move key
+}
+
+fn Hub.take_notice(hub: Hub, key: str) -> str {
+    hub.notices.with({ mut notices =>
+        let found = notices.find_index({ notice => notice.0 == key })
+        if found is .Some(at) {
+            let message = notices[at].1.clone()
+            let _ = try notices.remove(at)
+            message
+        } else {
+            ""
+        }
+    })
+}
+
+fn Hub.view(hub: Hub, move visit: Visit) -> View needs { Host } fails { Failure } {
+    View { page: hub.page()?, version: hub.version.clone(), visit: move visit }
+}
+
+/// The page a task returns to, with its filters and message.
+fn visit_at(place: str, theme: str) -> Visit {
+    let end = place.skip_bytes(0, { c => c != '?' })
+    let query = if end < place.len() { query_pairs(place[end + 1..].clone()) } else { [] }
+    Visit { path: place[..end].clone(), query: move query, theme: theme.clone() }
+}
+
+/// Answers a GET request, or .None when no page has this address.
+fn Hub.visit(hub: Hub, path: str, req: http.Request) -> Option<http.Response> needs { Host, std.tasks.Tasks } {
+    if !is_page(path) && !is_task(path) {
+        return .None
+    }
+    let theme = chosen_theme(req)
+    let query = query_pairs(std.text.from_utf8_lossy(req.query()))
+    let notice = hub.take_notice(query_text(query, "notice"))
+    let result = if is_page(path) {
+        try {
+            let v = hub.view(Visit { path: path.clone(), query: move query, theme: theme.clone(), notice: move notice })?
+            hub.section(v)?
+        }
+    } else {
+        try {
+            let v = hub.view(task_visit(path, query, theme, notice))?
+            hub.task(path, v, query)?
+        }
+    }
+    .Some(match move result {
+        .Ok(reply) => reply
+        .Err(problem) => message_page(if problem.missing { 404 } else { 400 }, hub.version, theme, "This page could not be opened", problem.message)
+    })
+}
+
+/// The pages of the navigation.
+fn Hub.section(hub: Hub, v: View) -> http.Response needs { Host, std.tasks.Tasks } fails { Failure } {
+    match v.visit.path {
+        "/" => hub.dashboard(v)
+        "/agents" => hub.agents(v)
+        "/skills" => v.skills()
+        "/hooks" => v.hooks(hub.shared()?)
+        "/setup" => v.servers(hub.shared()?)
+        "/plugins" => hub.plugin_page(v)
+        _ => v.instructions("")
+    }
+}
+
+fn is_task(path: str) -> bool {
+    match path {
+        "/agents/view" | "/skills/new" | "/hooks/hook" | "/setup/server" | "/plugins/vendor" | "/document" => true
+        _ => false
+    }
+}
+
+fn task_visit(path: str, query: Vec<(str, str)>, theme: str, notice: str) -> Visit {
+    let back = query_text(query, "back")
+    let section = if path == "/document" { section_of_document(query_text(query, "id")) } else { "/${path[1..path.len() - base_name(path).len() - 1]}" }
+    let visit = visit_at(if back.is_empty() { move section } else { return_address(back) }, theme)
+    visit.notice = notice.clone()
+    move visit
+}
+
+fn Hub.task(hub: Hub, path: str, v: View, query: Vec<(str, str)>) -> http.Response needs { Host } fails { Failure } {
+    match path {
+        "/agents/view" => hub.agent(v, query_text(query, "id"))?
+        "/skills/new" => v.new_skill(Form { fields: [] })
+        "/hooks/hook" => {
+            let state = hub.shared()?
+            v.setup_editor(state, hook_form(state, query_text(query, "id"))?)
+        }
+        "/setup/server" => {
+            let state = hub.shared()?
+            v.setup_editor(state, server_form(state, query_text(query, "name"))?)
+        }
+        "/plugins/vendor" => {
+            let vendor = hub.vendor(query_text(query, "name"))?
+            v.vendor_update(vendor, vendor.ref, .None)
+        }
+        _ => {
+            let file = hub.open_document(query_text(query, "id"))?
+            v.editor(file, Draft { id: file.id.clone(), revision: file.revision.clone(), content: file.content.clone() })
+        }
+    }
+}
+
+fn Hub.vendor(hub: Hub, name: str) -> Vendor needs { Host } fails { Failure } {
+    let .Some(vendor) = hub.vendors.list()?.find({ vendor => vendor.name == name }) else {
+        fail Failure { message: "Choose a vendored plugin.", missing: true }
+    }
+    move vendor
+}
+
+fn Hub.plugin_page(hub: Hub, v: View) -> http.Response needs { Host } {
+    match try hub.vendors.list() {
+        .Ok(vendors) => v.plugins(vendors, "")
+        .Err(problem) => v.plugins([], problem.message)
+    }
+}
+
+test "a task returns to its own page unless told otherwise" {
+    assert task_visit("/skills/new", [], "", "").path == "/skills"
+    assert task_visit("/plugins/vendor", [("back", "/plugins?q=a")], "", "").here() == "/plugins?q=a"
+    assert task_visit("/document", [("id", "hook-context:x"), ("back", "//evil.test")], "", "").path == "/"
+}

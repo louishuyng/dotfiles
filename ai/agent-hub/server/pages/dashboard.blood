@@ -1,0 +1,242 @@
+/// Recorded activity: totals, the sessions behind them, and tokens over time.
+namespace hub
+
+const PAGE_SIZE: u64 = 20
+const EVERYTHING: str = "all"
+
+/// The choices in the toolbar of the dashboard.
+struct Filters {
+    days: str
+    from: str
+    to: str
+    agent: str
+    model: str
+    project: str
+    is_weekly: bool
+    page: u64
+}
+
+fn or_everything(text: str) -> str {
+    first_text(text, EVERYTHING)
+}
+
+fn filters_of(visit: Visit) -> Filters {
+    let days = visit.filter("days")
+    let agent = or_everything(visit.filter("agent"))
+    let is_custom = days == "custom"
+    let filters = Filters {
+        days: if is_custom || days == "1" || days == "30" { move days } else { "7" }
+        from: if is_custom { visit.filter("from") } else { "" }
+        to: if is_custom { visit.filter("to") } else { "" }
+        model: or_everything(visit.filter("model"))
+        project: or_everything(visit.filter("project"))
+        is_weekly: visit.filter("interval") == "weekly"
+        page: std.num.clamp(std.num.parse_u64(visit.filter("page")) ?? 1, 1, 1_000_000)
+        agent: move agent
+    }
+    // Models and projects belong to an agent, so a new agent starts without them.
+    let shown = visit.filter("shown")
+    if !shown.is_empty() && shown != filters.agent {
+        filters.model = EVERYTHING.clone()
+        filters.project = EVERYTHING.clone()
+    }
+    move filters
+}
+
+fn unless_everything(text: str) -> str {
+    if text == EVERYTHING { "" } else { text.clone() }
+}
+
+fn Filters.address(f: Filters) -> str {
+    address("/", [
+        ("days", if f.days == "7" { "" } else { f.days.clone() }), ("from", f.from.clone()), ("to", f.to.clone())
+        ("agent", unless_everything(f.agent)), ("model", unless_everything(f.model)), ("project", unless_everything(f.project))
+        ("interval", if f.is_weekly { "weekly" } else { "" }), ("page", if f.page == 1 { "" } else { "${f.page}" })
+    ])
+}
+
+fn Filters.for_days(f: Filters, days: str) -> str {
+    let next = f.clone()
+    next.days = days.clone()
+    next.from = ""
+    next.to = ""
+    next.page = 1
+    next.address()
+}
+
+fn Filters.for_page(f: Filters, page: u64) -> str {
+    let next = f.clone()
+    next.page = page
+    "${next.address()}#sessions"
+}
+
+fn Filters.for_interval(f: Filters, is_weekly: bool) -> str {
+    let next = f.clone()
+    next.is_weekly = is_weekly
+    "${next.address()}#usage"
+}
+
+fn Filters.query(f: Filters) -> Vec<(str, str)> {
+    let is_range = !f.from.is_empty() && !f.to.is_empty()
+    [
+        ("days", if f.days == "custom" { "30" } else { f.days.clone() })
+        ("from", if is_range { f.from.clone() } else { "" }), ("to", if is_range { f.to.clone() } else { "" })
+        ("agent", f.agent.clone()), ("model", f.model.clone()), ("project", f.project.clone())
+    ]
+}
+
+fn Hub.dashboard(hub: Hub, v: View) -> http.Response needs { Host, std.tasks.Tasks } {
+    let filters = filters_of(v.visit)
+    let problem = ""
+    let usage: Option<UsageReport> = .None
+    match try hub.usage_report(filters.query()) {
+        .Ok(report) => usage = .Some(report.clone())
+        .Err(failure) => problem = failure.message.clone()
+    }
+    let shown = usage.clone() ?? empty_report()
+    v.show() { h =>
+        h.usage_filters(v, filters, shown)
+        h.problem(problem)
+        h.metrics(shown, usage is .Some(_))
+        h.sessions(v, filters, shown)
+        h.within("section", "panel seams") { h =>
+            h.usage_chart(v, filters, shown)
+            h.token_breakdown(shown.summary)
+        }
+        h.notes("data-notes", "Usage data notes", shown.warnings)
+    }
+}
+
+fn empty_report() -> UsageReport {
+    UsageReport { summary: UsageSummary { totals: no_totals() }, daily: [], weekly: [], models: [], projects: [], warnings: [], timezone: "local time", refreshed_at: "" }
+}
+
+fn Html.usage_filters(mut h: Html, v: View, filters: Filters, usage: UsageReport) {
+    h.element("form", [("class", "toolbar"), ("method", "get"), ("action", "/")]) { h =>
+        let ranges: Vec<(str, str)> = [("1", "Today"), ("7", "7 days"), ("30", "30 days"), ("custom", "Custom")]
+        h.segments("segmented", "Date range", [(filters.for_days(range.0), range.1.clone(), range.0 == filters.days) for range in ranges])
+        h.hidden("days", filters.days)
+        h.hidden("shown", filters.agent)
+        if filters.is_weekly {
+            h.hidden("interval", "weekly")
+        }
+        if filters.days == "custom" {
+            h.date_fields(filters, usage.daily)
+        }
+        h.within("div", "toolbar-end") { h =>
+            let agents: Vec<(str, str)> = [(EVERYTHING.clone(), "All agents")]
+            for tool in v.page.state.tools {
+                if tool.capabilities.contains("usage") {
+                    agents.push((tool.id.clone(), tool.name.clone()))
+                }
+            }
+            let models: Vec<(str, str)> = [(EVERYTHING.clone(), "All models")]
+            for model in usage.models {
+                models.push((model.clone(), model.clone()))
+            }
+            let projects: Vec<(str, str)> = [(EVERYTHING.clone(), "All projects")]
+            for project in usage.projects {
+                projects.push((project.clone(), home_short(project)))
+            }
+            h.select("agent", "Agent", filters.agent, agents)
+            h.select("model", "Model", filters.model, models)
+            h.select("project", "Project", filters.project, projects)
+            h.submit("btn-sm", "", "Apply")
+        }
+    }
+}
+
+/// Starts with the period on the page, so a reader changes only one end.
+fn Html.date_fields(mut h: Html, filters: Filters, days: Vec<DayRow>) {
+    let first = if days.is_empty() { "" } else { days[0].date.clone() }
+    let last = if days.is_empty() { "" } else { days[days.len() - 1].date.clone() }
+    h.within("div", "custom-dates") { h =>
+        for (name, label, value) in [("from", "From", first_text(filters.from, first)), ("to", "To", first_text(filters.to, last))] {
+            h.element("label", []) { h =>
+                h.text(label)
+                h.single("input", [("type", "date"), ("class", "input"), ("name", name.clone()), ("value", value.clone()), ("required", "")])
+            }
+        }
+    }
+}
+
+/// Input that no cache answered.
+fn Tokens.uncached(tokens: Tokens) -> f64 {
+    larger(0.0, tokens.input - tokens.cache_read - tokens.cache_write)
+}
+
+fn Html.metrics(mut h: Html, usage: UsageReport, is_known: bool) {
+    let summary = usage.summary.clone()
+    let totals = summary.totals.clone()
+    let tokens = totals.tokens.clone()
+    let cached = tokens.cache_read + tokens.cache_write
+    let share = (100.0 * summary.cost_coverage.to_f64() / larger(1.0, summary.sessions.to_f64()))
+    let (cost, cost_detail) = if totals.cost is .Some(value) {
+        (money_text(value, 2), "${fixed_text(share, 0)}% of sessions record cost")
+    } else {
+        ("", "Subscriptions do not expose spend")
+    }
+    let rows: Vec<(str, str, str)> = [
+        ("Total tokens", count_text(summary.tokens), if is_known { "${count_text(tokens.uncached())} uncached, ${count_text(cached)} cached" } else { "Input and output, including cached input" })
+        ("Sessions", whole_text(summary.sessions), "${summary.active_days} active days in range")
+        ("Tool calls", count_text(totals.tool_calls), "${count_text(totals.turns)} turns, ${count_text(totals.errors)} errors")
+        ("Recorded cost", move cost, move cost_detail)
+    ]
+    h.within("dl", "stat-row") { h =>
+        for row in rows {
+            let is_shown = is_known && !row.1.is_empty()
+            h.within("div", "stat") { h =>
+                h.leaf("dt", "", row.0)
+                h.element("dd", []) { h =>
+                    h.leaf("strong", if is_shown { "figure" } else { "figure unavailable" }, if is_shown { row.1.clone() } else { "Unavailable" })
+                }
+                h.leaf("dd", "stat-detail", row.2)
+            }
+        }
+    }
+}
+
+fn Html.token_breakdown(mut h: Html, summary: UsageSummary) {
+    let tokens = summary.totals.tokens.clone()
+    let parts: Vec<(str, f64, str)> = [
+        ("Uncached input", tokens.uncached(), "series-1"), ("Output", tokens.output, "series-3")
+        ("Cache read", tokens.cache_read, "series-2"), ("Cache write", tokens.cache_write, "series-4")
+    ]
+    h.element("div", []) { h =>
+        h.panel_heading("Token breakdown", "", "Cumulative for this range")
+        h.within("div", "token-total") { h =>
+            h.leaf("strong", "", count_text(summary.tokens))
+            h.leaf("span", "", "tokens")
+        }
+        h.token_stack(parts)
+        h.within("div", "token-list") { h =>
+            for part in parts {
+                h.element("div", []) { h =>
+                    h.element("span", []) { h =>
+                        h.leaf("i", part.2, "")
+                        h.text(part.0)
+                    }
+                    h.leaf("strong", "", count_text(part.1))
+                }
+            }
+        }
+        h.leaf("div", "panel-footer", "Reasoning: ${count_text(tokens.reasoning)} tokens, ${count_text(summary.totals.compactions)} compactions")
+    }
+}
+
+fn read_filters(query: str) -> Filters {
+    filters_of(Visit { path: "/", query: query_pairs(query) })
+}
+
+test "filters read an address and write it again" {
+    for text in ["/", "/?days=30&agent=claude&model=m%201&interval=weekly&page=3", "/?days=custom&from=2026-01-01&to=2026-01-02"] {
+        assert read_filters(text.strip_prefix("/?") ?? "").address() == text
+    }
+    assert read_filters("days=9&page=0&from=x").address() == "/" && read_filters("page=x").page == 1
+    assert read_filters("page=3").for_days("1") == "/?days=1"
+}
+
+test "another agent starts without the old model and project" {
+    assert read_filters("shown=claude&agent=codex&model=opus&project=p").address() == "/?agent=codex"
+    assert read_filters("shown=claude&agent=claude&model=opus").address() == "/?agent=claude&model=opus"
+}

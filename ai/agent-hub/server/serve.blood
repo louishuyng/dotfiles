@@ -3,6 +3,9 @@ namespace hub
 
 const READ_ROUTE: u32 = 1
 const ACT_ROUTE: u32 = 2
+const HOME_ROUTE: u32 = 3
+const PAGE_ROUTE: u32 = 4
+const FORM_ROUTE: u32 = 5
 const WORKERS: u64 = 8
 const MAX_WAITING: u64 = 256
 const MAX_REPLY: u64 = 268435456
@@ -15,6 +18,9 @@ layer Site(hub: Hub): http.Exchange needs { Host, std.tasks.Tasks } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add_with_plan(.Get, "/api/*path", READ_ROUTE, .Worker { max_bytes: .Some(2 * MAX_BODY) })?
         b.add_with_plan(.Post, "/api/*path", ACT_ROUTE, .Worker { max_bytes: .Some(2 * MAX_BODY) })?
+        b.add_with_plan(.Get, "/", HOME_ROUTE, .Worker { max_bytes: .Some(2 * MAX_BODY) })?
+        b.add_with_plan(.Get, "/*path", PAGE_ROUTE, .Worker { max_bytes: .Some(2 * MAX_BODY) })?
+        b.add_with_plan(.Post, "/*path", FORM_ROUTE, .Worker { max_bytes: .Some(2 * MAX_BODY) })?
     }
 
     fn check_head(_meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
@@ -26,8 +32,11 @@ layer Site(hub: Hub): http.Exchange needs { Host, std.tasks.Tasks } {
     }
 
     fn on_send(_meta: http.RequestMeta, mut head: http.ResponseHead) {
+        // Pages bring a stricter policy of their own.
         for (name, value) in safety_headers() {
-            head.headers.set(name, value) ?? ()
+            if head.headers.get(name) is .None {
+                head.headers.set(name, value) ?? ()
+            }
         }
     }
 }

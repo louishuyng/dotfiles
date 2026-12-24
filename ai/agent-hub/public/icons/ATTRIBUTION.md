@@ -1,4 +1,10 @@
-# Brand icon sources
+# Icon sources
+
+## Interface icons
+
+[`icons.svg`](../icons.svg) holds shapes from [Lucide](https://lucide.dev) 0.468.0, under ISC. See [LICENSE-lucide.txt](LICENSE-lucide.txt).
+
+## Brand icons
 
 Bundled brand SVGs for Amp, Antigravity, Claude, Cline, Cursor, Gemini, GitHub Copilot, Goose, Grok, Kilo Code, Kiro, OpenAI, OpenCode, Pi, Qwen, Roo Code, and Windsurf come from [`@lobehub/icons-static-svg` 1.95.1](https://www.npmjs.com/package/@lobehub/icons-static-svg), distributed under MIT. See [LICENSE-lobehub.txt](LICENSE-lobehub.txt).
 

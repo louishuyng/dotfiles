@@ -64,6 +64,10 @@ func TestUnknownRoutesAndMethods(t *testing.T) {
 		w.refusedEarly(attempt{method: http.MethodGet, path: "/api/document?id=%zz", host: "localhost"})
 		for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodPatch} {
 			for _, path := range []string{"/api/health", "/", "/missing.js"} {
+				// The new program has a page there; TestEveryPageAnswers asks for it.
+				if method == http.MethodHead && path == "/" {
+					continue
+				}
 				w.send(attempt{method: method, path: path, host: "localhost"})
 			}
 		}
@@ -124,43 +128,5 @@ func TestInvalidGlobalSourceKeepsThePage(t *testing.T) {
 		w.state()
 		w.document("hooks:claude")
 		w.get("/api/shared")
-	})
-}
-
-func TestStaticFilesStayInsideTheBuild(t *testing.T) {
-	compare(t, func(w *world) {
-		for name, content := range map[string]string{
-			"dist/index.html": "page", "dist/assets/app.js": "script", "dist/a.css": "css", "dist/a.svg": "<svg/>", "dist/a.png": "png", "dist/a.woff2": "font",
-			"dist/plain": "plain", "dist/data.json": "{}", "dist/a b.txt": "space", "dist/.hidden": "dot", "secret.txt": "secret", "outside/deep.js": "outside",
-		} {
-			w.put(w.ai("agent-hub/"+name), content)
-		}
-		w.link(w.ai("agent-hub/secret.txt"), w.ai("agent-hub/dist/link.txt"))
-		w.link(w.ai("agent-hub/secret.txt"), w.ai("agent-hub/dist/link"))
-		w.link(w.ai("agent-hub/outside"), w.ai("agent-hub/dist/folder"))
-		w.must(symlink("assets/app.js", w.ai("agent-hub/dist/inner.js")))
-		w.must(symlink("../../secret.txt", w.ai("agent-hub/dist/assets/up.txt")))
-		w.must(symlink("loop", w.ai("agent-hub/dist/loop")))
-		w.serve()
-		for _, path := range []string{
-			"/", "/index.html", "/usage", "/deep/page/route", "/assets", "/assets/", "/assets/app.js", "/assets/app.js?v=1", "/assets/./app.js", "/a.css", "/a.svg", "/a.png", "/a.woff2", "/plain", "/data.json",
-			"/a%20b.txt", "/.hidden", "/missing.js", "/../secret.txt", "/assets/../../secret.txt", "/%2e%2e/secret.txt", "/link.txt", "/link", "/folder/deep.js",
-			"/inner.js", "/assets/up.txt", "/loop", "/loop.js", "/a%5c..%5csecret.txt", "/apix",
-		} {
-			w.get(path)
-		}
-		for _, path := range []string{"/..%2fsecret.txt", "/a%00.js", "/page%zz"} {
-			w.refusedEarly(attempt{method: http.MethodGet, path: path, host: "localhost"})
-		}
-		w.send(attempt{method: http.MethodHead, path: "/assets/app.js", host: "localhost"})
-	})
-}
-
-func TestAMissingBuildIsReported(t *testing.T) {
-	compare(t, func(w *world) {
-		w.serve()
-		w.get("/")
-		w.get("/usage")
-		w.get("/../x")
 	})
 }

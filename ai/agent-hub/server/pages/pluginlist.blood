@@ -1,0 +1,102 @@
+/// The native plugins of each agent.
+namespace hub
+
+/// An element id for a plugin, whose own id can hold any character.
+fn plugin_anchor(tool: str, id: str) -> str {
+    "plugin-${sha256_hex("$tool:$id")[..12]}"
+}
+
+fn View.plugins_of(v: View, tool: Tool, search: str) -> Vec<Plugin> {
+    v.page.state.plugins.filter({ plugin => plugin.tool == tool.id && contains_ignoring_case(plugin.name, search) })
+}
+
+fn View.plugins(v: View, vendors: Vec<Vendor>, problem: str) -> http.Response needs { std.sys.Clock } {
+    let search = v.visit.filter("q")
+    let tools = v.page.state.tools.filter({ tool => tool.capabilities.contains("plugins") })
+    v.show() { h =>
+        if problem.is_empty() {
+            h.vendors(v, vendors)
+        } else {
+            h.problem(problem)
+        }
+        h.element("form", [("class", "toolbar"), ("method", "get"), ("action", "/plugins"), ("role", "search")]) { h =>
+            h.search_field("Search plugins", search)
+            h.submit("btn-sm", "", "Search")
+            h.within("div", "toolbar-end marketplace-links") { h =>
+                for tool in tools {
+                    h.outside_link("", tool.url) { h =>
+                        h.tool_icon(.Some(tool.clone()), 16)
+                        h.text("${tool.name} docs")
+                        h.icon("external-link", 13)
+                    }
+                }
+            }
+        }
+        let shown: u64 = 0
+        for tool in tools {
+            let plugins = v.plugins_of(tool, search)
+            if search.is_empty() || !plugins.is_empty() {
+                h.plugin_group(v, tool, plugins, !search.is_empty())
+                shown += 1
+            }
+        }
+        if shown == 0 {
+            h.empty("circle-help", "No plugin matches this search.")
+        }
+    }
+}
+
+fn Html.plugin_group(mut h: Html, v: View, tool: Tool, plugins: Vec<Plugin>, is_open: bool) {
+    let enabled = plugins.filter({ plugin => plugin.enabled }).len()
+    let attributes: Vec<(str, str)> = [("class", "panel group")]
+    if is_open {
+        attributes.push(("open", ""))
+    }
+    h.element("details", attributes) { h =>
+        h.element("summary", []) { h =>
+            h.colored_icon("chevron-right", 16, "group-chevron")
+            h.within("div", "panel-heading") { h =>
+                h.element("div", []) { h =>
+                    h.within("div", "panel-title") { h =>
+                        h.element("h2", []) { h =>
+                            h.within("span", "tool-heading") { h =>
+                                h.tool_icon(.Some(tool.clone()), 20)
+                                h.text(tool.name)
+                            }
+                        }
+                        h.leaf("span", "badge count-badge", "$enabled/${plugins.len()} enabled")
+                    }
+                    if !plugins.is_empty() && !plugins[0].note.is_empty() {
+                        h.leaf("p", "", plugins[0].note)
+                    }
+                }
+            }
+        }
+        h.within("div", "row-list") { h =>
+            for plugin in plugins {
+                h.element("div", [("class", "row compact"), ("id", plugin_anchor(tool.id, plugin.id))]) { h => h.plugin_row(tool, plugin) }
+            }
+        }
+        if plugins.is_empty() {
+            h.empty("circle-help", "No plugins recorded for ${tool.name}. Install them through its own marketplace.")
+        }
+    }
+}
+
+fn Html.plugin_row(mut h: Html, tool: Tool, plugin: Plugin) {
+    let detail = first_text(plugin.version, plugin.path)
+    h.within("div", "row-copy") { h =>
+        h.leaf("h3", "", plugin.name)
+        if !detail.is_empty() {
+            h.leaf("small", "path", detail)
+        }
+    }
+    if plugin.manageable {
+        h.toggle(plugin.enabled, "Enable ${plugin.name}", "/plugins/toggle", "${plugin.tool}:${plugin.id}")
+        return
+    }
+    h.outside_link("text-button", tool.url) { h =>
+        h.text("Manage in ${tool.name}")
+        h.icon("external-link", 13)
+    }
+}

@@ -1,0 +1,93 @@
+/// Scales values to a chart and draws a smooth line through them.
+namespace hub
+
+const PLOT_WIDTH: f64 = 1000.0
+const PLOT_HEIGHT: f64 = 178.0
+const STEPS: u64 = 4
+
+/// The distance between two grid lines: a round number, so that `STEPS` of them cover `largest`.
+fn grid_step(largest: f64) -> f64 {
+    if !(largest > 0.0) {
+        return 1.0
+    }
+    let rough = largest / STEPS.to_f64()
+    let size = 1.0
+    while size <= rough {
+        size *= 10.0
+    }
+    while size > 1.0 && size / 10.0 > rough {
+        size /= 10.0
+    }
+    let part = size / 20.0
+    larger((rough / part - 1e-9).ceil(), 1.0) * part
+}
+
+fn across(at: u64, count: u64) -> f64 {
+    if count < 2 { PLOT_WIDTH / 2.0 } else { at.to_f64() * PLOT_WIDTH / (count - 1).to_f64() }
+}
+
+fn heights(values: Vec<f64>, top: f64) -> Vec<f64> {
+    [PLOT_HEIGHT - PLOT_HEIGHT * value / top for value in values]
+}
+
+fn sign_of(value: f64) -> f64 {
+    if value < 0.0 { -1.0 } else { 1.0 }
+}
+
+fn smaller(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+/// The slope at each point, limited so the curve never rises above or falls below its neighbours
+/// (Steffen 1990).
+fn slopes(ys: Vec<f64>, gap: f64) -> Vec<f64> {
+    let last = ys.len() - 1
+    let steps: Vec<f64> = [(ys[i + 1] - ys[i]) / gap for i in 0..last]
+    if last == 1 {
+        return [steps[0], steps[0]]
+    }
+    let inner: Vec<f64> = [0.0]
+    for i in 1..last {
+        let (a, b) = (steps[i - 1], steps[i])
+        let limit = smaller(smaller(a.abs(), b.abs()), ((a + b) / 2.0).abs() / 2.0)
+        inner.push((sign_of(a) + sign_of(b)) * limit)
+    }
+    inner.push((3.0 * steps[last - 1] - inner[last - 1]) / 2.0)
+    inner[0] = (3.0 * steps[0] - inner[1]) / 2.0
+    move inner
+}
+
+/// The path through the points. A lone point becomes a line without length, which its round ends show as a dot.
+fn curve(ys: Vec<f64>) -> str {
+    let count = ys.len()
+    if count == 0 {
+        return ""
+    }
+    let path = "M${fixed_text(across(0, count), 1)} ${fixed_text(ys[0], 1)}"
+    if count == 1 {
+        return "${path}h0"
+    }
+    let gap = PLOT_WIDTH / (count - 1).to_f64()
+    let slope = slopes(ys, gap)
+    for i in 1..count {
+        let (from, to) = (across(i - 1, count), across(i, count))
+        let numbers = [from + gap / 3.0, ys[i - 1] + slope[i - 1] * gap / 3.0, to - gap / 3.0, ys[i] - slope[i] * gap / 3.0, to, ys[i]]
+        path.push("C")
+        path.push(std.text.join([fixed_text(number, 1) for number in numbers], " "))
+    }
+    move path
+}
+
+test "grid lines stand at round numbers" {
+    let cases: Vec<(f64, f64)> = [(0.0, 1.0), (std.f64.NAN, 1.0), (4.0, 1.0), (100.0, 25.0), (101.0, 30.0), (1_000_000.0, 250_000.0), (1_234_567.0, 350_000.0)]
+    for (largest, step) in cases {
+        assert (grid_step(largest) - step).abs() < 1e-6
+    }
+}
+
+test "a curve stays between its points" {
+    assert curve([]) == "" && curve([5.0]) == "M500.0 5.0h0"
+    assert curve([0.0, 9.0]) == "M0.0 0.0C333.3 3.0 666.7 6.0 1000.0 9.0"
+    assert curve([100.0, 0.0, 100.0]) == "M0.0 100.0C166.7 50.0 333.3 0.0 500.0 0.0C666.7 0.0 833.3 50.0 1000.0 100.0"
+    assert curve([7.0, 7.0, 7.0]).contains("7.0 500.0 7.0")
+}

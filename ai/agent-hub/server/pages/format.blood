@@ -1,0 +1,150 @@
+/// Numbers, dates and addresses as the pages show them.
+namespace hub
+
+const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// A number with a fixed count of decimals.
+fn fixed_text(value: f64, decimals: u64) -> str {
+    let scale: f64 = 1.0
+    for _ in 0..decimals {
+        scale *= 10.0
+    }
+    let units = (value.abs() * scale + 0.5).floor().to_u64()
+    let sign = if value < 0.0 && units > 0 { "-" } else { "" }
+    let digits = "$units"
+    if decimals == 0 {
+        return "$sign$digits"
+    }
+    if digits.len() <= decimals {
+        digits = "${std.text.repeat("0", decimals + 1 - digits.len())}$digits"
+    }
+    let split = digits.len() - decimals
+    "$sign${digits[..split]}.${digits[split..]}"
+}
+
+/// At most one decimal: 12.5, 3.
+fn short_decimal(value: f64) -> str {
+    let text = fixed_text(value, 1)
+    text.strip_suffix(".0") ?? text
+}
+
+/// 9,999 in full, then 12.3K, 4.5M, 6B.
+fn count_text(value: f64) -> str {
+    if value < 10_000.0 {
+        return group_digits(short_decimal(value)).replace("_", ",")
+    }
+    let scaled = value / 1000.0
+    let unit: u64 = 0
+    let units: [str; 4] = ["K", "M", "B", "T"]
+    while unit < 3 && scaled >= 999.95 {
+        scaled /= 1000.0
+        unit += 1
+    }
+    "${short_decimal(scaled)}${units[unit]}"
+}
+
+fn whole_text(value: u64) -> str {
+    count_text(value.to_f64())
+}
+
+/// A count or, for .None, that nothing recorded it.
+fn known_count(value: Option<f64>) -> str {
+    if value is .Some(number) { count_text(number) } else { "Unavailable" }
+}
+
+fn money_text(value: f64, decimals: u64) -> str {
+    "$$${fixed_text(value, decimals)}"
+}
+
+fn plural(count: u64, one: str, many: str) -> str {
+    if count == 1 { "1 $one" } else { "$count $many" }
+}
+
+/// "Dec 24" for 2026-12-24.
+fn day_label(date: str) -> str {
+    let day = std.time.parse_date(date) catch { std.Malformed { .. } => return date.clone() }
+    label_of(std.time.days_from_civil(day))
+}
+
+fn label_of(day: i64) -> str {
+    let text = date_text(day)
+    if text.len() != 10 {
+        return text
+    }
+    let month = std.num.parse_u64(text[5..7]) ?? 1
+    let number = std.num.parse_u64(text[8..10]) ?? 1
+    "${MONTHS[month - 1]} $number"
+}
+
+/// "Dec 24, 09:48 PM" in the time zone of this Mac.
+fn moment_text(iso: str) -> str needs { std.sys.Clock } {
+    let time = std.time.parse_rfc3339(iso) catch { std.Malformed { .. } => return "an unknown time" }
+    let utc = time.ns.div_floor(1_000_000_000)
+    clock_text(utc + offset_at(utc))
+}
+
+fn clock_text(second: i64) -> str {
+    let minute = (second - second.div_floor(DAY_SECONDS) * DAY_SECONDS) / 60
+    let hour = minute / 60
+    let shown = if hour % 12 == 0 { 12 } else { hour % 12 }
+    let half = if hour < 12 { "AM" } else { "PM" }
+    "${label_of(second.div_floor(DAY_SECONDS))}, ${pad_zero(shown, 2)}:${pad_zero(minute % 60, 2)} $half"
+}
+
+/// The path with the home folder of any user written as ~.
+fn home_short(path: str) -> str {
+    let rest = path.strip_prefix("/Users/") catch { std.NotFound { .. } => return path.clone() }
+    let end = rest.skip_bytes(0, { c => c != '/' })
+    if end == 0 { path.clone() } else { "~${rest[end..]}" }
+}
+
+fn short_id(commit: str) -> str {
+    if commit.is_empty() { "unknown" } else { short_commit(commit, 7) }
+}
+
+/// An address with its parameters. A parameter without a value is left out.
+fn address(path: str, parameters: Vec<(str, str)>) -> str {
+    let out = path.clone()
+    let mark = if path.contains("?") { "&" } else { "?" }
+    for parameter in parameters {
+        if parameter.1.is_empty() {
+            continue
+        }
+        out.push(mark)
+        out.push(parameter.0)
+        out.push("=")
+        std.url.encode_component(mut out, parameter.1)
+        mark = "&"
+    }
+    move out
+}
+
+fn contains_ignoring_case(text: str, part: str) -> bool {
+    text.lower().contains(part.lower())
+}
+
+test "counts are short above ten thousand" {
+    let cases: Vec<(f64, str)> = [
+        (0.0, "0"), (999.0, "999"), (1234.0, "1,234"), (9999.0, "9,999"), (10000.0, "10K"), (12345.0, "12.3K"), (12350.0, "12.4K")
+        (999_949.0, "999.9K"), (999_950.0, "1M"), (1_250_000.0, "1.3M"), (2_000_000_000.0, "2B"), (5e15, "5000T"), (2.5, "2.5")
+    ]
+    for (value, text) in cases {
+        assert count_text(value) == text
+    }
+}
+
+test "decimals are rounded and padded" {
+    assert fixed_text(0.05, 2) == "0.05" && fixed_text(12.345, 1) == "12.3" && fixed_text(-0.4, 0) == "0" && fixed_text(-1.25, 1) == "-1.3"
+    assert money_text(1.5, 2) == "$$1.50" && money_text(0.00004, 4) == "$$0.0000"
+}
+
+test "dates read like a calendar" {
+    assert day_label("2026-12-04") == "Dec 4" && day_label("x") == "x"
+    assert clock_text(0) == "Jan 1, 12:00 AM" && clock_text(45_240) == "Jan 1, 12:34 PM" && clock_text(-60) == "Dec 31, 11:59 PM"
+}
+
+test "addresses keep hostile values inside a parameter" {
+    assert address("/", [("a", "x&b=1#y"), ("none", ""), ("c", "é \"")]) == "/?a=x%26b%3D1%23y&c=%C3%A9%20%22"
+    assert address("/x?a=1", [("b", "2")]) == "/x?a=1&b=2" && address("/x", []) == "/x"
+    assert home_short("/Users/me/a") == "~/a" && home_short("/Users/me") == "~" && home_short("/opt/a") == "/opt/a" && home_short("/Users/") == "/Users/"
+}

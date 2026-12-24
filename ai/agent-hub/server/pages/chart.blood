@@ -1,0 +1,169 @@
+/// Tokens over time as inline SVG. The drawing stretches with the page, so texts stay outside it.
+namespace hub
+
+/// How many dates fit under the chart on a wide and on a narrow screen.
+const WIDE_DATES: u64 = 9
+const NARROW_DATES: u64 = 4
+
+struct Line {
+    name: str
+    class: str
+    values: Vec<f64>
+}
+
+fn DayRow.of(day: DayRow, agent: str) -> f64 {
+    match agent {
+        "codex" => day.codex
+        "claude" => day.claude
+        "opencode" => day.opencode
+        _ => day.pi
+    }
+}
+
+fn daily_lines(v: View, agent: str, days: Vec<DayRow>) -> Vec<Line> {
+    let lines: Vec<Line> = []
+    let series: [(str, str); 4] = [("codex", "series-1"), ("claude", "series-2"), ("opencode", "series-3"), ("pi", "series-4")]
+    for (id, class) in series {
+        if matches(agent, id) {
+            lines.push(Line { name: v.tool_name(id), class: class.clone(), values: [day.of(id) for day in days] })
+        }
+    }
+    move lines
+}
+
+fn Html.usage_chart(mut h: Html, v: View, filters: Filters, usage: UsageReport) {
+    let weekly = Line { name: "All agents", class: "series-all", values: [week.total for week in usage.weekly] }
+    let lines: Vec<Line> = if filters.is_weekly { [move weekly] } else { daily_lines(v, filters.agent, usage.daily) }
+    let dates: Vec<str> = if filters.is_weekly { [week.date.clone() for week in usage.weekly] } else { [day.date.clone() for day in usage.daily] }
+    h.element("div", [("id", "usage")]) { h =>
+        h.within("div", "panel-heading") { h =>
+            h.heading_copy("Usage over time", "") { h => h.text(if filters.is_weekly { "Tokens per week, all agents" } else { "Tokens per day by agent" }) }
+            h.segments("segmented small", "Chart interval", [(filters.for_interval(false), "Daily", !filters.is_weekly), (filters.for_interval(true), "Weekly", filters.is_weekly)])
+        }
+        if !filters.is_weekly {
+            h.within("div", "chart-legend") { h =>
+                for line in lines {
+                    h.element("span", []) { h =>
+                        h.leaf("i", line.class, "")
+                        h.text(line.name)
+                    }
+                }
+            }
+        }
+        h.within("div", "chart") { h =>
+            if usage.sessions.is_empty() {
+                h.empty("circle-help", "No recorded sessions in this date range.")
+            } else {
+                h.drawing(lines, dates)
+            }
+        }
+    }
+}
+
+fn Html.drawing(mut h: Html, lines: Vec<Line>, dates: Vec<str>) {
+    let largest: f64 = 0.0
+    for line in lines {
+        for value in line.values {
+            largest = larger(largest, value)
+        }
+    }
+    let step = grid_step(largest)
+    h.element("svg", [("class", "chart-scale"), ("aria-hidden", "true")]) { h =>
+        for i in 0..STEPS + 1 {
+            let y = 12.0 + PLOT_HEIGHT - PLOT_HEIGHT * i.to_f64() / STEPS.to_f64() + 4.0
+            h.element("text", [("x", "38"), ("y", fixed_text(y, 1)), ("text-anchor", "end")]) { h => h.text(count_text(step * i.to_f64())) }
+        }
+    }
+    h.within("div", "chart-body") { h =>
+        h.element("svg", [("class", "chart-plot"), ("viewBox", "0 0 1000 178"), ("preserveAspectRatio", "none"), ("aria-hidden", "true")]) { h =>
+            for i in 0..STEPS + 1 {
+                let y = fixed_text(PLOT_HEIGHT * i.to_f64() / STEPS.to_f64(), 1)
+                h.element("path", [("class", "grid"), ("d", "M0 ${y}H1000")]) { _h => () }
+            }
+            for line in lines {
+                h.plot(line, step * STEPS.to_f64())
+            }
+        }
+        h.dates(dates)
+        h.readings(lines, dates)
+    }
+}
+
+fn Html.plot(mut h: Html, line: Line, top: f64) {
+    let path = curve(heights(line.values, top))
+    if line.class == "series-all" && line.values.len() > 1 {
+        h.element("linearGradient", [("id", "usage-fill"), ("x2", "0"), ("y2", "1")]) { h =>
+            h.element("stop", [("stop-opacity", "0.25")]) { _h => () }
+            h.element("stop", [("offset", "1"), ("stop-opacity", "0.02")]) { _h => () }
+        }
+        h.element("path", [("fill", "url(#usage-fill)"), ("d", "${path}V178H0Z")]) { _h => () }
+    }
+    let class = if line.values.len() == 1 { "line dot ${line.class}" } else { "line ${line.class}" }
+    h.element("path", [("class", move class), ("d", path.clone())]) { _h => () }
+}
+
+/// True for the dates that stay when only `room` of them fit. The last one always does.
+fn has_label(at: u64, count: u64, room: u64) -> bool {
+    let step = std.num.max(1, (count + room - 1) / room)
+    (count - 1 - at) % step == 0
+}
+
+fn Html.dates(mut h: Html, dates: Vec<str>) {
+    h.element("svg", [("class", "chart-dates"), ("aria-hidden", "true")]) { h =>
+        for i in 0..dates.len() {
+            let on_narrow = has_label(i, dates.len(), NARROW_DATES)
+            let on_wide = has_label(i, dates.len(), WIDE_DATES)
+            if !on_wide && !on_narrow {
+                continue
+            }
+            let class = if !on_narrow { "only-wide" } else if !on_wide { "only-narrow" } else { "" }
+            let x = "${fixed_text(across(i, dates.len()) / 10.0, 2)}%"
+            h.element("text", [("class", move class), ("x", move x), ("y", "17"), ("text-anchor", "middle")]) { h => h.text(day_label(dates[i])) }
+        }
+    }
+}
+
+/// The exact numbers: always there for a screen reader, and shown over the day under the pointer.
+fn Html.readings(mut h: Html, lines: Vec<Line>, dates: Vec<str>) {
+    h.element("ol", [("class", "chart-readings"), ("aria-label", "Tokens by date")]) { h =>
+        for i in 0..dates.len() {
+            h.within("li", if i * 2 >= dates.len() { "late" } else { "" }) { h =>
+                h.within("div", "reading") { h =>
+                    h.leaf("strong", "", day_label(dates[i]))
+                    for line in lines {
+                        h.element("span", []) { h => h.text("${line.name} : ${count_text(line.values[i])}") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One bar of the kinds of tokens, each as wide as its share.
+fn Html.token_stack(mut h: Html, parts: Vec<(str, f64, str)>) {
+    let total: f64 = 0.0
+    for part in parts {
+        total += part.1
+    }
+    h.element("svg", [("class", "token-stack"), ("aria-hidden", "true")]) { h =>
+        let start: f64 = 0.0
+        for part in parts {
+            let width = if total > 0.0 { 100.0 * part.1 / total } else { 25.0 }
+            let attributes = [("class", part.2.clone()), ("x", "${fixed_text(start, 2)}%"), ("width", "${fixed_text(width, 2)}%"), ("height", "8")]
+            h.element("rect", attributes) { h =>
+                h.leaf("title", "", "${part.0}: ${count_text(part.1)}")
+            }
+            start += width
+        }
+    }
+}
+
+test "dates thin out from the last one" {
+    for (count, room, kept) in [(7u64, 9u64, 7u64), (30, 9, 8), (30, 4, 4), (366, 4, 4), (1, 4, 1)] {
+        let labels: u64 = 0
+        for i in 0..count {
+            labels += if has_label(i, count, room) { 1 } else { 0 }
+        }
+        assert labels == kept && has_label(count - 1, count, room)
+    }
+}

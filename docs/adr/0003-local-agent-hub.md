@@ -7,7 +7,8 @@ The Crit-specific review policy and skill set below are superseded by
 
 The Node server, its commands and its SQLite module are superseded by
 [the Go server](0014-agent-hub-server-in-go.md), and that one by
-[the Blood server](0015-agent-hub-server-in-blood.md). The React UI stays.
+[the Blood server](0015-agent-hub-server-in-blood.md). The React UI and its build are superseded by
+[pages that this server renders](0015-agent-hub-server-in-blood.md#accepted-update-the-pages-in-blood).
 
 This proposal is for the dotfiles owner. It defines the first complete version of
 a web application for managing Codex Desktop, Claude Code, and OpenCode on this Mac.

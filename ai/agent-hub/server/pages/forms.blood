@@ -1,0 +1,103 @@
+/// Reads and guards what a page form sends.
+namespace hub
+
+/// The form that carries the token for every button outside a form of its own.
+const ACTION_FORM: str = "act"
+const TOKEN_FIELD: str = "token"
+const FORM_TYPE: str = "application/x-www-form-urlencoded"
+
+struct Form {
+    fields: Vec<(str, str)>
+}
+
+/// The value of a field that the page always sends. A cut-off or broken form must not count as
+/// empty text, because that text can replace a file.
+fn Form.field(form: Form, name: str) -> str fails { Failure } {
+    for field in form.fields {
+        if field.0 == name {
+            return field.1.clone()
+        }
+    }
+    fail refusal("The form arrived incomplete. Open the page again and retry.")
+}
+
+fn Form.has(form: Form, name: str) -> bool {
+    form.fields.any({ field => field.0 == name })
+}
+
+/// The value of a field that a page may leave out.
+fn Form.option(form: Form, name: str) -> str {
+    query_text(form.fields, name)
+}
+
+/// The text of a text area, which browsers send with their own line ends.
+fn Form.lines(form: Form, name: str) -> str fails { Failure } {
+    plain_lines(form.field(name)?)
+}
+
+/// What a switch asks for: the value of its item and whether to turn it on.
+fn Form.switched(form: Form) -> (str, bool) fails { Failure } {
+    let enable = form.option("enable")
+    if enable.is_empty() { (form.field("disable")?, false) } else { (move enable, true) }
+}
+
+fn read_form(content_type: str, body: [u8]) -> Form fails { Failure } {
+    if body.len() > MAX_BODY {
+        fail refusal("Request exceeds the 3 MB limit.")
+    }
+    if !content_type.starts_with(FORM_TYPE) {
+        fail refusal("Send the form of a page.")
+    }
+    let text = std.text.from_utf8_slice(body) catch { std.Malformed { .. } => fail refusal("The form is not valid text.") }
+    Form { fields: query_pairs(text) }
+}
+
+fn plain_lines(text: str) -> str {
+    text.replace("\r\n", "\n").replace("\r", "\n")
+}
+
+/// The draft with the line ends of the file it replaces.
+fn with_line_ends_of(original: str, draft: str) -> str {
+    if original.contains("\r\n") { draft.replace("\n", "\r\n") } else { draft.clone() }
+}
+
+/// False for a text that a form would change on its way through the browser.
+fn survives_a_form(text: str) -> bool {
+    !text.contains("\u{0}") && with_line_ends_of(text, plain_lines(text)) == text
+}
+
+/// Where to go after an action: a page of this site, with its filters. Anything else is the dashboard.
+fn return_address(text: str) -> str {
+    let path = text[..text.skip_bytes(0, { c => c != '?' })].clone()
+    let is_plain = text.skip_bytes(0, { c => c > 0x20 && c < 0x7f && c != '#' && c != '\\' }) == text.len()
+    if is_plain && is_page(path) { text.clone() } else { "/" }
+}
+
+test "a form is read completely or refused" {
+    let form = read_form("application/x-www-form-urlencoded; charset=UTF-8", "a=1+2%0D%0A3&b=&c=%zz&enable=x") ?? Form { fields: [] }
+    assert (form.lines("a") ?? "") == "1 2\n3" && (form.field("b") ?? "missing") == ""
+    assert (try form.field("c")) is .Err(_) && (try form.field("missing")) is .Err(_)
+    assert (try form.switched()) is .Ok((value, is_on)) && value == "x" && is_on
+    assert (try read_form("application/json", "{}")) is .Err(_)
+    assert (try read_form("text/plain", "a=1")) is .Err(_)
+    assert (try read_form(FORM_TYPE, "a=\u{e9}")) is .Ok(_)
+}
+
+test "a form keeps the line ends of a file" {
+    for text in ["", "a\nb", "a\r\nb\r\n", "a"] {
+        assert survives_a_form(text)
+    }
+    for text in ["a\rb", "a\r\nb\n", "a\u{0}"] {
+        assert !survives_a_form(text)
+    }
+    assert with_line_ends_of("a\r\n", "a\nb\n") == "a\r\nb\r\n"
+}
+
+test "only pages of this site are returned to" {
+    for text in ["/", "/skills?q=a%20b&disabled=1", "/plugins"] {
+        assert return_address(text) == text
+    }
+    for text in ["", "//evil.test", "https://evil.test", "/\\evil.test", "/api/state", "/skills\r\nX: y", "/skills#a", "/unknown", "skills"] {
+        assert return_address(text) == "/"
+    }
+}

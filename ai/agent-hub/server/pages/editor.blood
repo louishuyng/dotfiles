@@ -1,0 +1,116 @@
+/// Edits one document in two steps: the text, then a review of the changed lines. Both steps
+/// carry the revision the reader started from, so an edit made elsewhere is never overwritten.
+namespace hub
+
+const MIXED_LINES: str = "This file mixes line ends or holds a zero byte, which a browser would change."
+
+struct Draft {
+    id: str
+    /// The revision that was open when the reader started.
+    revision: str
+    content: str
+}
+
+fn draft_of(form: Form) -> Draft fails { Failure } {
+    Draft { id: form.field("id")?, revision: form.field("revision")?, content: form.lines("content")? }
+}
+
+/// The page of the navigation that lists a document.
+fn section_of_document(id: str) -> str {
+    if id.starts_with("skill:") {
+        return "/skills"
+    }
+    if id.starts_with("hook-context:") { "/hooks" } else { "/instructions" }
+}
+
+/// Reads a document. The editor finds only documents that an inventory has listed.
+fn Hub.open_document(hub: Hub, id: str) -> Content needs { Host } fails { Failure } {
+    if id.starts_with("hook-context:") {
+        let _ = hub.shared()?
+    }
+    hub.document(id)?
+}
+
+fn View.editor(v: View, file: Content, draft: Draft) -> http.Response needs { std.sys.Clock } {
+    let back = v.visit.here()
+    let is_editable = file.editable && survives_a_form(file.content)
+    v.task(section_of_document(file.id), "editor-dialog", base_name(file.path), file.path, back) { h =>
+        if draft.revision != file.revision && v.visit.problem.is_empty() {
+            h.problem("This file changed outside Agent Hub. Copy your text, then reload the file.")
+        }
+        h.form(v, "editor-form", "/document/review") { h =>
+            h.hidden("id", file.id)
+            h.hidden("revision", draft.revision)
+            let state = if !is_editable { "Read only" } else if draft.content != plain_lines(file.content) { "Unsaved changes" } else { "" }
+            if !state.is_empty() {
+                h.within("div", "editor-toolbar") { h =>
+                    h.badge("", state)
+                    if file.editable && !is_editable {
+                        h.leaf("small", "muted", MIXED_LINES)
+                    }
+                }
+            }
+            let attributes: Vec<(str, str)> = [("name", "content"), ("class", "code-editor"), ("aria-label", "Document content"), ("spellcheck", "false")]
+            if !is_editable {
+                attributes.push(("readonly", ""))
+            }
+            h.text_area(attributes, draft.content)
+            h.within("div", "dialog-actions") { h =>
+                h.link_button("", back, "", "Close")
+                if draft.revision != file.revision {
+                    h.link_button("", document_address(file.id, back), "refresh-cw", "Reload the file")
+                }
+                if is_editable {
+                    h.submit("btn-primary", "git-compare-arrows", "Review changes")
+                }
+            }
+        }
+        h.backups(v, file, is_editable)
+    }
+}
+
+fn Html.backups(mut h: Html, v: View, file: Content, is_editable: bool) needs { std.sys.Clock } {
+    let backups = v.page.state.backups.filter({ backup => backup.as_object().text("documentId") == file.id })
+    if backups.is_empty() {
+        return
+    }
+    h.within("details", "backup-list") { h =>
+        h.element("summary", []) { h => h.label("history", " Backups (${backups.len()})") }
+        for backup in backups {
+            let entry = backup.as_object()
+            h.element("div", []) { h =>
+                h.element("span", []) { h =>
+                    h.text(moment_text(entry.text("createdAt")))
+                    h.leaf("small", "", entry.text("name"))
+                }
+                if is_editable {
+                    h.confirm("", "Restore", "Restore this backup? The current file is backed up first and your unsaved draft is replaced.") { h =>
+                        h.form(v, "", "/document/restore") { h =>
+                            h.hidden("id", file.id)
+                            h.hidden("revision", file.revision)
+                            h.hidden("backup", entry.text("id"))
+                            h.submit("btn-sm btn-primary", "", "Restore this backup")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn View.review_document(v: View, file: Content, draft: Draft) -> http.Response {
+    let is_changed = draft.content != plain_lines(file.content)
+    v.task(section_of_document(file.id), "editor-dialog", base_name(file.path), file.path, v.visit.here()) { h =>
+        h.within("div", "editor-toolbar") { h => h.badge("", if is_changed { "Unsaved changes" } else { "No changes" }) }
+        h.difference("Changes preview", plain_lines(file.content), draft.content)
+        h.form(v, "dialog-actions", "/document/save") { h =>
+            h.hidden("id", file.id)
+            h.hidden("revision", draft.revision)
+            h.hidden("content", draft.content)
+            h.submit_to("", "/document/edit", "Back to editor")
+            if is_changed {
+                h.submit("btn-primary", "check", "Save changes")
+            }
+        }
+    }
+}

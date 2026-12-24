@@ -1,0 +1,55 @@
+/// Builds the pages. Text and attributes are always escaped, and only `Html` writes tags, so a
+/// value from a file cannot become markup.
+namespace hub
+
+struct Html {
+    buffer: http.HtmlBuf
+    /// Changes with the static files, so a browser never mixes an old style with a new page.
+    version: str
+}
+
+fn Html.new(version: str) -> Html {
+    Html { buffer: http.HtmlBuf.with_capacity(65536), version: version.clone() }
+}
+
+fn Html.text(mut h: Html, text: str) {
+    h.buffer.text(text)
+}
+
+/// One element with its content between the tags.
+fn Html.element(mut h: Html, tag: str, attributes: [(str, str)], body: (mut Html) -> ()) {
+    h.buffer.open(tag, attributes)
+    body(mut h)
+    h.buffer.close(tag)
+}
+
+/// An element that needs only a class.
+fn Html.within(mut h: Html, tag: str, class: str, body: (mut Html) -> ()) {
+    h.element(tag, [("class", class.clone())], body)
+}
+
+/// An element that holds only text.
+fn Html.leaf(mut h: Html, tag: str, class: str, text: str) {
+    if class.is_empty() {
+        h.buffer.elem(tag, [], text)
+    } else {
+        h.buffer.elem(tag, [("class", class.clone())], text)
+    }
+}
+
+/// An element without content or end tag, such as an input.
+fn Html.single(mut h: Html, tag: str, attributes: [(str, str)]) {
+    h.buffer.void_elem(tag, attributes)
+}
+
+fn Html.hidden(mut h: Html, name: str, value: str) {
+    h.single("input", [("type", "hidden"), ("name", name.clone()), ("value", value.clone())])
+}
+
+test "text and attributes cannot leave their place" {
+    let h = Html.new("1")
+    h.element("a", [("title", "\"><script>"), ("href", "javascript:alert(1)")]) { h =>
+        h.text("<b>&'")
+    }
+    assert h.buffer.finish().as_str() == "<a title=\"&quot;&gt;&lt;script&gt;\">&lt;b&gt;&amp;&#39;</a>"
+}

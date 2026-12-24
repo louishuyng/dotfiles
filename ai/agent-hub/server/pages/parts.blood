@@ -1,0 +1,213 @@
+/// The pieces that every page uses: icons, badges, buttons, headings and notes.
+namespace hub
+
+/// A shape from `public/icons.svg`, which decorates the text beside it.
+fn Html.icon(mut h: Html, name: str, size: u64) {
+    h.colored_icon(name, size, "")
+}
+
+fn Html.colored_icon(mut h: Html, name: str, size: u64, class: str) {
+    let classes = if class.is_empty() { "icon" } else { "icon $class" }
+    h.element("svg", [("class", move classes), ("width", "$size"), ("height", "$size"), ("aria-hidden", "true")]) { h =>
+        let shape = "/icons.svg?v=${h.version}#$name"
+        h.element("use", [("href", move shape)]) { _h => () }
+    }
+}
+
+fn Html.tool_icon(mut h: Html, tool: Option<Tool>, size: u64) {
+    let .Some(found) = tool else {
+        h.icon("terminal", size)
+        return
+    }
+    h.single("img", [("class", "tool-icon"), ("src", found.icon.clone()), ("alt", ""), ("width", "$size"), ("height", "$size")])
+}
+
+/// `kind` is "", "accent" or "bad".
+fn Html.badge(mut h: Html, kind: str, text: str) {
+    h.leaf("span", if kind.is_empty() { "badge" } else { "badge badge-$kind" }, text)
+}
+
+fn Html.path_code(mut h: Html, text: str) {
+    h.leaf("code", "path", text)
+}
+
+fn Html.panel_heading(mut h: Html, title: str, badge: str, description: str) {
+    h.within("div", "panel-heading") { h =>
+        h.heading_copy(title, badge) { h => h.text(description) }
+    }
+}
+
+fn Html.heading_copy(mut h: Html, title: str, badge: str, description: (mut Html) -> ()) {
+    h.element("div", []) { h =>
+        h.within("div", "panel-title") { h =>
+            h.leaf("h2", "", title)
+            if !badge.is_empty() {
+                h.leaf("span", "badge count-badge", badge)
+            }
+        }
+        h.element("p", [], description)
+    }
+}
+
+fn Html.empty(mut h: Html, icon: str, text: str) {
+    h.within("div", "empty") { h =>
+        h.icon(icon, if icon == "circle-help" { 24 } else { 22 })
+        h.leaf("p", "", text)
+    }
+}
+
+/// A closed list of remarks; nothing when there are none.
+fn Html.notes(mut h: Html, class: str, title: str, notes: Vec<str>) {
+    if notes.is_empty() {
+        return
+    }
+    h.within("details", class) { h =>
+        h.element("summary", []) { h =>
+            if class == "data-notes" {
+                h.icon("circle-help", 15)
+            }
+            h.text(" $title (${notes.len()})")
+        }
+        h.bullets("", notes)
+    }
+}
+
+fn Html.bullets(mut h: Html, class: str, texts: Vec<str>) {
+    if texts.is_empty() {
+        return
+    }
+    h.within("ul", class) { h =>
+        for text in texts {
+            h.leaf("li", "", text)
+        }
+    }
+}
+
+/// A link that looks like a button. An empty address shows it switched off.
+fn Html.link_button(mut h: Html, class: str, address: str, icon: str, label: str) {
+    let attributes: Vec<(str, str)> = [("class", "btn $class")]
+    if address.is_empty() {
+        attributes.push(("aria-disabled", "true"))
+    } else {
+        attributes.push(("href", address.clone()))
+    }
+    h.element(if address.is_empty() { "span" } else { "a" }, attributes) { h => h.label(icon, label) }
+}
+
+fn Html.label(mut h: Html, icon: str, label: str) {
+    if !icon.is_empty() {
+        h.icon(icon, 15)
+    }
+    h.text(label)
+}
+
+fn Html.submit(mut h: Html, class: str, icon: str, label: str) {
+    h.element("button", [("type", "submit"), ("class", "btn $class")]) { h => h.label(icon, label) }
+}
+
+/// Submits the form it stands in to another address, without checking required fields.
+fn Html.submit_to(mut h: Html, class: str, address: str, label: str) {
+    let attributes = [("type", "submit"), ("class", "btn $class"), ("formaction", address.clone()), ("formnovalidate", "")]
+    h.element("button", attributes) { h => h.text(label) }
+}
+
+/// A button of the page's shared form, for an action that one name and value describe.
+fn Html.act(mut h: Html, class: str, address: str, name: str, value: str, icon: str, label: str) {
+    let attributes = [
+        ("type", "submit"), ("form", ACTION_FORM), ("formaction", address.clone())
+        ("name", name.clone()), ("value", value.clone()), ("class", "btn $class")
+    ]
+    h.element("button", attributes) { h => h.label(icon, label) }
+}
+
+/// A switch that sends `enable` or `disable` with the value through the page's shared form.
+fn Html.toggle(mut h: Html, is_on: bool, label: str, address: str, value: str) {
+    let attributes: Vec<(str, str)> = [
+        ("type", "submit"), ("role", "switch"), ("aria-checked", "$is_on"), ("aria-label", label.clone())
+        ("class", if is_on { "toggle on" } else { "toggle" })
+    ]
+    if address.is_empty() {
+        attributes.push(("disabled", ""))
+    } else {
+        attributes.push(("form", ACTION_FORM))
+        attributes.push(("formaction", address.clone()))
+        attributes.push(("name", if is_on { "disable" } else { "enable" }))
+        attributes.push(("value", value.clone()))
+    }
+    h.element("button", attributes) { h => h.leaf("span", "", "") }
+}
+
+/// A button that opens a question before the content that answers it.
+fn Html.confirm(mut h: Html, icon: str, label: str, question: str, answer: (mut Html) -> ()) {
+    h.within("details", "confirm") { h =>
+        h.within("summary", "btn btn-sm") { h => h.label(icon, label) }
+        h.within("div", "confirm-body") { h =>
+            h.leaf("p", "", question)
+            answer(mut h)
+        }
+    }
+}
+
+/// A link to another site, or plain text when its address is not a web address.
+fn Html.outside_link(mut h: Html, class: str, address: str, content: (mut Html) -> ()) {
+    if !is_http_url(address) {
+        h.within("span", class, content)
+        return
+    }
+    h.element("a", [("class", class.clone()), ("href", address.clone()), ("target", "_blank"), ("rel", "noreferrer")], content)
+}
+
+fn Html.search_field(mut h: Html, label: str, value: str) {
+    h.within("div", "search-field") { h =>
+        h.icon("search", 16)
+        h.single("input", [("type", "search"), ("name", "q"), ("class", "input"), ("aria-label", label.clone()), ("placeholder", "$label…"), ("value", value.clone())])
+    }
+}
+
+/// Choices as (value, text). The chosen one stays listed when it is not among them.
+fn Html.select(mut h: Html, name: str, label: str, chosen: str, choices: Vec<(str, str)>) {
+    h.within("label", "select-wrap") { h =>
+        h.leaf("span", "", label)
+        h.element("select", [("name", name.clone())]) { h => h.options(chosen, choices) }
+        h.icon("chevron-down", 14)
+    }
+}
+
+fn Html.options(mut h: Html, chosen: str, choices: Vec<(str, str)>) {
+    for choice in choices {
+        h.option(choice.0, choice.1, choice.0 == chosen)
+    }
+    if !choices.any({ choice => choice.0 == chosen }) {
+        h.option(chosen, chosen, true)
+    }
+}
+
+fn Html.option(mut h: Html, value: str, text: str, is_chosen: bool) {
+    let attributes: Vec<(str, str)> = [("value", value.clone())]
+    if is_chosen {
+        attributes.push(("selected", ""))
+    }
+    h.element("option", attributes) { h => h.text(text) }
+}
+
+/// Links of which one is current, as (address, text, is current).
+fn Html.segments(mut h: Html, class: str, label: str, links: Vec<(str, str, bool)>) {
+    h.element("nav", [("class", class.clone()), ("aria-label", label.clone())]) { h =>
+        for link in links {
+            let attributes: Vec<(str, str)> = [("href", link.0.clone())]
+            if link.2 {
+                attributes.push(("class", "selected"))
+                attributes.push(("aria-current", "true"))
+            }
+            h.element("a", attributes) { h => h.text(link.1) }
+        }
+    }
+}
+
+test "links leave this Mac only for web addresses" {
+    let h = Html.new("1")
+    h.outside_link("a", "javascript:alert(1)") { h => h.text("x") }
+    h.outside_link("a", "https://a.example/?b&c") { h => h.text("y") }
+    let page = h.buffer.finish().as_str().clone()
+    assert page == "<span class=\"a\">x</span><a class=\"a\" href=\"https://a.example/?b&amp;c\" target=\"_blank\" rel=\"noreferrer\">y</a>"
+}
