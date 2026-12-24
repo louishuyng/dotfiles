@@ -22,4 +22,6 @@ Deliver one self-contained HTML artifact in Vietnamese. Keep code and identifier
 
 Load [diagram-design](../diagram-design/SKILL.md#interactive-flows) for every lesson. Trace the example from input to result with the shared Mermaid player. Use routes for alternatives, not separate diagrams. Follow the shared schema and validation. Render with its render.mjs into fresh scratch space, then embed the generated player unchanged in the lesson using escaped iframe srcdoc with a descriptive title. Keep the explanation and accessible text trace outside the player. For spatial layouts use the shared static SVG workflow instead. Never fork the renderer or substitute custom boxes.
 
+When the mechanism is something that happens over time, open the lesson with one [scene](../scene-art/SKILL.md) drawn for it, captions in Vietnamese. Build it with the `page` command and embed it the same way.
+
 [Learn](https://github.com/mattpocock/skills/blob/6634aff3416b6cd9cc6ac825ab68349096ff35eb/skills/in-progress/perfect-docs/learn.md) and [Teach](https://github.com/mattpocock/skills/blob/6634aff3416b6cd9cc6ac825ab68349096ff35eb/skills/productivity/teach/SKILL.md) are unmodified references from Matt Pocock's skills at the same revision. See [MIT license](references/LICENSE).

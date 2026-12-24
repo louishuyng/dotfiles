@@ -46,6 +46,7 @@ Create strict JSON in private scratch space:
 - `status`: hold or review, using the rules below.
 - `summary`, `before`, `after`, `tradeoff`, `failure`, `gaps`, `action`: each an object with nonempty vi and en text. Include owner or ownership gap, first signal, mitigation and next action.
 - `evidence`: nonempty array of objects with label, optional HTTPS url, bilingual result and optional redacted raw excerpt. Use pinned links and label the revision. Never fabricate data.
+- `scene`: optional object with `title` and the absolute `page` path of a [scene-art](../scene-art/SKILL.md) preview, built with its `page` command. Add one when the change alters what happens over time, such as a retry, a lock or a queue, and draw it for this change. Skip it for a rename, a config value or a layout fix.
 - `map`: optional [pr-walkthrough input](../pr-walkthrough/SKILL.md#interactive-map) when a multi-file change benefits from a file inspector. Use the same pinned source. Avoid duplicating the flow.
 
 Run `node render.mjs /absolute/input.json /fresh/output.html` from this skill. Use the thread's files folder for the output when available. Check route selection, language switching and evidence against the inputs. Link the local HTML with the key risk and next action. Do not share externally by default. If rendering fails, return the text explanation and state the gap.

@@ -45,6 +45,8 @@ function report(data, dir) {
     : label('Sẵn sàng để con người đánh giá', 'Ready for human review')
   const intro = `<section class="brief"><strong>${verdict}</strong>
     <p>${bilingual(data.summary)}</p></section>`
+  const scene = data.scene ? `<section class="scene"><iframe sandbox="allow-scripts"
+    title="${escape(data.scene.title)}" srcdoc="${escape(readFileSync(data.scene.page, 'utf8'))}"></iframe></section>` : ''
   const map = data.map ? `<details><summary>${label('Sơ đồ tệp', 'File map')}</summary>
     <div class="map"><iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
     title="File map" loading="lazy" srcdoc="${escape(render(dir, 'pr-walkthrough', data.map))}"></iframe></div></details>` : ''
@@ -72,10 +74,11 @@ function report(data, dir) {
   .comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:0 24px}
   .brief strong{color:${data.status === 'hold' ? 'var(--other)' : 'var(--active)'}}
   .map{overflow:auto}
+  .scene iframe{display:block;width:100%;max-width:760px;height:calc(min(100vw,760px)*.625 + 300px);border:none}
   .map iframe{width:100%;min-width:960px;height:740px;border:none}
   `
   return viewer.replace('</style>', () => style + '</style>')
-    .replace('</header>', () => '</header>' + intro)
+    .replace('</header>', () => '</header>' + intro + scene)
     .replace('</main>', () => body + '</main>')
 }
 
