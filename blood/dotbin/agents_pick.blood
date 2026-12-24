@@ -1,0 +1,114 @@
+/// The fzf picker over agent panes, with a live preview.
+namespace dotbin
+
+fn pick_line(row: AgentRow) -> str {
+    let (rank, color, icon, note) = match row.state {
+        .Blocked => ("0", "33", ICON_BLOCKED, "$ESC[33mwaiting on you$ESC[0m")
+        .Done => ("1", "32", ICON_DONE, "$ESC[32mfinished$ESC[0m")
+        .Busy => ("2", "34", ICON_BUSY, "$ESC[90mworking…$ESC[0m")
+        .Idle => ("3", "90", ICON_IDLE, "$ESC[90midle$ESC[0m")
+    }
+    let width = char_count(row.label)
+    let padding = " ".repeat(if width < 26 { 26 - width } else { 0 })
+    "$rank\t${row.pane}\t$ESC[${color}m$icon$ESC[0m  ${row.label}$padding$note"
+}
+
+fn picker_command(preview: str) -> std.sys.Command needs { std.sys.Env } {
+    let cmd = std.sys.command("fzf")
+    cmd.args = [
+        "--ansi", "--no-sort", "--cycle", "--highlight-line",
+        "--border=none", "--margin=0", "--padding=0", "--info=inline-right",
+        "--prompt=❯ ", "--pointer=▌",
+        "--header=enter  jump    ctrl-f  freeze scroll    esc  cancel", "--header-first",
+        "--color=fg:-1,bg:-1,gutter:-1,fg+:green:bold,bg+:-1,hl:green,hl+:green:bold,pointer:green,prompt:green,info:8,header:8,border:8",
+        "--delimiter=\t", "--with-nth=3", "--nth=3",
+        "--bind", "tab:down,btab:up",
+        "--preview", preview.clone(),
+        "--preview-window", "right:62%:follow:noinfo:border-left",
+        "--bind", "ctrl-f:change-preview-window(right:62%:noinfo:border-left|right:62%:follow:noinfo:border-left)",
+    ]
+    let env: Vec<str> = ["FZF_DEFAULT_OPTS="]
+    for entry in std.sys.Env.vars() {
+        if entry.0 != "FZF_DEFAULT_OPTS" {
+            env.push("${entry.0}=${entry.1}")
+        }
+    }
+    cmd.env = .Some(env)
+    cmd
+}
+
+/// The line picked in fzf, or nothing when it was cancelled.
+fn pick_from(lines: Vec<str>, preview: str) -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    // fzf reads keys from the terminal, so it must stay in the foreground process group.
+    let options = std.sys.SpawnOptions {
+        stdin: .Pipe
+        stdout: .Capture
+        stderr: .Inherit
+        own_group: false
+        reset_sigpipe: true
+    }
+    let result = try {
+        let child = std.sys.spawn_io(picker_command(preview), options)?
+        let _ = try child.write_all("${std.text.join(lines, "\n")}\n")
+        std.sys.IoChild.close(move child)?
+    }
+    match result {
+        .Ok(out) if out.status is .Code(0) => .Some(out.stdout.clone())
+        _ => .None
+    }
+}
+
+fn pick_agent() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let lines: Vec<str> = []
+    for row in scan_agents() {
+        lines.push(pick_line(row))
+    }
+    if lines.is_empty() {
+        print("\n  $ICON_IDLE  no agent panes\n")
+        std.sys.Clock.sleep(std.time.seconds(2))
+        return
+    }
+    lines.sort()
+    let .Some(picked) = pick_from(lines, "${own_path()} agents --preview {2}") else { return }
+    let pane = picked.split("\t").get_cloned(1) ?? ""
+    if !pane.is_empty() {
+        focus_pane(pane)
+    }
+}
+
+/// Redraws the pane every second until fzf closes the pipe. ESC[2J empties fzf's preview
+/// buffer, so each frame replaces the last instead of piling up.
+fn preview_pane(pane: str) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    loop {
+        let screen = run("tmux", ["capture-pane", "-pe", "-S", "-400", "-t", pane.clone()])
+        let frame = "$ESC[2J$ESC[H${trim_blank_tail(screen)}"
+        if !(std.sys.Stdio.write_out_or_broken_pipe(frame) ?? false) {
+            return
+        }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+}
+
+fn trim_blank_tail(screen: str) -> str {
+    let lines = screen.split("\n")
+    let kept: u64 = 0
+    for i in 0..lines.len() {
+        if words(lines[i]).len() > 0 {
+            kept = i + 1
+        }
+    }
+    let out = ""
+    for i in 0..kept {
+        out.push(lines[i])
+        out.push("\n")
+    }
+    out
+}
+
+fn focus_pane(pane: str) needs { std.sys.Process } {
+    let session = run("tmux", ["display", "-pt", pane.clone(), "#{session_name}"])
+    tmux(["switch-client", "-t", session.trim()])
+    tmux(["select-window", "-t", pane.clone()])
+    tmux(["select-pane", "-t", pane.clone()])
+    let _ = run("open", ["-a", "Ghostty"])
+}

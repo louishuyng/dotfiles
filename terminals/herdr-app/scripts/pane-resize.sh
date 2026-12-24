@@ -6,7 +6,7 @@
 set -euo pipefail
 
 docs="$HOME/.local/state/herdr-core/default/docs.json"
-pane=$(herdr-app status | jq -er .focused_pane)
+pane=$(herdr-app status | bjq -er .focused_pane)
 read -r node weight < <(python3 -I - "$docs" "$pane" "$1" <<'EOF'
 import json, sys
 

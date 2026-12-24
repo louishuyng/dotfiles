@@ -24,7 +24,7 @@ set -gx BAT_THEME TwoDark
 
 # Fzf
 set -gx FZF_COMPLETION_TRIGGER '**'
-set -gx FZF_DEFAULT_COMMAND 'rg --files --hidden'
+set -gx FZF_DEFAULT_COMMAND 'bgrep --files --hidden'
 set -gx FZF_DEFAULT_OPTS '--height 90% --layout reverse --border --color "border:#b877db" --preview="bat --color=always {}"'
 
 #Scripts

@@ -67,7 +67,7 @@ hd_build_list() {
 
   local ws_json panes_json tabs_json workspaces cwds tabs
   ws_json=$("$HERDR_BIN" workspace list 2>/dev/null) || return 2
-  workspaces=$(printf '%s' "$ws_json" | jq -er '
+  workspaces=$(printf '%s' "$ws_json" | bjq -er '
     .result.workspaces | arrays | map([.workspace_id, .label] | @tsv) | join("\n")' 2>/dev/null) || return 2
 
   # An in-process set, not a temp file. The dedup below runs once per zoxide
@@ -79,13 +79,13 @@ hd_build_list() {
   while IFS=$'\t' read -r ws label; do
     [[ -z "$ws" ]] && continue
     panes_json=$("$HERDR_BIN" pane list --workspace "$ws" 2>/dev/null) || return 2
-    cwds=$(printf '%s' "$panes_json" | jq -er '.result.panes | arrays | map(.cwd // empty) | join("\n")' 2>/dev/null) || return 2
+    cwds=$(printf '%s' "$panes_json" | bjq -er '.result.panes | arrays | map(.cwd // empty) | join("\n")' 2>/dev/null) || return 2
     while IFS= read -r cwd; do
       [[ -n "$cwd" ]] && open_cwds["$cwd"]=1
     done <<< "$cwds"
 
     tabs_json=$("$HERDR_BIN" tab list --workspace "$ws" 2>/dev/null) || return 2
-    tabs=$(printf '%s' "$tabs_json" | jq -er --arg ws "$label" --arg ic "$ICON_TMUX_FG$ICON_TMUX$RESET" '
+    tabs=$(printf '%s' "$tabs_json" | bjq -er --arg ws "$label" --arg ic "$ICON_TMUX_FG$ICON_TMUX$RESET" '
       .result.tabs | arrays | map("\($ic) \($ws):\(.number) \(.label)\t\(.tab_id)") | join("\n")' 2>/dev/null) || return 2
     [[ -z "$tabs" ]] || printf '%s\n' "$tabs" >> "$out"
   done <<< "$workspaces"

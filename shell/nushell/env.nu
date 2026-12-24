@@ -75,7 +75,7 @@ $env.REACT_EDITOR = $env.EDITOR
 
 # Fzf
 $env.FZF_COMPLETION_TRIGGER = "**"
-$env.FZF_DEFAULT_COMMAND = "rg --files --hidden"
+$env.FZF_DEFAULT_COMMAND = "bgrep --files --hidden"
 $env.FZF_DEFAULT_OPTS = "--layout reverse --preview=\"bat --color=always {}\" --preview-window=\"up,60%,border-bottom,+{2}+3/3,~3\""
 
 # TLDR

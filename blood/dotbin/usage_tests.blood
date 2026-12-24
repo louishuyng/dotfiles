@@ -1,0 +1,84 @@
+namespace dotbin
+
+const NOW: f64 = 1800000000.0
+
+fn write_home(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.write_text(path, text)?
+}
+
+test "ISO timestamps, as python 3.9 reads them" {
+    provide { std.sys.Clock.Test } {
+        assert parse_iso("2026-11-04T15:00:00+00:00") == .Some(1793804400.0)
+        assert parse_iso("2026-11-04T15:00:00.583817+00:00") == .Some(1793804400.583817)
+        assert parse_iso("2026-11-04T15:00:00.58+00:00") == .None
+        assert parse_iso("2026-11-04T15:00:00.123+05:30") == .Some(1793784600.123)
+        assert parse_iso("2026-11-04T25:00") == .None
+        assert parse_iso("") == .None
+    }
+}
+
+test "agents in Herdr and Rex" {
+    let reset = "2027-01-15T08:00:00+00:00"
+    let list = json(r#"{"terminals": [{"address": "t1", "status": "working", "cwd": "/x/proj/", "agent": "claude-code"},
+        {"address": "t2", "status": "idle", "cwd": "/"}, {"address": "sh"}]}"#)
+    let busy = json(r#"{"status": {"state": "working", "app": "claude-code"}, "status_ms": 1799999300000}"#)
+    let rex = json("""
+        [{"app": "codex", "state": "blocked", "cwd": "/x/api", "session_id": "s1", "block_id": "b1", "updated_at": "$reset"},
+         {"app": "claude-code", "state": "done", "cwd": "/x/web", "session_id": "s2", "block_id": "b2"},
+         {"app": "x\\tfake\\nrow", "state": "idle", "session_id": "s3; rm -rf ~", "block_id": "b3"}]
+        """)
+    provide { std.sys.Clock.Test } {
+        let herdr_rows = agent_rows(list, .Null, NOW) { address => if address == "t1" { busy.clone() } else { empty_object() } }
+        assert herdr_rows == "stalled\t0\t0\nclaude\tproj · no signal 11m\tstalled\tt1\nagent\t~ · idle 0s\tidle\tt2\n"
+        assert agent_rows(empty_object(), .Null, NOW) { _ => empty_object() } == "unbound\t0\t0\nnone\tno agent running in herdr or rex\tunbound\t\n"
+        assert agent_rows(empty_object(), rex, NOW) { _ => empty_object() } == "blocked\t0\t1\ncodex\tapi · needs approval 0s\tblocked\trex:s1:b1\nclaude\tweb · idle 0s\tidle\trex:s2:b2\n"
+    }
+}
+
+test "Claude usage: unknown, the old cache shape, the limits array, an expired window" {
+    let live = r#""resets_at": "2027-01-16T12:00:00Z""#
+    let cases: Vec<(str, Option<i64>)> = [
+        ("{}", .None),
+        ("\"five_hour\": {\"utilization\": 42, $live}", .Some(42)),
+        ("\"limits\": [{\"kind\": \"five_hour\", \"percent\": 37, $live}]", .Some(37)),
+        ("\"five_hour\": {\"utilization\": 42, \"resets_at\": \"2020-01-01T00:00:00Z\"}", .Some(0)),
+    ]
+    for case in cases {
+        provide { std.sys.MemFs, std.sys.Clock.Test } {
+            let settings = if case.0 == "{}" { "{}" } else { "{\"cachedUsageUtilization\": {\"fetchedAtMs\": 1800000000000, \"utilization\": {${case.0}}}}" }
+            write_home("/home/.claude.json", settings)?
+            let usage = claude_usage("/home", NOW) { => .None }
+            assert usage.session.percent == case.1
+        }
+    }
+}
+
+test "Grok's weekly pool, ignoring blobs of another shape" {
+    let folder = "/home/Library/Application Support/Grok Bot/sand-client-persistence"
+    provide { std.sys.MemFs } {
+        write_home("$folder/usage.blob", r#"{"value": {"reading": {"readAtMs": 1800000000000, "usage": {"percentUsed": 17, "nextResetMs": 1800100800000}}}}"#)?
+        write_home("$folder/other.blob", r#"{"value": "not-json-object"}"#)?
+        let usage = grok_usage("/home", NOW)
+        assert usage.percent == .Some(17)
+        assert usage.reset == .Some(1800100800.0)
+    }
+}
+
+test "Codex takes the newest session record and tells windows apart by length" {
+    let row = r#"{"timestamp": "2027-01-15T07:00:00Z", "payload": {"rate_limits": {"primary": {"used_percent": 12.5, "window_minutes": 10080, "resets_at": 1800100000}}}}"#
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        write_home("/home/.codex/sessions/2027/rollout-1.jsonl", "noise\n$row\n")?
+        let usage = codex_usage("/home", NOW) { => .None }
+        assert usage.week.percent == .Some(12)
+        assert usage.session.percent == .None
+    }
+}
+
+test "the usage line has 15 fields" {
+    provide { std.sys.Clock.Test } {
+        let line = usage_line(PlanUsage {}, PlanUsage {}, UsageWindow { percent: .Some(0) }, NOW)
+        assert line.split("\t").len() == 15
+        assert line == "—\t—\t—\t—\t—\t—\t—\t—\t—\t—\t—\t—\t0\t—\t—\n"
+    }
+}

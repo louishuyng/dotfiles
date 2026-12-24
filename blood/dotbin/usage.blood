@@ -1,0 +1,205 @@
+/// Plan usage of Claude, Codex and Grok for the menu bar.
+namespace dotbin
+
+const HOUR: f64 = 3600.0
+const DAY: f64 = 86400.0
+const REFRESH_SECONDS: f64 = 300.0
+const UNKNOWN: str = "—"
+
+/// One usage window: percent used and, while it is live, when it resets.
+@derive(Copy, Eq)
+struct UsageWindow {
+    percent: Option<i64> = .None
+    reset: Option<f64> = .None
+}
+
+/// The two windows a plan has: about 5 hours, and a week.
+@derive(Copy)
+struct PlanUsage {
+    session: UsageWindow = UsageWindow {}
+    week: UsageWindow = UsageWindow {}
+}
+
+/// A window whose reset has passed is unused in the new one: 0 %, no reset time.
+fn usage_window(percent: f64, reset: Option<f64>, now: f64) -> UsageWindow {
+    if reset is .Some(at) && at > now {
+        return UsageWindow { percent: .Some(rounded(percent)), reset }
+    }
+    UsageWindow { percent: .Some(0) }
+}
+
+fn rounded(percent: f64) -> i64 {
+    percent.round_ties_even().to_i64()
+}
+
+fn fetched_seconds(record: std.json.Value) -> f64 {
+    (number_at(record, "fetchedAtMs") ?? 0.0) / 1000.0
+}
+
+/// The cached answer under `key`, refreshed through `fetch` once it is five minutes old.
+fn cached_usage(path: str, key: str, now: f64, fetch: () -> Option<std.json.Value>) -> std.json.Value needs { std.sys.Fs } {
+    let cached = read_json(path) ?? empty_object()
+    if now - fetched_seconds(cached) <= REFRESH_SECONDS {
+        return cached
+    }
+    let .Some(answer) = fetch() else { return cached }
+    let record = std.json.object()
+    record.push("fetchedAtMs", std.json.Value.from_i64((now * 1000.0).to_i64()))
+    record.push(key, answer)
+    let fresh = record.finish()
+    let _ = try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+        std.sys.Fs.write_atomic(path, fresh.encode())?
+    }
+    fresh
+}
+
+/// GET `url` with curl. The headers hold a token, so they go in on stdin and never in argv.
+fn fetch_json(url: str, headers: str) -> Option<std.json.Value> needs { std.sys.Process } {
+    parse_json(run_with_input("/usr/bin/curl", ["-fsS", "--max-time", "5", "-H", "@-", url.clone()], headers, 6)?)
+}
+
+fn has_line_break(text: str) -> bool {
+    text.contains("\n") || text.contains("\r")
+}
+
+/// Uses Claude Code's OAuth token from the keychain.
+fn fetch_claude() -> Option<std.json.Value> needs { std.sys.Process } {
+    let stored = run_within("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"], 5)?
+    let token = string_at(object_at(parse_json(stored)?, "claudeAiOauth"), "accessToken")?
+    if has_line_break(token) {
+        return .None
+    }
+    fetch_json("https://api.anthropic.com/api/oauth/usage", "Authorization: Bearer $token\nanthropic-beta: oauth-2025-04-20\n")
+}
+
+/// Uses the ChatGPT token Codex saved.
+fn fetch_codex(home: str) -> Option<std.json.Value> needs { std.sys.Fs, std.sys.Process } {
+    let tokens = object_at(read_json("$home/.codex/auth.json")?, "tokens")
+    let token = string_at(tokens, "access_token")?
+    let account = text_at(tokens, "account_id")
+    if has_line_break(token) || has_line_break(account) {
+        return .None
+    }
+    let headers = "Authorization: Bearer $token\nChatGPT-Account-Id: $account\nUser-Agent: codex_cli_rs\n"
+    let answer = fetch_json("https://chatgpt.com/backend-api/wham/usage", headers)?
+    if truthy(answer, "rate_limit") is .Some(limits) { .Some(limits.to_owned()) } else { .None }
+}
+
+/// Claude's usage API, ~/.claude.json when that is newer, the desktop app's samples when newer still.
+fn claude_usage(home: str, now: f64, fetch: () -> Option<std.json.Value>) -> PlanUsage needs { std.sys.Clock, std.sys.Fs } {
+    let fresh = cached_usage("$home/.cache/claude-usage.json", "utilization", now, fetch)
+    let .Some(settings) = read_json("$home/.claude.json") else { return PlanUsage {} }
+    let stored = object_at(settings, "cachedUsageUtilization")
+    let record = if fetched_seconds(fresh) > fetched_seconds(stored) { fresh } else { stored }
+    let usage = PlanUsage {
+        session: claude_window(record, "five_hour", now)
+        week: claude_window(record, "seven_day", now)
+    }
+    desktop_samples(home, now, fetched_seconds(record)) ?? usage
+}
+
+fn claude_window(record: std.json.Value, kind: str, now: f64) -> UsageWindow needs { std.sys.Clock } {
+    let utilization = object_at(record, "utilization")
+    let window = object_at(utilization, kind)
+    let percent = number_at(window, "utilization")
+    // Newer Claude Code versions list the same windows in a limits array.
+    if utilization.get_view("limits") is .Some(limits) {
+        for i in 0..limits.len() {
+            let limit = limits.at(i) ?? empty_object()
+            if text_at(limit, "kind") == kind && number_at(limit, "percent").is_some() {
+                percent = number_at(limit, "percent")
+                window = limit
+            }
+        }
+    }
+    let .Some(used) = percent else { return UsageWindow {} }
+    usage_window(used, parse_iso(text_at(window, "resets_at")), now)
+}
+
+/// The desktop app samples every 15 minutes without a reset time, so a sample only counts
+/// within its own window.
+fn desktop_samples(home: str, now: f64, newer_than: f64) -> Option<PlanUsage> needs { std.sys.Fs } {
+    let history = read_json("$home/Library/Application Support/Claude/plan-usage-history.json")?
+    let samples = truthy(history, "samples")?.to_owned()
+    let last = samples.at(std.num.max(samples.len(), 1) - 1) ?? empty_object()
+    let at = number_at(last, "t")? / 1000.0
+    if at <= newer_than {
+        return .None
+    }
+    let used = object_at(last, "u")
+    let session: Option<f64> = if now - at < 5.0 * HOUR { number_at(used, "fh") } else { .None }
+    let week: Option<f64> = if now - at < 7.0 * DAY { number_at(used, "sd") } else { .None }
+    if session.is_none() && week.is_none() {
+        return .None
+    }
+    .Some(PlanUsage {
+        session: UsageWindow { percent: session.map { move p => rounded(p) } }
+        week: UsageWindow { percent: week.map { move p => rounded(p) } }
+    })
+}
+
+/// Grok: the newest saved reading. Its pool is weekly only.
+fn grok_usage(home: str, now: f64) -> UsageWindow needs { std.sys.Fs } {
+    let folder = "$home/Library/Application Support/Grok Bot/sand-client-persistence"
+    let newest: f64 = -1.0
+    let found = UsageWindow {}
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        if !entry.name.ends_with(".blob") {
+            continue
+        }
+        let reading = object_at(object_at(read_json("$folder/${entry.name}") ?? empty_object(), "value"), "reading")
+        let usage = object_at(reading, "usage")
+        let at = number_at(reading, "readAtMs") ?? 0.0
+        if number_at(usage, "percentUsed") is .Some(percent) && at > newest {
+            newest = at
+            let reset = (number_at(usage, "nextResetMs") ?? 0.0) / 1000.0
+            found = usage_window(percent, if reset == 0.0 { .None } else { .Some(reset) }, now)
+        }
+    }
+    found
+}
+
+fn agent_usage(home: str) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let now = wall_seconds()
+    let claude = claude_usage(home, now) { => fetch_claude() }
+    let codex = codex_usage(home, now) { => fetch_codex(home) }
+    .Some(usage_line(claude, codex, grok_usage(home, now), now))
+}
+
+fn show_percent(window: UsageWindow) -> str {
+    if window.percent is .Some(percent) { "$percent" } else { UNKNOWN }
+}
+
+fn show_reset(window: UsageWindow, format: str) -> str needs { std.sys.Clock } {
+    let .Some(reset) = window.reset else { return UNKNOWN }
+    let time = std.time.Timestamp { ns: reset.floor().to_i64() * 1_000_000_000 }
+    let local = std.time.local(time) ?? std.time.utc(time)
+    "${std.time.format_civil(local, format)} reset"
+}
+
+/// Elapsed share of the window in percent.
+fn show_elapsed(window: UsageWindow, span: f64, now: f64) -> str {
+    let .Some(reset) = window.reset else { return UNKNOWN }
+    let share = (span - (reset - now)) / span * 100.0
+    "${share.clamp(0.0, 100.0).to_i64()}"
+}
+
+/// The 15 tab-separated fields agent.sh reads.
+fn usage_line(claude: PlanUsage, codex: PlanUsage, grok: UsageWindow, now: f64) -> str needs { std.sys.Clock } {
+    let fields: Vec<str> = []
+    for plan in [claude, codex] {
+        fields.push(show_percent(plan.session))
+        fields.push(show_reset(plan.session, "%H:%M"))
+        fields.push(show_percent(plan.week))
+        fields.push(show_reset(plan.week, "%m.%d"))
+    }
+    for plan in [claude, codex] {
+        fields.push(show_elapsed(plan.session, 5.0 * HOUR, now))
+        fields.push(show_elapsed(plan.week, 7.0 * DAY, now))
+    }
+    fields.push(show_percent(grok))
+    fields.push(show_reset(grok, "%m.%d"))
+    fields.push(show_elapsed(grok, 7.0 * DAY, now))
+    "${std.text.join(fields, "\t")}\n"
+}

@@ -1,0 +1,128 @@
+/// tmux status segments: cpu/memory/disk, power draw, and the focus history.
+namespace dotbin
+
+const ICON_CPU: str = "\u{F4BC}"
+const ICON_MEMORY: str = "\u{F035B}"
+const ICON_DISK: str = "\u{F02CA}"
+const ICON_WATT: str = "\u{F140B}"
+const SEPARATOR: str = " #[fg=#51576d]│ "
+const CACHE_FRESH_NS: i64 = 30_000_000_000
+const BATTERY_WATT_HOURS: u64 = 70
+const MAX_HISTORY: u64 = 30
+
+fn tmux(args: Vec<str>) needs { std.sys.Process } {
+    let _ = run("tmux", args)
+}
+
+/// cpu, memory and disk from the cache SketchyBar's meters.sh writes; empty once it is stale.
+fn sysstat() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let cache = "${env_or("HOME", "")}/.cache/sketchybar"
+    let .Some(stat) = stat_target("$cache/cat") else { return "" }
+    if std.sys.Clock.wall().ns - stat.modified.ns >= CACHE_FRESH_NS {
+        return ""
+    }
+    format_sysstat(read_file("$cache/cat") ?? "", read_file("$cache/disk") ?? "")
+}
+
+fn load_color(percent: str, calm: str) -> str {
+    if (std.num.parse_i64(percent) ?? 0) >= 80 { "#e78284" } else { calm.clone() }
+}
+
+/// `usage` is "CPU MEM" in percent; `disk` starts with "324 / 494 GB · 170 GB free".
+fn format_sysstat(usage: str, disk: str) -> str {
+    let loads = words(usage)
+    let cpu = loads.get_cloned(0) ?? ""
+    let memory = loads.get_cloned(1) ?? ""
+    let out = "#[fg=${load_color(cpu, "#a6d189")}]$ICON_CPU $cpu%$SEPARATOR#[fg=${load_color(memory, "#8caaee")}]$ICON_MEMORY $memory%"
+    let fields = words(first_line(disk))
+    if fields.len() >= 3 {
+        out.push("$SEPARATOR#[fg=#838ba7]$ICON_DISK ${fields[fields.len() - 3]}G")
+    }
+    out.push("$SEPARATOR#[default]")
+    out
+}
+
+/// "H:MM" as minutes.
+fn clock_minutes(text: str) -> Option<u64> {
+    let parts = text.split(":")
+    if parts.len() != 2 || parts[0].is_empty() || parts[1].is_empty() || !all_digits(parts[0]) || !all_digits(parts[1]) {
+        return .None
+    }
+    .Some((std.num.parse_u64(parts[0]) ?? 0) * 60 + (std.num.parse_u64(parts[1]) ?? 0))
+}
+
+/// Power source, or a rough draw, from `pmset -g batt`. An exact draw needs sudo powermetrics.
+fn watt(battery: str) -> str {
+    if first_line(battery).contains("AC Power") {
+        return "$ICON_WATT AC"
+    }
+    let percent: Option<str> = .None
+    let minutes: Option<u64> = .None
+    for word in words(battery.replace(";", " ")) {
+        if percent.is_none() && word.ends_with("%") && all_digits(word[..word.len() - 1]) {
+            percent = .Some(word[..word.len() - 1].clone())
+        }
+        if minutes.is_none() {
+            minutes = clock_minutes(word)
+        }
+    }
+    let .Some(charge) = percent else { return "$ICON_WATT " }
+    let left = minutes ?? 0
+    if left == 0 {
+        return "$ICON_WATT $charge%"
+    }
+    let watt_hours = BATTERY_WATT_HOURS * (std.num.parse_u64(charge) ?? 0) / 100
+    "$ICON_WATT ${watt_hours * 60 / left}W"
+}
+
+/// `history` is a most-recent-first list of "session_id:window_id".
+fn push_history(history: str, target: str) -> str {
+    let kept: Vec<str> = [target.clone()]
+    for entry in words(history) {
+        if entry != target && kept.len() < MAX_HISTORY {
+            kept.push(entry.clone())
+        }
+    }
+    std.text.join(kept, " ")
+}
+
+/// `history` without closed windows.
+fn live_history(history: str, live: str) -> Vec<str> {
+    let open = live.split("\n")
+    let kept: Vec<str> = []
+    for entry in words(history) {
+        if open.contains(entry) {
+            kept.push(entry.clone())
+        }
+    }
+    kept
+}
+
+fn previous_target(history: Vec<str>, current: str) -> Option<str> {
+    for entry in history {
+        if entry != current {
+            return .Some(entry.clone())
+        }
+    }
+    .None
+}
+
+/// session-window-changed also fires for sessions nobody is attached to; those are skipped.
+fn record_focus(attached: str, target: str) needs { std.sys.Process } {
+    if attached == "0" {
+        return
+    }
+    let history = run("tmux", ["show", "-gqv", "@focus_history"])
+    tmux(["set", "-g", "@focus_history", push_history(history, target)])
+}
+
+fn focus_back(client: str, current: str) needs { std.sys.Process } {
+    let history = run("tmux", ["show", "-gqv", "@focus_history"])
+    let live = run("tmux", ["list-windows", "-a", "-F", "#{session_id}:#{window_id}"])
+    let kept = live_history(history, live)
+    tmux(["set", "-g", "@focus_history", std.text.join(kept, " ")])
+    match previous_target(kept, current) {
+        .Some(target) => tmux(["switch-client", "-c", client.clone(), "-t", target.clone()])
+        .None => tmux(["display", "-c", client.clone(), "No previous session or window"])
+    }
+}

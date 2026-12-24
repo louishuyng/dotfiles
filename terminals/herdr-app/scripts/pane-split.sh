@@ -10,7 +10,7 @@ case "$1" in
   right) weight=1 ;;      # 50%
   *) echo "usage: pane-split.sh down|right" >&2; exit 2 ;;
 esac
-old=$(herdr-app status | jq -er .focused_pane)
-pane=$(herdr-app do pane.split --direction "$1" | jq -er .pane)
+old=$(herdr-app status | bjq -er .focused_pane)
+pane=$(herdr-app do pane.split --direction "$1" | bjq -er .pane)
 herdr-app do layout.resize --id "$old" --weight 1 >/dev/null
 herdr-app do layout.resize --id "$pane" --weight "$weight" >/dev/null

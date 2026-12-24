@@ -1,0 +1,44 @@
+/// The light tmux theme's cpu and memory segments, sampled directly rather than from
+/// SketchyBar's cache.
+namespace dotbin
+
+const ICON_MEMORY_LIGHT: str = "\u{EF85}"
+
+/// The user share of the last sample in `top -l 2`; the first covers the time since boot.
+fn cpu_segment(top: str) -> str {
+    let share = 0.0
+    for line in top.split("\n") {
+        if line.contains("CPU usage") {
+            let fields = words(line)
+            share = std.num.parse_f64((fields.get_cloned(2) ?? "").replace("%", "")) ?? 0.0
+        }
+    }
+    "$ICON_MEMORY ${round_half_even(share)}%"
+}
+
+fn round_half_even(value: f64) -> i64 {
+    let whole = value.floor().to_i64()
+    let rest = value - whole.to_f64()
+    if rest > 0.5 || (rest == 0.5 && whole % 2 == 1) { whole + 1 } else { whole }
+}
+
+fn page_count(vm_stat: str, name: str) -> u64 {
+    for line in vm_stat.split("\n") {
+        if line.starts_with(name) {
+            let digits = line.replace(name, "").replace(".", "")
+            return std.num.parse_u64(digits.trim()) ?? 0
+        }
+    }
+    0
+}
+
+/// Active and wired pages as a share of physical memory; empty when either tool said nothing.
+fn memory_segment(vm_stat: str, total: str) -> str {
+    let size = page_count(first_line(vm_stat).replace(" bytes)", ""), "Mach Virtual Memory Statistics: (page size of")
+    let bytes = std.num.parse_u64(total.trim()) ?? 0
+    if bytes == 0 || size == 0 {
+        return ""
+    }
+    let used = (page_count(vm_stat, "Pages active:") + page_count(vm_stat, "Pages wired down:")) * size
+    "$ICON_MEMORY_LIGHT  ${used * 100 / bytes}%"
+}

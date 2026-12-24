@@ -1,0 +1,136 @@
+namespace dotbin
+
+fn json(text: str) -> std.json.Value {
+    parse_json(text) ?? .Null
+}
+
+test "text widths: ascii, Hangul, emoji, combining accents" {
+    assert text_width("") == 0
+    assert text_width("abc") == 22
+    assert text_width("한국") == 21
+    assert text_width("😀") == 16
+    assert text_width("e\u{301}") == 8
+}
+
+test "fit cuts the second field only" {
+    assert fit_lines("k\tHello world long\n", 50.0) == "k\tHello…\n"
+    assert fit_lines("k\tshort\tc\t\n", 230.0) == "k\tshort\tc\t\n"
+    assert fit_lines("solo\n\nx", 10.0) == "solo\n\nx\n"
+    assert fit_lines("", 10.0) == ""
+}
+
+test "one_line collapses whitespace and counts wide characters twice" {
+    assert one_line("a  b\tc", 40) == "a b c"
+    assert one_line("한국어", 4) == "한국…"
+}
+
+test "sysstat colors a load of 80 % or more" {
+    let calm = format_sysstat("8 49\n", "337 / 494 GB · 158 GB free\n")
+    assert calm == "#[fg=#a6d189]$ICON_CPU 8% #[fg=#51576d]│ #[fg=#8caaee]$ICON_MEMORY 49% #[fg=#51576d]│ #[fg=#838ba7]$ICON_DISK 158G #[fg=#51576d]│ #[default]"
+    assert format_sysstat("85 90", "").starts_with("#[fg=#e78284]")
+    assert !format_sysstat("1 2", "").contains(ICON_DISK)
+}
+
+test "watt shows AC, a rough draw, or the charge" {
+    let discharging = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t68%; discharging; "
+    assert watt("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining") == "$ICON_WATT AC"
+    assert watt("${discharging}2:58 remaining present: true\n") == "$ICON_WATT 15W"
+    assert watt("${discharging}(no estimate) present: true\n") == "$ICON_WATT 68%"
+    assert watt("${discharging}0:00 remaining\n") == "$ICON_WATT 68%"
+}
+
+test "agent states follow the screen" {
+    assert is_busy("✻ Thinking… (1m 14s · ↓ 4.1k tokens)")
+    assert is_busy("press esc to interrupt")
+    assert !is_busy("costs · nothing")
+    assert next_agent_state("Do you want to proceed?", .None, false) == .Blocked
+    assert next_agent_state("prompt >", .Some(.Busy), false) == .Done
+    assert next_agent_state("prompt >", .Some(.Done), false) == .Done
+    assert next_agent_state("prompt >", .Some(.Busy), true) == .Idle
+    assert next_agent_state("12s · ", .Some(.Idle), true) == .Busy
+    assert next_agent_state("prompt >", .None, false) == .Idle
+}
+
+test "the agents segment counts busy panes and names waiting ones" {
+    let rows: Vec<AgentRow> = [
+        AgentRow { pane: "%1", state: .Busy, label: "a" },
+        AgentRow { pane: "%2", state: .Blocked, label: "b" },
+        AgentRow { pane: "%3", state: .Idle, label: "c" },
+    ]
+    assert agents_status(rows) == "#[fg=blue]$ICON_BUSY 1 #[fg=yellow]$ICON_BLOCKED b #[fg=brightblack]│#[default]"
+    assert agents_status([]) == ""
+}
+
+test "focus history keeps 30 entries, newest first, without closed windows" {
+    assert push_history("$$1:@1 $$2:@2 $$1:@1", "$$2:@2") == "$$2:@2 $$1:@1 $$1:@1"
+    assert push_history("", "$$1:@1") == "$$1:@1"
+    let long = ""
+    for i in 0..40u64 {
+        long.push("$$0:@$i ")
+    }
+    assert words(push_history(long, "new")).len() == MAX_HISTORY
+    let kept = live_history("$$1:@1 $$9:@9 $$2:@2", "$$1:@1\n$$2:@2\n")
+    assert std.text.join(kept, " ") == "$$1:@1 $$2:@2"
+    assert previous_target(kept, "$$1:@1") == .Some("$$2:@2")
+    assert previous_target(["$$1:@1"], "$$1:@1") == .None
+}
+
+test "the preview drops trailing blank lines" {
+    assert trim_blank_tail("a\n\nb\n  \n\n") == "a\n\nb\n"
+    assert trim_blank_tail("\n\n") == ""
+}
+
+test "popup items and bar geometry" {
+    assert popup_items(r#"{"popup": {"items": ["a.p.0", "a.p.1"]}}"#) == .Some("a.p.0\na.p.1")
+    assert popup_items("{}") == .Some("")
+    assert popup_items("nope") == .None
+    let island = json(r#"{"bounding_rects": {"display-1": {"origin": [10.0, 0.0], "size": [200.5, 30.0]}}}"#)
+    let front = json(r#"{"icon": {"drawing": "on", "width": 16, "padding_left": 0, "padding_right": 6}, "label": {"width": 50},
+        "bounding_rects": {"display-1": {"origin": [0, 0], "size": [40.0, 30.0]}}}"#)
+    assert left_edge_from(island, front, 3) == .Some(239)
+    // 42.5 - 2 - 3 = 37.5 rounds to the even 38.
+    assert label_props(r#"{"label": {"width": 0, "padding_left": 4, "padding_right": 8}, "geometry": {"padding_left": 2, "padding_right": 3},
+        "bounding_rects": {"d": {"size": [42.5, 1]}}}"#) == .Some("38 12")
+}
+
+test "wifi networks and the bar display" {
+    assert wifi_networks("home\nwork\ncafe\n", "work", "ok\nhome\t-60\nwork\t-70\nx\t-10\n") == .Some("work\t-70\nhome\t-60\n")
+    assert wifi_networks("a", "", "ok\na\tbad\n") == .None
+    let displays = json(r#"[{"DirectDisplayID": 1, "arrangement-id": 1, "UUID": "U1", "frame": {"x": 0.0, "y": 0.0, "w": 1512.0}},
+        {"DirectDisplayID": 5, "arrangement-id": 2, "UUID": "U2", "frame": {"x": 1512.0, "y": -200.0, "w": 2560.0}}]"#)
+    assert bar_display(displays, "main") == .Some("1 0 1512 Main\n")
+    assert bar_display(displays, "2") == .Some("5 1512 2560 U2\n")
+    let item = json(r#"{"bounding_rects": {"display-2": {"origin": [2300.0, 0.0]}}}"#)
+    assert popup_side(item, displays, 500) == .Some("right\n")
+}
+
+test "tailscale rows" {
+    let status = json(r#"{"BackendState": "Running", "CurrentTailnet": {"Name": "net"},
+        "Self": {"DNSName": "me-macbookpro.ts.net.", "TailscaleIPs": ["100.1.1.1"]},
+        "Peer": {"a": {"DNSName": "me-iphone.ts.net.", "TailscaleIPs": ["100.1.1.2"], "Online": true, "OS": "iOS"},
+                 "b": {"DNSName": "me-mini.ts.net.", "TailscaleIPs": ["100.1.1.3"], "Online": true, "OS": "macOS"},
+                 "c": {"HostName": "old", "TailscaleIPs": ["100.1.1.4"], "Online": false}}}"#)
+    assert tailscale_state(status) == "Running\tnet\n"
+    assert tailscale_rows(status) == "me-macbookpro\t100.1.1.1\tme\t1\t\nme-iphone\t100.1.1.2\tpeer\t1\t\nme-mini\t100.1.1.3\tpeer\t1\tme-mini.ts.net\nold\t100.1.1.4\tpeer\t0\t\n"
+    assert tailscale_devices(status) == "100.1.1.1\t1\n100.1.1.2\t1\n100.1.1.3\t1\noffline\t0\n"
+    assert tailscale_vnc(status) == "3 me-mini\n"
+}
+
+test "holidays merge into ranges" {
+    let days = "09.24\t추석 연휴\n09.25\t추석\n09.26\t추석 연휴\n10.03\t개천절\n"
+    assert holiday_rows(days, "2026-09-01") == .Some("09.24-09.26\t추석\n10.03\t개천절\n")
+    assert holiday_days("09.29-10.02\tx\n", "2026-10-01") == "1\n2\n"
+    assert holiday_rows("13.40\ta\n13.41\ta\n", "2026-01-01") == .None
+}
+
+test "cpu takes the last sample and rounds like printf" {
+    let top = "CPU usage: 90.0% user, 1.0% sys\nx\nCPU usage: 12.50% user, 3.0% sys, 84.5% idle\n"
+    assert cpu_segment(top) == "$ICON_MEMORY 12%"
+    assert cpu_segment("CPU usage: 13.50% user\n") == "$ICON_MEMORY 14%"
+}
+
+test "ram is active plus wired pages over physical memory" {
+    let pages = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 5.\nPages active:      600.\nPages inactive:    100.\nPages wired down:  400.\n"
+    assert memory_segment(pages, "32768000\n") == "$ICON_MEMORY_LIGHT  50%"
+    assert memory_segment(pages, "") == ""
+}

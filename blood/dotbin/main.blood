@@ -1,0 +1,31 @@
+/// Status-bar helpers for tmux and SketchyBar. Both fork them every few seconds, so one
+/// native binary replaces the bash, python3, perl and awk startups the scripts would need.
+namespace dotbin
+
+const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | sb ..."
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    let command = std.text.join(args.view_of()[..std.num.min(args.len(), 2)].to_vec(), " ")
+    match args.len() {
+        1 if command == "sysstat" => print(sysstat())
+        1 if command == "cpu" => print("${cpu_segment(run("top", ["-l", "2", "-n", "0", "-F"]))}\n")
+        1 if command == "ram" => print("${memory_segment(run("vm_stat", []), run("sysctl", ["-n", "hw.memsize"]))}\n")
+        1 if command == "watt" => print("${watt(run("pmset", ["-g", "batt"]))}\n")
+        1 if command == "agents" => print(agents_status(scan_agents()))
+        2 if command == "agents --list" => print(agents_list(scan_agents()))
+        2 if command == "agents --pick" => pick_agent()
+        3 if command == "agents --preview" => preview_pane(args[2])
+        3 if command == "agents --focus" => focus_pane(args[2])
+        4 if command == "focus-history record" => record_focus(args[2], args[3])
+        4 if command == "focus-history back" => focus_back(args[2], args[3])
+        _ => {
+            if args.len() > 0 && args[0] == "sb" {
+                return sb_main(args.view_of()[1..].to_vec())
+            }
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+    }
+    0
+}

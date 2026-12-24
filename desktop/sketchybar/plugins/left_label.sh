@@ -3,7 +3,7 @@
 # Spaceman names workspaces by letter (spaceman/config.toml); show the full name.
 focused_workspace() {
   local ws
-  ws=$(timeout 3 spaceman ctl status | jq -r '.active_workspaces[0] // empty') || return 1
+  ws=$(timeout 3 spaceman ctl status | bjq -r '.active_workspaces[0] // empty') || return 1
   case "$ws" in
     D) echo Dev ;;
     T) echo Terminal ;;

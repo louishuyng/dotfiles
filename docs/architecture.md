@@ -45,7 +45,7 @@ which language it uses. The decision is recorded in
 | [`ai/`](../ai/README.md) | Coding-agent instructions, skills, hooks, and per-agent config (OpenCode, Pi, OMP) | `~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.omp` | `ai`, `agent_hub` |
 | [`raycast/`](../raycast) | Raycast script commands | `~/.config/raycast` | `desktop` |
 | [`scripts/`](../scripts/README.md) | Standalone scripts, on `PATH` | `~/.config/scripts` | `core` |
-| [`rust/dotbin/`](../rust/dotbin) | Rust helper binary for tmux and SketchyBar | built to `~/.local/bin/dotbin` | `tmux`, `desktop` |
+| [`blood/`](../blood/README.md) | `dotbin`, the Blood helper binary for tmux and SketchyBar | built to `~/.local/bin/dotbin` | `tmux`, `desktop` |
 | [`devops/`](../devops/README.md) | Docker Compose and Helm values for local services | not linked; run in place | none |
 | [`bootstrap/`](../bootstrap/README.md) | The installer: entry script, engine, setup screen, checks | not linked | n/a |
 | [`tests/`](../tests/README.md) | Checks for configs that live in other folders | not linked | n/a |
@@ -108,6 +108,7 @@ location:
 | Bootstrap engine | `bash bootstrap/tests/setup.sh` | Every task previews on every platform; links, backups, failures |
 | Setup screen | `(cd bootstrap/tui && bun test)` | The screen's arguments and reports |
 | Live links | `bash bootstrap/bootstrap.sh --tasks ID --links-only --dry-run` | `Conflicts: 0` means the machine matches the repo |
+| `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, and the status formatting |
 | Shell and terminal configs | `bats -r tests` | Fish functions, Herdr, tmux scripts |
 | Docs | `bash tests/docs/links.sh` | Every relative Markdown link resolves |
 | Neovim | `nvim --headless +qa` and `stylua --check nvim/` | Startup and formatting |

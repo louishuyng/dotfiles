@@ -21,13 +21,13 @@ SOURCES=(github jira)
 github_list() {
   local me fields='number,title,repository,assignees,author,updatedAt,url,labels,isDraft'
   me=$(gh api user --jq .login)
-  search() { gh search prs --state=open --limit 100 --json "$fields" "${@:2}" | jq --arg r "$1" 'map(. + {reason: $r})'; }
+  search() { gh search prs --state=open --limit 100 --json "$fields" "${@:2}" | bjq --arg r "$1" 'map(. + {reason: $r})'; }
   {
     search ci --author=@me --checks=failure
     search review --review-requested=@me
     search assigned --assignee=@me
     search created --author=@me
-  } | jq -s --arg me "$me" 'add | group_by(.url) | map(.[0] + {reasons: map(.reason)}) | map({
+  } | bjq -s --arg me "$me" 'add | group_by(.url) | map(.[0] + {reasons: map(.reason)}) | map({
       source: "github",
       id: "\(.repository.nameWithOwner)#\(.number)",
       key: "#\(.number)",
@@ -62,11 +62,11 @@ jira_list() {
   local me site sprint
   me=$(jira_auth Email)
   site=$(jira_auth Site)
-  sprint=$(acli jira board list-sprints --id "$JIRA_BOARD" --state active --json | jq -c '.sprints[0] // empty')
+  sprint=$(acli jira board list-sprints --id "$JIRA_BOARD" --state active --json | bjq -c '.sprints[0] // empty')
   [ -n "$sprint" ] || { echo "board $JIRA_BOARD has no active sprint" >&2; return 1; }
-  acli jira sprint list-workitems --board "$JIRA_BOARD" --sprint "$(jq -r .id <<<"$sprint")" \
+  acli jira sprint list-workitems --board "$JIRA_BOARD" --sprint "$(bjq -r .id <<<"$sprint")" \
     --json --paginate --limit 500 --fields "key,summary,status,assignee,reporter,labels,issuetype" |
-    jq -s --arg me "$me" --arg site "$site" --argjson sprint "$sprint" '[.[].issues[]] | map({
+    bjq -s --arg me "$me" --arg site "$site" --argjson sprint "$sprint" '[.[].issues[]] | map({
       source: "jira",
       id: .key,
       key: .key,
@@ -106,16 +106,16 @@ list() {
   wait "${pids[@]}"
   for source in "${SOURCES[@]}"; do
     # A source that printed partial output before failing still counts as failed.
-    jq -e 'type == "array"' "$tmp/$source.json" >/dev/null 2>&1 || echo '[]' >"$tmp/$source.json"
+    bjq -e 'type == "array"' "$tmp/$source.json" >/dev/null 2>&1 || echo '[]' >"$tmp/$source.json"
     [ -s "$tmp/$source.err" ] || continue
     sed -i '' -E 's/^.*line [0-9]+: //' "$tmp/$source.err"
-    jq -n --arg s "$source" --rawfile m "$tmp/$source.err" '{source: $s, message: ($m | rtrimstr("\n"))}' >"$tmp/$source.error"
+    bjq -n --arg s "$source" --rawfile m "$tmp/$source.err" '{source: $s, message: ($m | rtrimstr("\n"))}' >"$tmp/$source.error"
   done
   shopt -s nullglob
   local errors=("$tmp"/*.error)
   # Undated items (Jira) sort after dated ones, keeping their own order.
-  jq -s '{items: (add | (map(select(.updated)) | sort_by(.updated) | reverse) + map(select(.updated | not)))}' "$tmp"/*.json |
-    jq --argjson errors "$(cat /dev/null ${errors[@]+"${errors[@]}"} | jq -s .)" '. + {errors: $errors}'
+  bjq -s '{items: (add | (map(select(.updated)) | sort_by(.updated) | reverse) + map(select(.updated | not)))}' "$tmp"/*.json |
+    bjq --argjson errors "$(cat /dev/null ${errors[@]+"${errors[@]}"} | bjq -s .)" '. + {errors: $errors}'
 }
 
 case "${1:-}" in

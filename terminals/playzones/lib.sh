@@ -23,7 +23,7 @@ rx_active() {
 
 # rx_session_id <label>
 rx_session_id() {
-  "$REX_BIN" ls --json | jq -er --arg n "$1" '[.sessions[] | select(.label == $n) | .session_id][0] // empty'
+  "$REX_BIN" ls --json | bjq -er --arg n "$1" '[.sessions[] | select(.label == $n) | .session_id][0] // empty'
 }
 
 # rx_block_in <session-id> <cwd>
@@ -31,9 +31,9 @@ rx_session_id() {
 rx_block_in() {
   local session="$1" cwd="$2" block window
   while read -r block window; do
-    [[ "$("$REX_BIN" block call -s "$session" -b "$block" pwd 2>/dev/null | jq -r '.pwd // empty' | sed -E 's|^file://[^/]*||')" == "$cwd" ]] \
+    [[ "$("$REX_BIN" block call -s "$session" -b "$block" pwd 2>/dev/null | bjq -r '.pwd // empty' | sed -E 's|^file://[^/]*||')" == "$cwd" ]] \
       && { echo "$window $block"; return 0; }
-  done < <("$REX_BIN" block ls -s "$session" --json | jq -r '.blocks[] | select(.creator_name == "com.superlogical.terminal" and .window_id) | "\(.block_id) \(.window_id)"')
+  done < <("$REX_BIN" block ls -s "$session" --json | bjq -r '.blocks[] | select(.creator_name == "com.superlogical.terminal" and .window_id) | "\(.block_id) \(.window_id)"')
   return 0
 }
 
@@ -43,7 +43,7 @@ rx_block_in() {
 rx_show() {
   [[ "$1" == "$REX_SESSION" ]] && return 0
   local client
-  client=$("$REX_BIN" client ls --json | jq -r '[.clients[] | select(.info.kind == "app")][0].client_id // empty')
+  client=$("$REX_BIN" client ls --json | bjq -r '[.clients[] | select(.info.kind == "app")][0].client_id // empty')
   [[ -n "$client" ]] && "$REX_BIN" -C "$client" do session.select session_id="$1" >/dev/null 2>&1
   return 0
 }
@@ -59,7 +59,7 @@ pa_active() {
 # pa_space_id <name>
 #   The id of the Herdr app space called <name>, or nothing.
 pa_space_id() {
-  "$HERDR_APP_BIN" ls | jq -er --arg n "$1" '[.spaces[] | select(.name == $n) | .id][0] // empty'
+  "$HERDR_APP_BIN" ls | bjq -er --arg n "$1" '[.spaces[] | select(.name == $n) | .id][0] // empty'
 }
 
 # pa_pane_in <space-id> <cwd>
@@ -68,8 +68,8 @@ pa_space_id() {
 pa_pane_in() {
   local space="$1" cwd="$2" tab pane term
   while read -r tab pane term; do
-    [[ "$(hc get "$term" --json 2>/dev/null | jq -r '.cwd // empty')" == "$cwd" ]] && { echo "$tab $pane"; return 0; }
-  done < <("$HERDR_APP_BIN" ls | jq -r --arg s "$space" '.spaces[] | select(.id == $s) | .tabs[] | .id as $t | .terminals[] | "\($t) \(.pane) \(.terminal)"')
+    [[ "$(hc get "$term" --json 2>/dev/null | bjq -r '.cwd // empty')" == "$cwd" ]] && { echo "$tab $pane"; return 0; }
+  done < <("$HERDR_APP_BIN" ls | bjq -r --arg s "$space" '.spaces[] | select(.id == $s) | .tabs[] | .id as $t | .terminals[] | "\($t) \(.pane) \(.terminal)"')
   return 0
 }
 
@@ -190,16 +190,16 @@ pz_open_or_split() {
       -h) direction="right" ;;
       *)  echo "pz_open_or_split: bad split flag '$split_flag'" >&2; return 2 ;;
     esac
-    argv=$(jq -cn --arg c "$cmd" '["fish", "-lc", $c]')
+    argv=$(bjq -cn --arg c "$cmd" '["fish", "-lc", $c]')
     found=$(pa_pane_in "$space" "$expanded_cwd") || return 2
     if [[ -z "$found" ]]; then
-      tab=$("$HERDR_APP_BIN" do tab.new --space "$space" --folder "$expanded_cwd" --name "$(basename "$expanded_cwd")" --argv "$argv" | jq -er .tab) || return 3
+      tab=$("$HERDR_APP_BIN" do tab.new --space "$space" --folder "$expanded_cwd" --name "$(basename "$expanded_cwd")" --argv "$argv" | bjq -er .tab) || return 3
       "$HERDR_APP_BIN" do tab.select --id "$tab" >/dev/null
       return 0
     fi
     read -r tab pane <<< "$found"
     "$HERDR_APP_BIN" do tab.select --id "$tab" >/dev/null || return 2
-    pane=$("$HERDR_APP_BIN" do pane.split --direction "$direction" --pane "$pane" --argv "$argv" | jq -er .pane) || return 3
+    pane=$("$HERDR_APP_BIN" do pane.split --direction "$direction" --pane "$pane" --argv "$argv" | bjq -er .pane) || return 3
     # The new pane's weight against its sibling's 1, as scripts/pane-split.sh: p/(1-p).
     weight=$(awk -v s="${split_size%\%}" 'BEGIN { printf "%.4f", s / (100 - s) }')
     "$HERDR_APP_BIN" do layout.resize --id "$pane" --weight "$weight" >/dev/null

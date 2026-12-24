@@ -1,6 +1,6 @@
 #!/bin/bash
 # agent cell (rev 6): [agent  ✳ 40%  ◎ 12%  grok 8%] — claude·codex 5-hour usage, grok weekly pool. Popup AGENTS: 5h·week % · bar · reset
-# Values come from `dotbin sb agent-usage`, rust/dotbin/src/sb_plugins.rs (Claude: usage API every 5 min via the keychain OAuth token; Codex: ChatGPT usage API every 5 min via ~/.codex/auth.json, else ~/.codex/sessions; Grok: Grok Bot weekly reading). Every 60 s. Missing or past-reset values show —
+# Values come from `dotbin sb agent-usage`, blood/dotbin/usage.blood (Claude: usage API every 5 min via the keychain OAuth token; Codex: ChatGPT usage API every 5 min via ~/.codex/auth.json, else ~/.codex/sessions; Grok: Grok Bot weekly reading). Every 60 s. Missing or past-reset values show —
 source "$CONFIG_DIR/colors.sh"; source "$CONFIG_DIR/config.sh"; source "$CONFIG_DIR/plugins/popup.sh"
 CL=0xffd97757   # claude color (design doc)
 [ -f "$HOME/.claude.json" ] || [ -d "$HOME/.codex" ] || [ -d "$HOME/Library/Application Support/Grok Bot" ] || [ -d "$HOME/.grok" ] || { sketchybar --set agent drawing=off --set agent.claude drawing=off --set agent.codex drawing=off --set agent.grok drawing=off; exit 0; }

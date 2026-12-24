@@ -95,7 +95,7 @@ set -gx REACT_EDITOR "$EDITOR"
 
 # # Fzf
 set -gx FZF_COMPLETION_TRIGGER '**'
-set -gx FZF_DEFAULT_COMMAND 'rg --files --hidden'
+set -gx FZF_DEFAULT_COMMAND 'bgrep --files --hidden'
 set -gx FZF_DEFAULT_OPTS '--layout reverse --preview="bat --color=always {}" --preview-window="up,60%,border-bottom,+{2}+3/3,~3"'
 
 # #TLDR

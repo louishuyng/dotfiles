@@ -13,7 +13,7 @@ bash helper/build.sh
 sketchybar --reload
 ```
 
-SketchyBar, Spaceman, jq, Python 3, and Xcode Command Line Tools must already be installed. Compiled helpers are ignored by Git and must be rebuilt on a new Mac. Do not run the upstream installer: it replaces the dotfiles symlink.
+SketchyBar, Spaceman, bjq, Python 3, and Xcode Command Line Tools must already be installed. Compiled helpers are ignored by Git and must be rebuilt on a new Mac. Do not run the upstream installer: it replaces the dotfiles symlink.
 
 Edit [config.sh](config.sh) for appearance and personal settings. The theme follows macOS appearance; Rectangle auto-maximize is disabled because Spaceman manages windows. The ports popup searches processes under the home directory.
 

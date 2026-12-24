@@ -7,6 +7,6 @@ session=${1%%:block:*}
 block=block:${1#*:block:}
 open -b com.superlogical.rex
 "$REX" --autostart=false focus -s "$session" "$block" >/dev/null 2>&1
-client=$("$REX" --autostart=false client ls --json | jq -r '[.clients[] | select(.info.kind == "app")][0].client_id // empty')
+client=$("$REX" --autostart=false client ls --json | bjq -r '[.clients[] | select(.info.kind == "app")][0].client_id // empty')
 [ -n "$client" ] && "$REX" -C "$client" do session.select session_id="$session" >/dev/null 2>&1
 exit 0

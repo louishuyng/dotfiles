@@ -23,15 +23,15 @@ fi
 
 json=$("$HERDR_BIN" tab list 2>/dev/null) || exit 2
 
-focused_ws=$(printf '%s' "$json" | jq -r '.result.tabs[]? | select(.focused == true) | .workspace_id' 2>/dev/null) || exit 2
-focused_id=$(printf '%s' "$json" | jq -r '.result.tabs[]? | select(.focused == true) | .tab_id' 2>/dev/null) || exit 2
+focused_ws=$(printf '%s' "$json" | bjq -r '.result.tabs[]? | select(.focused == true) | .workspace_id' 2>/dev/null) || exit 2
+focused_id=$(printf '%s' "$json" | bjq -r '.result.tabs[]? | select(.focused == true) | .tab_id' 2>/dev/null) || exit 2
 [[ -z "$focused_id" ]] && exit 2
 
 # `number` does not renumber after a move, so position must come from list
 # order (0-based) within the focused tab's own workspace, not from `number`.
-ws_tabs=$(printf '%s' "$json" | jq -c --arg ws "$focused_ws" '[.result.tabs[]? | select(.workspace_id == $ws)]' 2>/dev/null) || exit 2
-n=$(printf '%s' "$ws_tabs" | jq 'length' 2>/dev/null) || exit 2
-p=$(printf '%s' "$ws_tabs" | jq --arg id "$focused_id" 'map(.tab_id) | index($id)' 2>/dev/null) || exit 2
+ws_tabs=$(printf '%s' "$json" | bjq -c --arg ws "$focused_ws" '[.result.tabs[]? | select(.workspace_id == $ws)]' 2>/dev/null) || exit 2
+n=$(printf '%s' "$ws_tabs" | bjq 'length' 2>/dev/null) || exit 2
+p=$(printf '%s' "$ws_tabs" | bjq --arg id "$focused_id" 'map(.tab_id) | index($id)' 2>/dev/null) || exit 2
 [[ -z "$p" || "$p" == "null" ]] && exit 2
 
 # insert_index is 0-based into the pre-removal list ("insert before the item

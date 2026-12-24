@@ -1,0 +1,150 @@
+/// Codex usage: ChatGPT's usage API, or the session files' own record when that is newer.
+namespace dotbin
+
+const TAIL_BYTES: u64 = 200_000
+const CANDIDATES: u64 = 10
+
+struct RateLimits {
+    at: f64
+    primary: std.json.Value
+    secondary: std.json.Value
+}
+
+struct SessionFile {
+    path: str
+    name: str
+    modified: i64
+}
+
+fn codex_usage(home: str, now: f64, fetch: () -> Option<std.json.Value>) -> PlanUsage needs { std.sys.Clock, std.sys.Fs } {
+    let live = cached_usage("$home/.cache/codex-usage.json", "rate_limit", now, fetch)
+    let usage = PlanUsage {}
+    let saved = session_limits(home)
+    let saved_at = if saved is .Some(limits) { limits.at } else { -1.0 }
+    if live.get_view("rate_limit") is .Some(limits) && fetched_seconds(live) > saved_at {
+        add_codex_window(mut usage, live_window(object_at(limits, "primary_window")), false, now)
+        add_codex_window(mut usage, live_window(object_at(limits, "secondary_window")), true, now)
+    } else if saved is .Some(limits) {
+        add_codex_window(mut usage, saved_window(limits.primary), false, now)
+        add_codex_window(mut usage, saved_window(limits.secondary), true, now)
+    }
+    usage
+}
+
+@derive(Copy)
+struct CodexWindow {
+    percent: Option<f64>
+    minutes: Option<f64>
+    reset: Option<f64>
+}
+
+fn live_window(window: std.json.Value) -> CodexWindow {
+    CodexWindow {
+        percent: number_at(window, "used_percent")
+        minutes: number_at(window, "limit_window_seconds").map { move s => s / 60.0 }
+        reset: number_at(window, "reset_at")
+    }
+}
+
+fn saved_window(window: std.json.Value) -> CodexWindow {
+    CodexWindow {
+        percent: number_at(window, "used_percent")
+        minutes: number_at(window, "window_minutes")
+        reset: number_at(window, "resets_at")
+    }
+}
+
+/// Some plans report only the weekly window, as primary, so its length decides which one it is.
+fn add_codex_window(mut usage: PlanUsage, window: CodexWindow, is_secondary: bool, now: f64) {
+    let .Some(percent) = window.percent else { return }
+    let weekly = if window.minutes is .Some(minutes) { minutes >= 24.0 * 60.0 } else { is_secondary }
+    if weekly {
+        usage.week = usage_window(percent, window.reset, now)
+    } else {
+        usage.session = usage_window(percent, window.reset, now)
+    }
+}
+
+fn collect_sessions(folder: str, mut found: Vec<SessionFile>) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        if entry.name.starts_with(".") {
+            continue
+        }
+        let path = "$folder/${entry.name}"
+        let is_session = entry.name.starts_with("rollout-") && entry.name.ends_with(".jsonl")
+        if entry.kind is .File && !is_session {
+            continue
+        }
+        let .Some(stat) = stat_target(path) else { continue }
+        if stat.kind is .Dir {
+            collect_sessions(path, mut found)
+        } else if is_session {
+            found.push(SessionFile { path, name: entry.name.clone(), modified: stat.modified.ns })
+        }
+    }
+}
+
+/// The newest by name and the newest by modification time: a resumed session keeps its old
+/// name, and Codex sometimes touches every file at once.
+fn recent_sessions(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let files: Vec<SessionFile> = []
+    collect_sessions("$home/.codex/sessions", mut files)
+    collect_sessions("$home/.codex/archived_sessions", mut files)
+    let recent: Vec<str> = []
+    files.sort_by { a, b => b.name.cmp(a.name) }
+    add_newest(mut recent, files)
+    files.sort_by { a, b => b.modified.cmp(a.modified) }
+    add_newest(mut recent, files)
+    recent
+}
+
+fn add_newest(mut recent: Vec<str>, files: Vec<SessionFile>) {
+    for i in 0..std.num.min(files.len(), CANDIDATES) {
+        if !recent.contains(files[i].path) {
+            recent.push(files[i].path.clone())
+        }
+    }
+}
+
+/// The last 200 KB of a file.
+fn read_tail(path: str) -> str needs { std.sys.Fs } {
+    let bytes = std.bytes.Bytes.new()
+    let _ = try {
+        let file = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move file)
+        let size = std.sys.Fs.size(file)?
+        let start = if size > TAIL_BYTES { size - TAIL_BYTES } else { 0 }
+        std.sys.Fs.read_at(file, start, size - start, mut bytes)?
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+fn session_limits(home: str) -> Option<RateLimits> needs { std.sys.Clock, std.sys.Fs } {
+    let newest: Option<RateLimits> = .None
+    let newest_at: f64 = -1.0
+    for path in recent_sessions(home) {
+        let tail = read_tail(path)
+        for line in std.text.split_views(tail, "\n") {
+            if !line.contains("\"rate_limits\"") {
+                continue
+            }
+            if parse_limits(line) is .Some(limits) && limits.at > newest_at {
+                newest_at = limits.at
+                newest = .Some(limits.clone())
+            }
+        }
+    }
+    newest
+}
+
+fn parse_limits(line: str) -> Option<RateLimits> needs { std.sys.Clock } {
+    let row = parse_json(line)?
+    let limits = object_at(object_at(row, "payload"), "rate_limits")
+    let primary = object_at(limits, "primary")
+    let _ = number_at(primary, "used_percent")?
+    .Some(RateLimits {
+        at: parse_iso(text_at(row, "timestamp")) ?? 0.0
+        primary
+        secondary: object_at(limits, "secondary")
+    })
+}

@@ -34,10 +34,10 @@ hd_workspace_id_by_label() {
 
   local json out
   json=$("$HERDR_BIN" workspace list 2>/dev/null) || return 2
-  # jq's status is normalized to 2: malformed herdr output is a failed call, not
+  # bjq's status is normalized to 2: malformed herdr output is a failed call, not
   # a no-match. Its stderr is suppressed because Task 6 runs these inside an fzf
   # popup, where a stray parse error garbles the UI.
-  out=$(printf '%s' "$json" | jq -sr --arg l "$label" \
+  out=$(printf '%s' "$json" | bjq -sr --arg l "$label" \
     'if length != 1 then error("expected one response") else .[0] end |
      if (.result.workspaces | type) != "array" then error("missing workspaces")
      else first(.result.workspaces[] | select(.label == $l) | .workspace_id) // empty end' 2>/dev/null) || return 2
@@ -70,7 +70,7 @@ hd_ensure_workspace() {
   local expanded="${cwd/#\~/$HOME}" out result
   mkdir -p "$expanded" || return 2
   out=$("$HERDR_BIN" workspace create --label "$label" --cwd "$expanded" --focus 2>/dev/null) || return 2
-  result=$(printf '%s' "$out" | jq -r '.result.workspace.workspace_id // empty' 2>/dev/null) || return 2
+  result=$(printf '%s' "$out" | bjq -r '.result.workspace.workspace_id // empty' 2>/dev/null) || return 2
   [[ -n "$result" ]] && printf '%s\n' "$result"
   return 0
 }
@@ -86,7 +86,7 @@ hd_tab_id_by_cwd() {
 
   local json out
   json=$("$HERDR_BIN" pane list --workspace "$ws" 2>/dev/null) || return 2
-  out=$(printf '%s' "$json" | jq -sr --arg c "$expanded" \
+  out=$(printf '%s' "$json" | bjq -sr --arg c "$expanded" \
     'if length != 1 then error("expected one response") else .[0] end |
      if (.result.panes | type) != "array" then error("missing panes")
      else first(.result.panes[] | select(.cwd == $c) | .tab_id) // empty end' 2>/dev/null) || return 2
@@ -105,7 +105,7 @@ hd_first_pane_id() {
 
   local json out
   json=$("$HERDR_BIN" pane list 2>/dev/null) || return 2
-  out=$(printf '%s' "$json" | jq -r --arg t "$tab" \
+  out=$(printf '%s' "$json" | bjq -r --arg t "$tab" \
     'first(.result.panes[]? | select(.tab_id == $t) | .pane_id) // empty' 2>/dev/null) || return 2
 
   [[ -n "$out" ]] && printf '%s\n' "$out"
@@ -126,7 +126,7 @@ hd_open_tab() {
   local label
   label=$(basename -- "$expanded")
   out=$("$HERDR_BIN" tab create --workspace "$ws" --cwd "$expanded" --label "$label" --focus 2>/dev/null) || return 2
-  result=$(printf '%s' "$out" | jq -r '.result.tab.tab_id // empty' 2>/dev/null) || return 2
+  result=$(printf '%s' "$out" | bjq -r '.result.tab.tab_id // empty' 2>/dev/null) || return 2
   [[ -n "$result" ]] && printf '%s\n' "$result"
   return 0
 }
@@ -158,7 +158,7 @@ hd_open_project() {
     mkdir -p "$expanded" || return 2
     local out tab_id
     out=$("$HERDR_BIN" workspace create --label "$label" --cwd "$expanded" --focus 2>/dev/null) || return 2
-    tab_id=$(printf '%s' "$out" | jq -r '.result.tab.tab_id // empty' 2>/dev/null) || return 2
+    tab_id=$(printf '%s' "$out" | bjq -r '.result.tab.tab_id // empty' 2>/dev/null) || return 2
     [[ -z "$tab_id" ]] && return 2
     "$HERDR_BIN" tab rename "$tab_id" "$(basename -- "$expanded")" >/dev/null 2>&1 || return 2
     printf '%s\n' "$tab_id"
@@ -193,7 +193,7 @@ hd_split_run() {
   local out new
   out=$("$HERDR_BIN" pane split --pane "$pane" --direction "$direction" \
           --ratio "$ratio" --cwd "$expanded" 2>/dev/null) || return 2
-  new=$(printf '%s' "$out" | jq -r '.result.pane.pane_id // empty' 2>/dev/null)
+  new=$(printf '%s' "$out" | bjq -r '.result.pane.pane_id // empty' 2>/dev/null)
   [[ -z "$new" ]] && return 2
 
   # The split already happened, so on failure the caller is left holding an

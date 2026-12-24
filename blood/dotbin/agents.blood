@@ -1,0 +1,191 @@
+/// Which agent pane is busy, blocked on you, or done, read from what its screen shows.
+namespace dotbin
+
+const ICON_BUSY: str = "\u{F051F}"
+const ICON_BLOCKED: str = "\u{F0026}"
+const ICON_DONE: str = "\u{F012C}"
+const ICON_IDLE: str = "\u{F09DE}"
+const ESC: str = "\u{1B}"
+const PANE_FORMAT: str = r"#{pane_id}|#{pane_current_command}|#{window_name}|#{&&:#{pane_active},#{&&:#{window_active},#{session_attached}}}"
+
+@derive(Copy, Eq)
+enum AgentState {
+    Blocked
+    Done
+    Busy
+    Idle
+}
+
+struct AgentRow {
+    pane: str
+    state: AgentState
+    label: str
+}
+
+fn AgentState.name(s: AgentState) -> str {
+    match s {
+        .Blocked => "blocked"
+        .Done => "done"
+        .Busy => "busy"
+        .Idle => "idle"
+    }
+}
+
+fn parse_agent_state(name: str) -> Option<AgentState> {
+    match name {
+        "blocked" => .Some(.Blocked)
+        "done" => .Some(.Done)
+        "busy" => .Some(.Busy)
+        "idle" => .Some(.Idle)
+        _ => .None
+    }
+}
+
+fn is_agent(program: str) -> bool {
+    match program {
+        "claude" | "codex" | "opencode" | "aider" | "crush" => true
+        _ => false
+    }
+}
+
+/// A fullscreen TUI shows an elapsed timer ("1m 14s · ↓ 4.1k tokens"), an inline one "esc to interrupt".
+fn is_busy(screen: str) -> bool {
+    if screen.contains("esc to interrupt") {
+        return true
+    }
+    let from: u64 = 0
+    while (try screen.find_from("s · ", from)).ok() is .Some(at) {
+        if at > 0 && std.text.is_ascii_digit(screen.byte(at - 1)) {
+            return true
+        }
+        from = at + 1
+    }
+    false
+}
+
+fn is_blocked(screen: str) -> bool {
+    screen.contains("Do you want") || screen.contains("Allow this tool")
+}
+
+/// Done is an edge (busy, then not), so it is the only state carried between ticks. A pane
+/// you are looking at is never done or blocked.
+fn next_agent_state(screen: str, before: Option<AgentState>, watched: bool) -> AgentState {
+    if is_busy(screen) {
+        return .Busy
+    }
+    if watched {
+        return .Idle
+    }
+    if is_blocked(screen) {
+        return .Blocked
+    }
+    let last = before ?? .Idle
+    if last == .Busy { .Done } else { last }
+}
+
+/// Asks lsappinfo, not osascript: AppleScript needs Automation consent and blocks on its dialog.
+fn terminal_is_frontmost() -> bool needs { std.sys.Process } {
+    let front = run("lsappinfo", ["front"])
+    let name = run("lsappinfo", ["info", "-only", "name", front.trim()])
+    for app in ["Ghostty", "WezTerm", "Alacritty", "kitty", "Terminal", "iTerm2", "Neovide"] {
+        if name.contains(app) {
+            return true
+        }
+    }
+    false
+}
+
+fn saved_agent_states(path: str) -> Map<str, AgentState> needs { std.sys.Fs } {
+    let states: Map<str, AgentState> = Map.new()
+    for line in (read_file(path) ?? "").split("\n") {
+        let at = line.find(" ") ?? line.len()
+        if at < line.len() && parse_agent_state(line[at..].trim()) is .Some(state) {
+            states.insert(line[..at].clone(), state)
+        }
+    }
+    states
+}
+
+/// The state of every agent pane. Sends a banner when one starts or stops needing you.
+fn scan_agents() -> Vec<AgentRow> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let path = std.path.join(env_or("TMPDIR", "/tmp"), "tmux-agent-state")
+    let saved = saved_agent_states(path)
+    let rows: Vec<AgentRow> = []
+    let frontmost: Option<bool> = .None
+    for line in run("tmux", ["list-panes", "-a", "-F", PANE_FORMAT]).split("\n") {
+        let fields = line.split("|")
+        if fields.len() < 3 || !is_agent(fields[1]) {
+            continue
+        }
+        let on_screen = fields.len() == 4 && fields[3] == "1"
+        if on_screen && frontmost.is_none() {
+            frontmost = .Some(terminal_is_frontmost())
+        }
+        let screen = run("tmux", ["capture-pane", "-p", "-t", fields[0].clone()])
+        let before = saved.lookup(fields[0])
+        let state = next_agent_state(screen, before, on_screen && (frontmost ?? false))
+        announce(fields[0], fields[2], before ?? .Idle, state)
+        rows.push(AgentRow { pane: fields[0].clone(), state, label: fields[2].clone() })
+    }
+    save_agent_states(path, rows)
+    rows
+}
+
+fn save_agent_states(path: str, rows: Vec<AgentRow>) needs { std.sys.Fs } {
+    let body = ""
+    for row in rows {
+        body.push("${row.pane} ${row.state.name()}\n")
+    }
+    // Rewritten on every status tick: a lost file only costs one "done" mark, so skip the fsync.
+    let _ = try std.sys.Fs.write_atomic(path, body)
+}
+
+fn announce(pane: str, label: str, before: AgentState, now: AgentState) needs { std.sys.Process } {
+    if now == before {
+        return
+    }
+    match now {
+        .Blocked => notify(pane, "$ICON_BLOCKED $label", "waiting for your approval", "Ping")
+        .Done => notify(pane, "$ICON_DONE $label", "finished", "Glass")
+        .Busy | .Idle => if before is .Blocked | .Done {
+            spawn_detached("timeout", ["10", "terminal-notifier", "-remove", "agent-$pane"])
+        }
+    }
+}
+
+fn notify(pane: str, title: str, message: str, sound: str) needs { std.sys.Process } {
+    spawn_detached("timeout", [
+        "10", "terminal-notifier", "-group", "agent-$pane", "-title", title.clone(), "-message", message.clone(),
+        "-sound", sound.clone(), "-execute", "${own_path()} agents --focus $pane",
+    ])
+}
+
+fn own_path() -> str needs { std.sys.Process } {
+    std.sys.Process.self_path() ?? "dotbin"
+}
+
+fn agents_list(rows: Vec<AgentRow>) -> str {
+    let out = ""
+    for row in rows {
+        out.push("${row.pane}\t${row.state.name()}\t${row.label}\n")
+    }
+    out
+}
+
+fn agents_status(rows: Vec<AgentRow>) -> str {
+    let busy: u64 = 0
+    let waiting = ""
+    for row in rows {
+        match row.state {
+            .Busy => busy += 1
+            .Blocked => waiting.push("#[fg=yellow]$ICON_BLOCKED ${row.label} ")
+            .Done => waiting.push("#[fg=green]$ICON_DONE ${row.label} ")
+            .Idle => {}
+        }
+    }
+    let working = if busy > 0 { "#[fg=blue]$ICON_BUSY $busy " } else { "" }
+    if working.is_empty() && waiting.is_empty() {
+        return ""
+    }
+    "$working$waiting#[fg=brightblack]│#[default]"
+}

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 548" role="img" aria-label="Run time before and after moving to Blood, per command">
+<style>text{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#1f2328}
+.title{font-size:18px;font-weight:600}.muted{fill:#59636e;font-size:12px}
+.before{fill:#d1d9e0}.page{fill:#fff}.after{fill:#a40e26}.same{fill:#818b98}.slower{fill:#9a6700}.mark{stroke:#59636e;stroke-dasharray:3 3}
+@media (prefers-color-scheme:dark){text{fill:#f0f6fc}.muted{fill:#9198a1}.before{fill:#3d444d}.page{fill:#0d1117}.after{fill:#f85149}.same{fill:#656c76}.slower{fill:#d29922}.mark{stroke:#9198a1}}</style>
+<rect class="page" width="920" height="548" rx="6"/>
+<text class="title" x="24" y="36">Run time, before and after Blood</text>
+<text class="muted" x="24" y="58">Bar: share of the old time, shorter is faster; grey is within 3%. Right: median ms of 100 runs.</text>
+<text class="muted" x="24" y="76">Apple M3 Pro, macOS 26.6.2, 2026-12-24</text>
+<line class="mark" x1="710" x2="710" y1="104" y2="508"/>
+<text class="muted" x="710" y="98" text-anchor="middle">old time</text>
+<text class="muted" x="24" y="112">NOW IN USE</text>
+<text x="24" y="149">Folder size: du → bdu</text><rect class="before" x="330" y="136" width="380" height="18" rx="2"/><rect class="after" x="330" y="140" width="102.6" height="10" rx="2"/><text x="900" y="149" text-anchor="end">751.9 → 202.9</text>
+<text x="24" y="183">tmux memory: shell → dotbin</text><rect class="before" x="330" y="170" width="380" height="18" rx="2"/><rect class="after" x="330" y="174" width="175.4" height="10" rx="2"/><text x="900" y="183" text-anchor="end">53.5 → 24.7</text>
+<text x="24" y="217">Move a Herdr tab: 5 × jq → bjq</text><rect class="before" x="330" y="204" width="380" height="18" rx="2"/><rect class="after" x="330" y="208" width="355.9" height="10" rx="2"/><text x="900" y="217" text-anchor="end">76.0 → 71.2</text>
+<text x="24" y="251">One JSON filter: jq → bjq</text><rect class="before" x="330" y="238" width="380" height="18" rx="2"/><rect class="after" x="330" y="242" width="355.5" height="10" rx="2"/><text x="900" y="251" text-anchor="end">7.1 → 6.6</text>
+<text x="24" y="285">Find by extension: fd → bfd</text><rect class="before" x="330" y="272" width="380" height="18" rx="2"/><rect class="after" x="330" y="276" width="325.6" height="10" rx="2"/><text x="900" y="285" text-anchor="end">17.4 → 14.9</text>
+<text x="24" y="319">fzf file list: rg → bgrep</text><rect class="before" x="330" y="306" width="380" height="18" rx="2"/><rect class="after" x="330" y="310" width="355.2" height="10" rx="2"/><text x="900" y="319" text-anchor="end">20.9 → 19.6</text>
+<text x="24" y="353">tmux load: dotbin Rust → Blood</text><rect class="before" x="330" y="340" width="380" height="18" rx="2"/><rect class="same" x="330" y="344" width="376.3" height="10" rx="2"/><text x="900" y="353" text-anchor="end">7.9 → 7.8</text>
+<text x="24" y="387">tmux agents: dotbin Rust → Blood</text><rect class="before" x="330" y="374" width="380" height="18" rx="2"/><rect class="same" x="330" y="378" width="380.0" height="10" rx="2"/><text x="900" y="387" text-anchor="end">31.7 → 31.7</text>
+<text class="muted" x="24" y="424">OLD TOOL KEPT</text>
+<text x="24" y="461">Text search: rg → bgrep</text><rect class="before" x="330" y="448" width="380" height="18" rx="2"/><rect class="after" x="330" y="452" width="357.1" height="10" rx="2"/><text x="900" y="461" text-anchor="end">51.8 → 48.7</text>
+<text x="24" y="495">Sum line lengths: awk → bawk</text><rect class="before" x="330" y="482" width="380" height="18" rx="2"/><rect class="slower" x="330" y="486" width="460.5" height="10" rx="2"/><text x="900" y="495" text-anchor="end">5.9 → 7.1</text>
+</svg>

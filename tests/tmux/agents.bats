@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# agents.sh derives state by scraping pane contents, so these tests fake the
+# `dotbin agents` derives state by scraping pane contents, so these tests fake the
 # three commands it shells out to: `tmux` (pane list + capture), `lsappinfo`
 # (which app is frontmost) and `terminal-notifier` (which logs instead of
 # firing a real banner).
@@ -8,8 +8,12 @@
 # two conditions that count as "you've seen it", and that a banner follows.
 
 setup() {
-  REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$REPO/terminals/tmux/scripts/agents.sh"
+  # Build it from blood/dotbin first; point DOTBIN at the build to test another copy.
+  local dotbin=${DOTBIN:-$HOME/.local/bin/dotbin}
+  [[ -x $dotbin ]] || skip "no dotbin at $dotbin"
+  SCRIPT="$BATS_TEST_TMPDIR/agents"
+  printf '#!/bin/bash\nexec %q agents "$@"\n' "$dotbin" > "$SCRIPT"
+  chmod +x "$SCRIPT"
   export TMPDIR="$BATS_TEST_TMPDIR"
   export NOTIFY_LOG="$BATS_TEST_TMPDIR/notified"
   PATH="$BATS_TEST_TMPDIR:$PATH"

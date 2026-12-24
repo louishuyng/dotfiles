@@ -30,6 +30,7 @@ holds and which bootstrap task links it.
 | [`desktop/`](desktop/README.md) | Spaceman, SketchyBar, Karabiner, wallpapers |
 | [`tools/`](tools/README.md) | Git, gh-dash, Yazi, k9s, Superfile |
 | [`ai/`](ai/README.md) | Agent instructions, skills, hooks, OpenCode, Pi |
+| [`blood/`](blood/README.md) | `dotbin`, the status helper for tmux and SketchyBar |
 | [`scripts/`](scripts/README.md) | Standalone scripts on `PATH` |
 | [`devops/`](devops/README.md) | Docker Compose and Helm values for local services |
 | [`bootstrap/`](bootstrap/README.md) | The installer and its checks |
@@ -38,6 +39,15 @@ holds and which bootstrap task links it.
 
 The [architecture guide](docs/architecture.md) shows where each folder is linked
 on the machine and where a new config goes.
+
+## Blood, before and after
+
+The status helper and several command-line tools run on
+[Blood](https://blood-lang.org), a young systems language.
+
+[![Run time per command before and after Blood: folder size drops from 752 to 203 ms, the tmux memory segment from 54 to 25 ms, and most others change by less than 5 ms](docs/images/blood-benchmark.svg)](docs/performance/blood-2026-12-24.md)
+
+[How it was measured, and why ripgrep and awk stay →](docs/performance/blood-2026-12-24.md)
 
 ## Set up
 

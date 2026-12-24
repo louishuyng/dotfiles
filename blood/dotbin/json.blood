@@ -1,0 +1,90 @@
+/// Lookups over parsed JSON. "Truthy" follows python, which these status scripts came from:
+/// null, false, 0, "" and empty containers all count as missing.
+namespace dotbin
+
+fn parse_json(text: str) -> Option<std.json.Value> {
+    (try std.json.Value.parse(text)).ok()
+}
+
+fn empty_object() -> std.json.Value {
+    std.json.object().finish()
+}
+
+fn read_json(path: str) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let .Some(text) = read_file(path) else { return .None }
+    parse_json(text)
+}
+
+fn is_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false
+        .Bool(value) => value
+        .Number(_) => v.as_f64() != .Some(0.0)
+        .Str(value) => !value.is_empty()
+        .List(_) | .Object { .. } => v.len() > 0
+    }
+}
+
+fn truthy(v: std.json.Value, key: str) -> Option<view std.json.Value> {
+    let .Some(found) = v.get_view(key) else { return .None }
+    if is_truthy(found) { .Some(found) } else { .None }
+}
+
+/// The object under `key`, or an empty one.
+fn object_at(v: std.json.Value, key: str) -> std.json.Value {
+    if truthy(v, key) is .Some(found) { found.to_owned() } else { empty_object() }
+}
+
+fn string_at(v: std.json.Value, key: str) -> Option<str> {
+    if v.get_view(key) is .Some(found) { found.as_str() } else { .None }
+}
+
+fn text_at(v: std.json.Value, key: str) -> str {
+    string_at(v, key) ?? ""
+}
+
+fn number_at(v: std.json.Value, key: str) -> Option<f64> {
+    if v.get_view(key) is .Some(found) { found.as_f64() } else { .None }
+}
+
+/// The number `path` leads to; a step into an array is its index.
+fn number_in(v: std.json.Value, path: [str]) -> Option<f64> {
+    if path.len() == 0 {
+        return v.as_f64()
+    }
+    let next = if v.is_array() {
+        v.at_view(std.num.parse_u64(path[0]) ?? std.u64.MAX)
+    } else {
+        v.get_view(path[0])
+    }
+    if next is .Some(found) { number_in(found, path[1..]) } else { .None }
+}
+
+/// The first member of the object under `key`.
+fn first_member(v: std.json.Value, key: str) -> Option<(str, std.json.Value)> {
+    let .Some(object) = v.get_view(key) else { return .None }
+    match object {
+        .Object { keys, values } if keys.len() > 0 => .Some((keys.get(0).clone(), values.get(0).clone()))
+        _ => .None
+    }
+}
+
+fn show_float(n: f64) -> str {
+    let text = std.json.encode(n)
+    if text.contains(".") || text.contains("e") { text } else { "$text.0" }
+}
+
+/// A scalar the way python's `str` prints it.
+fn show_scalar(v: std.json.Value) -> str {
+    match v {
+        .Str(value) => value.clone()
+        .Null => "None"
+        .Bool(value) => if value { "True" } else { "False" }
+        .Number(value) => if v.as_i64().is_some() || v.as_u64().is_some() { value.text.clone() } else { show_float(v.as_f64() ?? 0.0) }
+        .List(_) | .Object { .. } => v.encode()
+    }
+}
+
+fn shown_at(v: std.json.Value, key: str, fallback: str) -> str {
+    if v.get_view(key) is .Some(found) { show_scalar(found) } else { fallback.clone() }
+}

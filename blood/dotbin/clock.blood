@@ -1,0 +1,194 @@
+/// Dates: the calendar popup's holiday rows, and ISO 8601 timestamps.
+namespace dotbin
+
+const DAY_SECONDS: i64 = 86400
+
+struct HolidayRow {
+    from: str
+    to: str
+    name: str
+    base: str
+}
+
+fn date_of(year: i64, month: i64, day: i64) -> Option<std.time.Date> {
+    if year < 0 || year > 9999 {
+        return .None
+    }
+    (try std.time.parse_date("${four_digits(year)}-${two_digits(month)}-${two_digits(day)}")).ok()
+}
+
+fn four_digits(n: i64) -> str {
+    let text = "$n"
+    "${"0".repeat(4 - std.num.min(text.len(), 4))}$text"
+}
+
+/// "MM.DD" in `year`.
+fn month_day(year: i64, text: str) -> Option<std.time.Date> {
+    if text.len() < 3 || !text.is_char_boundary(2) || !text.is_char_boundary(3) {
+        return .None
+    }
+    date_of(year, parse_integer(text[..2])?, parse_integer(text[3..])?)
+}
+
+fn format_month_day(date: std.time.Date) -> str {
+    "${two_digits(date.month.to_i64())}.${two_digits(date.day.to_i64())}"
+}
+
+/// "FROM-TO", or one date for both ends.
+fn split_range(text: str) -> (str, str) {
+    let at = text.find("-") ?? text.len()
+    let to = if at + 1 < text.len() { text[at + 1..].clone() } else { text[..at].clone() }
+    (text[..at].clone(), to)
+}
+
+fn year_of(base: str) -> Option<i64> {
+    if base.len() < 4 || !base.is_char_boundary(4) { .None } else { parse_integer(base[..4]) }
+}
+
+fn month_of(base: str) -> Option<i64> {
+    if base.len() < 7 || !base.is_char_boundary(5) || !base.is_char_boundary(7) { .None } else { parse_integer(base[5..7]) }
+}
+
+fn parse_holidays(input: str) -> Vec<HolidayRow> {
+    let rows: Vec<HolidayRow> = []
+    for line in input.split("\n") {
+        let at = line.find("\t") ?? line.len()
+        if at < line.len() {
+            let (from, to) = split_range(line[..at].clone())
+            let name = line[at + 1..].clone()
+            rows.push(HolidayRow { from, to, base: trim_spaces(name.replace(" 연휴", "")), name })
+        }
+    }
+    rows
+}
+
+/// Consecutive days of one holiday as a single "MM.DD-MM.DD\tname" row; nothing when a date is invalid.
+fn holiday_rows(input: str, base: str) -> Option<str> {
+    let year = year_of(base)?
+    let rows = parse_holidays(input)
+    let merged: Vec<HolidayRow> = []
+    for row in rows {
+        let last = merged.len()
+        if last > 0 && merged[last - 1].base == row.base {
+            let next_day = format_month_day(std.time.add_days(month_day(year, merged[last - 1].to)?, 1))
+            if next_day == row.from {
+                merged[last - 1].to = row.to.clone()
+                continue
+            }
+        }
+        merged.push(row.clone())
+    }
+    let out = ""
+    for row in merged {
+        let single = row.from == row.to
+        let varied = rows.view_of().any { other => other.base == row.base && other.name != row.base }
+        let range = if single { row.from.clone() } else { "${row.from}-${row.to}" }
+        out.push("$range\t${if varied && !single { row.base.clone() } else { row.name.clone() }}\n")
+    }
+    .Some(out)
+}
+
+/// Days of the viewed month that holiday rows cover, up to the first invalid row.
+fn holiday_days(input: str, base: str) -> str {
+    let out = ""
+    let year = year_of(base) ?? -1
+    let month = month_of(base) ?? -1
+    for row in parse_holidays(input) {
+        let .Some(from) = month_day(year, row.from) else { return out }
+        let .Some(to) = month_day(year, row.to) else { return out }
+        for day in std.time.days_from_civil(from)..std.time.days_from_civil(to) + 1 {
+            let date = std.time.civil_from_days(day)
+            if date.month.to_i64() == month {
+                out.push("${date.day.to_u64()}\n")
+            }
+        }
+    }
+    out
+}
+
+/// Seconds since the epoch of a local wall-clock time.
+fn local_seconds(wall: i64) -> f64 needs { std.sys.Clock } {
+    let first = zone_offset(wall)
+    let second = zone_offset(wall - first)
+    (wall - second).to_f64()
+}
+
+fn zone_offset(seconds: i64) -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.zone_offset(std.time.Timestamp { ns: seconds * 1_000_000_000 }) ?? 0
+}
+
+/// What python 3.9's `datetime.fromisoformat` accepts, with "Z" read as UTC. A time without
+/// an offset is local.
+fn parse_iso(text: str) -> Option<f64> needs { std.sys.Clock } {
+    let iso = text.replace("Z", "+00:00")
+    if iso.len() < 10 || !is_ascii(iso) {
+        return .None
+    }
+    let days = std.time.days_from_civil((try std.time.parse_date(iso[..10])).ok()?)
+    if iso.len() == 10 {
+        return .Some(local_seconds(days * DAY_SECONDS))
+    }
+    let rest = iso[11..].clone()
+    let sign = offset_sign(rest)
+    let time = parse_time(rest[..sign ?? rest.len()])?
+    if time.hour > 23 || time.minute > 59 || time.second > 59 {
+        return .None
+    }
+    let wall = days * DAY_SECONDS + time.seconds()
+    let .Some(at) = sign else { return .Some(local_seconds(wall) + time.fraction()) }
+    let offset_text = rest[at + 1..].clone()
+    if offset_text.len() != 5 && offset_text.len() != 8 && offset_text.len() != 15 {
+        return .None
+    }
+    let parsed = parse_time(offset_text)?
+    let offset = parsed.seconds().to_f64() + parsed.fraction()
+    if offset >= DAY_SECONDS.to_f64() {
+        return .None
+    }
+    .Some(wall.to_f64() + time.fraction() - (if rest.byte(at) == '-' { -offset } else { offset }))
+}
+
+fn offset_sign(time: str) -> Option<u64> {
+    if (try time.find("-")).ok() is .Some(at) { .Some(at) } else { (try time.find("+")).ok() }
+}
+
+@derive(Copy)
+struct ClockTime {
+    hour: i64 = 0
+    minute: i64 = 0
+    second: i64 = 0
+    micros: i64 = 0
+}
+
+fn ClockTime.seconds(t: ClockTime) -> i64 {
+    t.hour * 3600 + t.minute * 60 + t.second
+}
+
+fn ClockTime.fraction(t: ClockTime) -> f64 {
+    t.micros.to_f64() / 1e6
+}
+
+/// "HH[:MM[:SS[.fff[fff]]]]"
+fn parse_time(text: str) -> Option<ClockTime> {
+    let dot = text.find(".") ?? text.len()
+    let parts = text[..dot].clone().split(":")
+    if parts.len() > 3 || (dot < text.len() && parts.len() != 3) {
+        return .None
+    }
+    let values: Vec<i64> = [0, 0, 0]
+    for i in 0..parts.len() {
+        if parts[i].len() != 2 || !all_digits(parts[i]) {
+            return .None
+        }
+        values[i] = parse_integer(parts[i])?
+    }
+    let micros: i64 = 0
+    if dot < text.len() {
+        let digits = text[dot + 1..].clone()
+        if (digits.len() != 3 && digits.len() != 6) || !all_digits(digits) {
+            return .None
+        }
+        micros = parse_integer(digits)? * (if digits.len() == 3 { 1000 } else { 1 })
+    }
+    .Some(ClockTime { hour: values[0], minute: values[1], second: values[2], micros })
+}

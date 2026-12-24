@@ -23,7 +23,7 @@ finish() {
   # (e.g. a stray `Rex --help`), so tell each one.
   [[ -n "${2:-}" ]] && "$REX" focus -s "$1" "$2" >/dev/null
   local client
-  for client in $("$REX" client ls --json | jq -r '.clients[] | select(.info.kind == "app") | .client_id'); do
+  for client in $("$REX" client ls --json | bjq -r '.clients[] | select(.info.kind == "app") | .client_id'); do
     "$REX" -C "$client" do session.select session_id="$1" ${2:+window_id="$2"} >/dev/null
   done
 }
@@ -35,7 +35,7 @@ finish() {
 # path dimmed. Fields after the first tab are hidden routing data.
 build_list() {
   local data=$1 blocks=$2
-  jq -r --arg icon "$TAB_ICON" '.tabs[]?
+  bjq -r --arg icon "$TAB_ICON" '.tabs[]?
     | (.label | if test("^Window [0-9a-f]{8}$") then "" else " " + . end) as $name
     | "\($icon) \(.session):\(.index)\($name)\(if .active and .session_id == env.REX_SESSION then "  current" else "" end)\ttab\t\(.session_id)\t\(.window_id)"' "$data"
 
@@ -59,13 +59,13 @@ open_dir() {
   rm -f "$roots"
   [[ -z "$name" ]] && name=$(basename "$path")
 
-  s=$("$REX" ls --json | jq -r --arg n "$name" '[.sessions[] | select(.label == $n)][0].session_id // empty')
+  s=$("$REX" ls --json | bjq -r --arg n "$name" '[.sessions[] | select(.label == $n)][0].session_id // empty')
   if [[ -z "$s" ]]; then
     read -r s w < <("$REX" new "$name" -c "$path" --window "$(basename "$path")" --json |
-      jq -r '[.session_id, .initial_windows[0].window_id] | @tsv')
+      bjq -r '[.session_id, .initial_windows[0].window_id] | @tsv')
   else
     w=$(awk -F'\t' -v s="$s" -v p="$path" '$1 == s && $3 == p {print $2; exit}' "$blocks")
-    [[ -z "$w" ]] && w=$("$REX" window new -s "$s" "$(basename "$path")" -c "$path" --json | jq -r '.window_id')
+    [[ -z "$w" ]] && w=$("$REX" window new -s "$s" "$(basename "$path")" -c "$path" --json | bjq -r '.window_id')
   fi
   finish "$s" "$w"
 }
@@ -75,7 +75,7 @@ main() {
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   "$REX" do "$(dirname "$0")/picker-data.lua" > "$tmp/data"
-  jq -r '.blocks[]? | [.session_id, .window_id, .cwd] | @tsv' "$tmp/data" > "$tmp/blocks"
+  bjq -r '.blocks[]? | [.session_id, .window_id, .cwd] | @tsv' "$tmp/data" > "$tmp/blocks"
   if ! row=$(build_list "$tmp/data" "$tmp/blocks" | FZF_DEFAULT_OPTS= fzf --ansi --layout=reverse --no-sort --delimiter=$'\t' --with-nth=1 \
     --prompt '> ' --header 'PROJECTS · Enter open · Ctrl-J/K move · Esc cancel' \
     --bind 'ctrl-j:down,ctrl-k:up'); then

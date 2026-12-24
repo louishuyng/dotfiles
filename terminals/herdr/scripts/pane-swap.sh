@@ -23,17 +23,17 @@ fi
 
 json=$("$HERDR_BIN" pane list 2>/dev/null) || exit 2
 
-focused=$(printf '%s' "$json" | jq -r '.result.panes[]? | select(.focused == true) | .pane_id' 2>/dev/null) || exit 2
+focused=$(printf '%s' "$json" | bjq -r '.result.panes[]? | select(.focused == true) | .pane_id' 2>/dev/null) || exit 2
 [[ -z "$focused" ]] && exit 2
 
-focused_tab=$(printf '%s' "$json" | jq -r '.result.panes[]? | select(.focused == true) | .tab_id' 2>/dev/null) || exit 2
+focused_tab=$(printf '%s' "$json" | bjq -r '.result.panes[]? | select(.focused == true) | .tab_id' 2>/dev/null) || exit 2
 [[ -z "$focused_tab" ]] && exit 2
 
 # `pane list` spans tabs and workspaces, so ordinal position must come from
 # the focused pane's own tab, not raw list position.
-tab_panes=$(printf '%s' "$json" | jq -c --arg t "$focused_tab" '[.result.panes[]? | select(.tab_id == $t)]' 2>/dev/null) || exit 2
-n=$(printf '%s' "$tab_panes" | jq 'length' 2>/dev/null) || exit 2
-p=$(printf '%s' "$tab_panes" | jq --arg id "$focused" 'map(.pane_id) | index($id)' 2>/dev/null) || exit 2
+tab_panes=$(printf '%s' "$json" | bjq -c --arg t "$focused_tab" '[.result.panes[]? | select(.tab_id == $t)]' 2>/dev/null) || exit 2
+n=$(printf '%s' "$tab_panes" | bjq 'length' 2>/dev/null) || exit 2
+p=$(printf '%s' "$tab_panes" | bjq --arg id "$focused" 'map(.pane_id) | index($id)' 2>/dev/null) || exit 2
 [[ -z "$p" || "$p" == "null" ]] && exit 2
 
 target_index=""
@@ -47,7 +47,7 @@ fi
 # how `pane swap --direction` no-ops at an edge.
 [[ -z "$target_index" ]] && exit 0
 
-target=$(printf '%s' "$tab_panes" | jq -r --argjson i "$target_index" '.[$i].pane_id' 2>/dev/null) || exit 2
+target=$(printf '%s' "$tab_panes" | bjq -r --argjson i "$target_index" '.[$i].pane_id' 2>/dev/null) || exit 2
 [[ -z "$target" || "$target" == "null" ]] && exit 2
 
 if [[ "$dry_run" -eq 1 ]]; then

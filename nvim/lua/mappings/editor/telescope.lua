@@ -88,7 +88,7 @@ end, { silent = true, noremap = true, desc = 'Get last telescope result' })
 vim.keymap.set('n', '<leader>fa', function()
   builtin.find_files({
     prompt_title = 'APIs',
-    find_command = { 'fd', '--type', 'f', '--extension', 'http' },
+    find_command = { 'bfd', '--type', 'f', '--extension', 'http' },
   })
 end, { silent = true, noremap = true, desc = 'List HTTP APIs' })
 

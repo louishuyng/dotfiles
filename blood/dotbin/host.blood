@@ -1,0 +1,109 @@
+/// Process, file and stdin access. Every reader answers "nothing" on failure: a status bar
+/// shows an empty segment rather than an error.
+namespace dotbin
+
+const SECOND_NS: u64 = 1_000_000_000
+
+fn print(text: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out_or_broken_pipe(text) ?? false
+}
+
+fn quiet_command(program: str, args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.stderr = std.sys.Stream.Null
+    cmd
+}
+
+/// Stdout of a command, whatever its exit status.
+fn run(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let out = std.sys.Process.run_status(quiet_command(program, args)) catch {
+        std.sys.IoError { .. } => return ""
+    }
+    out.stdout.clone()
+}
+
+/// Stdout of a command that exits 0 within `seconds`; the child is killed past that.
+fn run_within(program: str, args: Vec<str>, seconds: u64) -> Option<str> needs { std.sys.Process } {
+    let cmd = quiet_command(program, args)
+    cmd.timeout_ns = seconds * SECOND_NS
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return .None
+    }
+    if out.status is .Code(0) { .Some(out.stdout.clone()) } else { .None }
+}
+
+/// Like `run_within`, with `input` on the child's stdin so secrets never reach its argv.
+fn run_with_input(program: str, args: Vec<str>, input: str, seconds: u64) -> Option<str> needs { std.sys.Process } {
+    let cmd = quiet_command(program, args)
+    cmd.timeout_ns = seconds * SECOND_NS
+    let options = std.sys.SpawnOptions {
+        stdin: .Pipe
+        stdout: .Capture
+        stderr: .Null
+        own_group: true
+        reset_sigpipe: true
+    }
+    let result = try {
+        let child = std.sys.spawn_io(cmd, options)?
+        let _ = try child.write_all(input)
+        std.sys.IoChild.close(move child)?
+    }
+    match result {
+        .Ok(out) if out.status is .Code(0) => .Some(out.stdout.clone())
+        _ => .None
+    }
+}
+
+/// Fire and forget: terminal-notifier can hang, and the status bar must never wait.
+fn spawn_detached(program: str, args: Vec<str>) needs { std.sys.Process } {
+    let options = std.sys.SpawnOptions {
+        stdin: .Null
+        stdout: .Null
+        stderr: .Null
+        own_group: true
+        reset_sigpipe: true
+        detached: true
+    }
+    let _ = try {
+        let child = std.sys.spawn_io(quiet_command(program, args), options)?
+        // Only Windows can refuse to let go of a child.
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => {}
+            .Err(refused) => {
+                let std.sys.IoDetachError { child: kept, .. } = move refused
+                std.sys.IoChild.abort(move kept)
+            }
+        }
+    }
+}
+
+fn stdin_text() -> str needs { std.sys.Stdio } {
+    let bytes = std.bytes.Bytes.new()
+    while (std.sys.Stdio.read_in(mut bytes) ?? 0) > 0 {}
+    bytes.to_str() ?? ""
+}
+
+fn stdin_lossy() -> str needs { std.sys.Stdio } {
+    let bytes = std.bytes.Bytes.new()
+    while (std.sys.Stdio.read_in(mut bytes) ?? 0) > 0 {}
+    std.text.from_utf8_lossy(bytes)
+}
+
+fn read_file(path: str) -> Option<str> needs { std.sys.Fs } {
+    (try std.sys.Fs.read_text(path)).ok()
+}
+
+fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var(name) ?? fallback.clone()
+}
+
+/// Seconds since the epoch.
+fn wall_seconds() -> f64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns.to_f64() / 1e9
+}
+
+/// Metadata of what `path` points at, following a symbolic link.
+fn stat_target(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok()
+}

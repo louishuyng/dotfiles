@@ -1,0 +1,135 @@
+/// Rows for the network popup, from `tailscale status --json`.
+namespace dotbin
+
+const NAME_CELLS: u64 = 16
+const MAX_PEERS: u64 = 7
+
+fn tailscale_state(status: std.json.Value) -> str {
+    let tailnet = text_at(object_at(status, "CurrentTailnet"), "Name")
+    "${shown_at(status, "BackendState", "")}\t$tailnet\n"
+}
+
+fn device_name(device: std.json.Value) -> str {
+    let dns = text_at(device, "DNSName").split(".").get_cloned(0) ?? ""
+    if dns.is_empty() { shown_at(device, "HostName", "?") } else { dns }
+}
+
+fn device_ip(device: std.json.Value) -> str {
+    let .Some(addresses) = truthy(device, "TailscaleIPs") else { return "" }
+    if addresses.at_view(0) is .Some(address) { show_scalar(address) } else { "" }
+}
+
+fn is_online(device: std.json.Value) -> bool {
+    truthy(device, "Online").is_some()
+}
+
+fn is_mac(device: std.json.Value) -> bool {
+    string_at(device, "OS") == .Some("macOS")
+}
+
+fn peers(status: std.json.Value) -> Vec<std.json.Value> {
+    let found: Vec<std.json.Value> = []
+    if status.get_view("Peer") is .Some(object) {
+        if object is .Object { values, .. } {
+            for i in 0..values.len() {
+                found.push(values.get(i).clone())
+            }
+        }
+    }
+    found
+}
+
+/// The name prefix every device shares, up to its last "-" ("myname-"), dropped so rows read
+/// "macbookpro", "iphone".
+fn shared_prefix(status: std.json.Value) -> str {
+    let shared = device_name(object_at(status, "Self"))
+    let others = peers(status)
+    if others.is_empty() {
+        return ""
+    }
+    for peer in others {
+        shared = common_prefix(shared, device_name(peer))
+    }
+    let dash = shared.rfind("-") catch { NotFound { .. } => return "" }
+    shared[..dash + 1].clone()
+}
+
+fn common_prefix(a: str, b: str) -> str {
+    let at: u64 = 0
+    while at < a.len() && at < b.len() && a.byte(at) == b.byte(at) {
+        at += 1
+    }
+    a[..a.floor_char_boundary(at)].clone()
+}
+
+fn short_name(device: std.json.Value, prefix: str) -> str {
+    let full = device_name(device)
+    if full.len() > prefix.len() { full[prefix.len()..].clone() } else { full }
+}
+
+/// Online peers first, then by name without `prefix`.
+fn sorted_peers(status: std.json.Value, prefix: str) -> Vec<std.json.Value> {
+    let found = peers(status)
+    found.sort_by { a, b =>
+        if is_online(a) == is_online(b) {
+            short_name(a, prefix).cmp(short_name(b, prefix))
+        } else if is_online(a) {
+            .Less
+        } else {
+            .Greater
+        }
+    }
+    found.truncate(MAX_PEERS)
+    found
+}
+
+fn device_row(device: std.json.Value, prefix: str, role: str, online: bool, vnc: str) -> str {
+    let name = short_name(device, prefix)
+    if char_count(name) > NAME_CELLS {
+        name = "${take_chars(name, NAME_CELLS - 1)}$ELLIPSIS"
+    }
+    "$name\t${device_ip(device)}\t$role\t${if online { 1u64 } else { 0u64 }}\t$vnc\n"
+}
+
+fn trim_dots(name: str) -> str {
+    let end = name.len()
+    while end > 0 && name.byte(end - 1) == '.' {
+        end -= 1
+    }
+    name[..end].clone()
+}
+
+fn tailscale_rows(status: std.json.Value) -> str {
+    let prefix = shared_prefix(status)
+    let out = device_row(object_at(status, "Self"), prefix, "me", true, "")
+    for peer in sorted_peers(status, prefix) {
+        let vnc = if is_mac(peer) { trim_dots(text_at(peer, "DNSName")) } else { "" }
+        out.push(device_row(peer, prefix, "peer", is_online(peer), vnc))
+    }
+    out
+}
+
+fn tailscale_devices(status: std.json.Value) -> str {
+    if string_at(status, "BackendState") != .Some("Running") {
+        return ""
+    }
+    let out = "${device_ip(object_at(status, "Self"))}\t1\n"
+    for peer in sorted_peers(status, "") {
+        out.push(if is_online(peer) { "${device_ip(peer)}\t1\n" } else { "offline\t0\n" })
+    }
+    out
+}
+
+/// Popup row number and name of each Mac that can be opened over VNC. Row 1 is this machine.
+fn tailscale_vnc(status: std.json.Value) -> str {
+    let prefix = shared_prefix(status)
+    let out = ""
+    let row: u64 = 2
+    for peer in sorted_peers(status, prefix) {
+        if is_online(peer) && is_mac(peer) {
+            out.push("$row ${take_chars(short_name(peer, prefix), NAME_CELLS)}\n")
+        }
+        row += 1
+    }
+    out
+}

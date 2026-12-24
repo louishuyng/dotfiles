@@ -1,0 +1,196 @@
+/// Coding agents running in Herdr and Rex, one popup row each.
+namespace dotbin
+
+const REX_BIN: str = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+const STALL_SECONDS: f64 = 600.0
+const RANK_BLOCKED: u64 = 0
+const RANK_RUNNING: u64 = 2
+
+struct Agent {
+    app: str
+    rank: u64
+    cwd: str
+    age: f64
+    address: str
+}
+
+fn rank_name(rank: u64) -> str {
+    match rank {
+        0 => "blocked"
+        1 => "stalled"
+        2 => "running"
+        _ => "idle"
+    }
+}
+
+fn rank_note(rank: u64) -> str {
+    match rank {
+        0 => "needs approval"
+        1 => "no signal"
+        2 => "working"
+        _ => "idle"
+    }
+}
+
+/// A working agent that has been silent too long counts as stalled.
+fn agent_rank(state: str, age: f64) -> Option<u64> {
+    match state {
+        "blocked" => .Some(0)
+        "stalled" => .Some(1)
+        "working" => .Some(if age > STALL_SECONDS { 1 } else { 2 })
+        "running" => .Some(2)
+        "idle" => .Some(3)
+        _ => .None
+    }
+}
+
+fn app_name(name: str) -> str {
+    if name == "claude-code" { "claude" } else { name.clone() }
+}
+
+fn herdr(args: Vec<str>) -> std.json.Value needs { std.sys.Process } {
+    let command = args.clone()
+    command.push("--json")
+    parse_json(run_within("hc", command, 3) ?? "") ?? empty_object()
+}
+
+fn rex_agents() -> std.json.Value needs { std.sys.Env, std.sys.Process } {
+    let script = "${env_or("HOME", "")}/.dotfiles/terminals/rex/scripts/agents.lua"
+    parse_json(run_within(REX_BIN, ["--autostart=false", "do", script], 3) ?? "") ?? .Null
+}
+
+fn running_agents() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Process } {
+    let rex = rex_agents()
+    let now = wall_seconds()
+    agent_rows(herdr(["ls"]), rex, now) { address => herdr(["get", address.clone()]) }
+}
+
+/// Nothing when Herdr's reply is malformed, a terminal without a status when it is a plain shell.
+fn agent_rows(list: std.json.Value, rex: std.json.Value, now: f64, details: str -> std.json.Value) -> str needs { std.sys.Clock } {
+    let agents: Vec<Agent> = []
+    if list.get_view("terminals") is .Some(terminals) {
+        for i in 0..terminals.len() {
+            let terminal = terminals.at(i) ?? empty_object()
+            if truthy(terminal, "status").is_none() {
+                continue
+            }
+            if terminal.get_view("address").is_none() {
+                return ""
+            }
+            let address = shown_at(terminal, "address", "")
+            if herdr_agent(terminal, details(address), address, now) is .Some(agent) {
+                agents.push(agent.clone())
+            }
+        }
+    }
+    if rex.is_array() {
+        for i in 0..rex.len() {
+            if rex_agent(rex.at(i) ?? empty_object(), now) is .Some(agent) {
+                agents.push(agent.clone())
+            }
+        }
+    }
+    format_agents(move agents)
+}
+
+fn herdr_agent(terminal: std.json.Value, detail: std.json.Value, address: str, now: f64) -> Option<Agent> {
+    let status = object_at(detail, "status")
+    let state = if status.get_view("state").is_some() { string_at(status, "state") } else { string_at(terminal, "status") }
+    let age = now - (number_at(detail, "status_ms") ?? now * 1000.0) / 1000.0
+    let app = if truthy(status, "app").is_some() {
+        shown_at(status, "app", "")
+    } else if truthy(terminal, "agent").is_some() {
+        shown_at(terminal, "agent", "")
+    } else {
+        "agent"
+    }
+    .Some(Agent {
+        app: app_name(app)
+        rank: agent_rank(state?, age)?
+        cwd: text_at(terminal, "cwd")
+        age
+        address: address.clone()
+    })
+}
+
+/// Rex states are idle, working, done, blocked and error; done and error mean the turn ended.
+fn rex_agent(block: std.json.Value, now: f64) -> Option<Agent> needs { std.sys.Clock } {
+    let state = string_at(block, "state")?
+    let age = now - (parse_iso(text_at(block, "updated_at")) ?? now)
+    let rank = if state == "working" || state == "blocked" { agent_rank(state, age)? } else { 3 }
+    let session = rex_id(block, "session_id")?
+    // Programs name themselves over the status protocol; one_line keeps tabs and newlines out of the row.
+    .Some(Agent {
+        app: app_name(one_line(string_at(block, "app") ?? "agent", 20))
+        rank
+        cwd: text_at(block, "cwd")
+        age
+        address: "rex:$session:${rex_id(block, "block_id")?}"
+    })
+}
+
+/// Rex IDs look like "block:01a1…". Anything else never reaches pilo's click command.
+fn rex_id(block: std.json.Value, key: str) -> Option<str> {
+    let id = string_at(block, key)?
+    let safe = std.bytes.of_str(id).view_of().all { b => std.text.is_ascii_alnum(b) || b == ':' || b == '-' }
+    if safe { .Some(id) } else { .None }
+}
+
+fn format_age(seconds: f64) -> str {
+    let s = seconds.to_i64()
+    if s < 60 {
+        "${s}s"
+    } else if s < 3600 {
+        "${s / 60}m"
+    } else {
+        "${s / 3600}h"
+    }
+}
+
+fn folder_name(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) == '/' {
+        end -= 1
+    }
+    let start = if (try path[..end].rfind("/")).ok() is .Some(slash) { slash + 1 } else { 0 }
+    if start == end { "~" } else { path[start..end].clone() }
+}
+
+/// A summary line, then one row per agent: the most urgent first, then the most recent.
+fn format_agents(move agents: Vec<Agent>) -> str {
+    if agents.is_empty() {
+        return "unbound\t0\t0\nnone\tno agent running in herdr or rex\tunbound\t\n"
+    }
+    agents.sort_by { a, b =>
+        if a.rank != b.rank { a.rank.cmp(b.rank) } else if a.age < b.age { .Less } else if a.age > b.age { .Greater } else { .Equal }
+    }
+    let running: u64 = 0
+    let blocked: u64 = 0
+    let rows = ""
+    for agent in agents {
+        if agent.rank == RANK_RUNNING {
+            running += 1
+        }
+        if agent.rank == RANK_BLOCKED {
+            blocked += 1
+        }
+        let note = one_line("${folder_name(agent.cwd)} · ${rank_note(agent.rank)} ${format_age(agent.age)}", 40)
+        rows.push("${agent.app}\t$note\t${rank_name(agent.rank)}\t${agent.address}\n")
+    }
+    "${rank_name(agents[0].rank)}\t$running\t$blocked\n$rows"
+}
+
+/// "right" when a popup `width` wide from the item's left edge would run off its display.
+fn popup_side(item: std.json.Value, displays: std.json.Value, width: i64) -> Option<str> {
+    let (name, rect) = first_member(item, "bounding_rects")?
+    let left = number_in(rect, ["origin", "0"])?
+    let id = (try std.num.parse_i64(name.split("-").get_cloned(1)?)).ok()?
+    for i in 0..displays.len() {
+        let display = displays.at(i) ?? empty_object()
+        if display.get_view("arrangement-id") is .Some(arrangement) && arrangement.as_i64() == .Some(id) {
+            let edge = frame_number(display, "w")? - 5.0
+            return .Some(if left + width.to_f64() > edge { "right\n" } else { "left\n" })
+        }
+    }
+    .None
+}

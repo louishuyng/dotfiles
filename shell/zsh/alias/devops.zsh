@@ -43,7 +43,7 @@ alias grep='grep --color=auto'
 alias egrep='egrep --color=auto'
 alias fgrep='fgrep --color=auto'
 
-alias size="du -sh"
+alias size="bdu -sh"
 
 alias ls="eza --long  --header --git"
 alias lt="eza --tree --level=2 --long --icons --header --git"
@@ -54,7 +54,7 @@ alias du='ncdu'
 
 alias top2='bpytop'
 
-alias find='fd'
+alias find='bfd'
 alias lf='ranger'
 
 alias api='hurl --variables-file vars.env'

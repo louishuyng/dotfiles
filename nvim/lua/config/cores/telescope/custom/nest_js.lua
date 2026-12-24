@@ -26,7 +26,7 @@ return function(opts)
   opts = opts or {}
   local search = opts.search or ''
 
-  local command = 'fd  --glob "*.{pattern}.ts"'
+  local command = 'bfd  --glob "*.{pattern}.ts"'
 
   -- Replace search with the actual search term
   -- match the search term with the mappingsSearchFor

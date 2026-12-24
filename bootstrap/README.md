@@ -151,7 +151,8 @@ owner's absolute home path; change it when installing for another user.
 5. For `desktop`, grant Spaceman accessibility permission, then start Spaceman
    and `brew services start sketchybar` yourself. The task builds SketchyBar's
    Swift helpers (`sketchybar/helper/build.sh`, needs Xcode Command Line Tools)
-   and the `dotbin` status helper, and installs the SketchyBar app font.
+   and the `dotbin` status helper, with the [Blood](https://blood-lang.org)
+   toolchain it installs in `~/.blood`, and installs the SketchyBar app font.
    Karabiner and OrbStack need their own first-launch permissions. A cask whose
    app you already installed by hand (OrbStack, Cursor, Zed, GoTiengViet) is
    skipped. The AI task links configuration;
@@ -189,8 +190,9 @@ Raycast have no Linux build. Arch packages come from the official repositories
 when they exist there. The rest come from the AUR through `yay`, which the
 script installs from `yay-bin` when it is missing: `sesh-bin`, `sofka`,
 `urlview`, `herdr-bin`, `claude-code`, `openai-codex-bin`, `rtk-bin`, `crit`,
-`tuxedo-bin`, `acli-bin`, `carapace-bin`, `tfenv`, `terraform-ls`, `kubeswitch`
-and `cursor-bin`. AUR packages are user-maintained; read a PKGBUILD you do not
+`tuxedo-bin`, `acli-bin`, `carapace-bin`, `tfenv`, `terraform-ls`, `kubeswitch`,
+`cursor-bin`, `bgrep-bin`, `bfd-bin`, `bjq-bin` and `bdu-bin`. AUR
+packages are user-maintained; read a PKGBUILD you do not
 trust before you accept it. `pacman` and `yay` ask their own questions (package
 providers, confirmation) even with `--yes`.
 
@@ -198,7 +200,10 @@ Debian tasks target Debian 13+ or Ubuntu 25.04+ package availability (including
 Starship and git-delta). Its smaller task list avoids new apt repositories. Debian `fish` omits Atuin installation; the shell skips absent
 optional tools. Shell, tmux, terminal, and Git configs still contain macOS paths
 or commands such as `pbcopy`; the installer does not make those workflows portable.
-Debian tmux session switching requires a separately installed `sesh`.
+Debian tmux session switching requires a separately installed `sesh`. The Blood tools
+have no Debian package, so the `core` and `tmux` tasks link `rg`, `fdfind`, `jq` and
+`du` as `bgrep`, `bfd`, `bjq` and `bdu` in `~/.local/bin`. Building `dotbin` needs
+Clang 16 or later.
 
 The Nushell task installs its command dependencies and generates Atuin/Zoxide
 init files. Its environment retains legacy asdf paths; language-manager migration

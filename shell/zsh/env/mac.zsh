@@ -65,7 +65,7 @@ export REACT_EDITOR="$EDITOR"
 
 # Fzf
 export FZF_COMPLETION_TRIGGER='**'
-export FZF_DEFAULT_COMMAND='rg --files --hidden'
+export FZF_DEFAULT_COMMAND='bgrep --files --hidden'
 export FZF_DEFAULT_OPTS='--layout reverse --preview="bat --color=always {}" --preview-window="up,60%,border-bottom,+{2}+3/3,~3"'
 
 # TLDR

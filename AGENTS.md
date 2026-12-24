@@ -27,7 +27,7 @@ tools/             Other command-line tools (git/, gh-dash/, yazi/, k9s/, superf
 ai/                Agent instructions, skills, hooks, and per-agent config (opencode/, pi/, agent-hub/)
 bootstrap/         Machine setup: bootstrap.sh (entry), setup.sh (engine), tui/ (OpenTUI setup screen)
 scripts/           Standalone scripts on PATH
-rust/dotbin/       Rust helper binary for tmux and SketchyBar
+blood/dotbin/      Blood helper binary for tmux and SketchyBar
 raycast/           Raycast script commands
 devops/            Docker compose files and Helm values for local services
 tests/             Checks for configs in other folders (bats, unittest, node --test)

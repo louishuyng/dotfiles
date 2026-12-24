@@ -212,13 +212,33 @@ aur() {
 casks() { $links_only || { ensure_manager; run brew install --cask "$@"; }; }
 # Homebrew refuses a cask whose app was installed by hand, so skip it when the app is there.
 app_cask() { [[ -d "/Applications/$1.app" ]] || casks "$2"; }
-# Rust status-bar helpers (tmux, sketchybar) → ~/.local/bin/dotbin
+# Blood status-bar helpers (tmux, sketchybar) → ~/.local/bin/dotbin
 install_dotbin() {
   $links_only && return 0
-  if ! command -v cargo >/dev/null; then
-    if [[ "$platform" == debian ]]; then packages cargo; else packages rust; fi
+  local package="$repo_root/blood/dotbin" version
+  version=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' "$package/package.blood")
+  # Blood links with Clang 16+. macOS gets it from the Xcode Command Line Tools.
+  [[ "$platform" == mac ]] || packages clang
+  # The upstream installer verifies the archive's SHA-256. Homebrew and the AUR lag behind the pin.
+  if [[ ! -x "$HOME/.blood/toolchains/v$version/blood" ]]; then
+    run /bin/bash -c 'installer=$(mktemp); trap '\''rm -f "$installer"'\'' EXIT; curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$1/tools/install/install.sh" -o "$installer" && sh "$installer" --version "$1"' _ "$version"
   fi
-  run cargo install --quiet --locked --path "$repo_root/rust/dotbin" --root "$HOME/.local"
+  # Rename into place: macOS kills a running binary whose file is rewritten.
+  run /bin/bash -c 'mkdir -p "$3" && cd "$1" && "$2" build dotbin.main -o "$3/dotbin.new" && mv -f "$3/dotbin.new" "$3/dotbin"' _ "$package" "$HOME/.blood/toolchains/v$version/blood" "$HOME/.local/bin"
+}
+# The Blood ports of ripgrep, fd, jq and du that the configs call.
+install_blood_tools() {
+  $links_only && return 0
+  case "$platform" in
+    mac) packages anomalyco/tap/bgrep anomalyco/tap/bfd anomalyco/tap/bjq anomalyco/tap/bdu ;;
+    arch) aur bgrep-bin bfd-bin bjq-bin bdu-bin ;;
+    debian)   # No package there, so the originals answer to the names; the flags match.
+      packages ripgrep fd-find jq
+      link_file /usr/bin/rg "$HOME/.local/bin/bgrep"
+      link_file /usr/bin/fdfind "$HOME/.local/bin/bfd"
+      link_file /usr/bin/jq "$HOME/.local/bin/bjq"
+      link_file /usr/bin/du "$HOME/.local/bin/bdu" ;;
+  esac
 }
 install_mise() {
   $links_only && return 0
@@ -306,6 +326,7 @@ apply_task() {
             link_file /usr/bin/batcat "$HOME/.local/bin/bat"
           fi ;;
       esac
+      install_blood_tools
       config scripts scripts ;;
     git)
       packages git gh git-delta
@@ -356,8 +377,8 @@ apply_task() {
       elif [[ "$platform" == arch ]]; then aur sesh-bin sofka urlview herdr-bin
       fi
       link_file "$repo_root/terminals/tmux/.tmux.conf" "$HOME/.tmux.conf"
-      # tmux falls back to terminals/tmux/scripts/*.sh when dotbin is missing.
       install_dotbin
+      install_blood_tools   # the pickers parse JSON with bjq
       config terminals/sesh sesh
       config terminals/herdr/config.toml herdr/config.toml
       config terminals/sofka/config.toml sofka/config.toml
@@ -486,6 +507,7 @@ apply_task() {
       if ! $links_only; then
         run "$repo_root/desktop/sketchybar/helper/build.sh"   # Swift helpers; needs Xcode Command Line Tools
         install_dotbin   # sketchybar plugins need it for text widths and popup queries
+        install_blood_tools
       fi
       link_file "$repo_root/desktop/spaceman/config.toml" "$HOME/Library/Application Support/Spaceman/config.toml"
       config desktop/sketchybar sketchybar
