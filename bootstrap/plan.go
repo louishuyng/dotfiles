@@ -108,6 +108,7 @@ func (s *setup) askToApply(yes bool) error {
 func (s *setup) apply(tasks []task) error {
 	s.dryRun = false
 	s.managerReady = false
+	s.dotbinBuilt = false
 	s.current = "preflight"
 	syscall.Umask(0o077)
 	s.heading("APPLY")

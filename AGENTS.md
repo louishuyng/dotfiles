@@ -73,7 +73,6 @@ fish_indent -w shell/fish/config.fish
 
 # Lint Bash scripts with shellcheck
 shellcheck bootstrap/bootstrap.sh
-shellcheck scripts/*.sh
 
 # Format Bash with shfmt (used by conform.nvim)
 shfmt -w bootstrap/bootstrap.sh

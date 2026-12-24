@@ -1,1 +1,1 @@
-ls -d /Applications/* | xargs -I {} basename {} | cut -d "." -f 1 | fzf --no-preview | xargs -I {} open "/Applications/{}.app"
+#!/usr/bin/env -S ${HOME}/.local/bin/dotbin script

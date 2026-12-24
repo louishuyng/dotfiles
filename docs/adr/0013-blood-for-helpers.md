@@ -66,6 +66,10 @@ it: it is 40 lines that download a pinned Go, check its SHA-256 and build the pr
   `bash -c` steps became plain commands, so the plan shows exactly what runs.
 - Bun is no longer needed to set up a machine.
 - The first run on a new machine downloads about 70 MB and takes 20 seconds longer.
-- A plan of all 24 tasks takes 232 ms instead of 578. `--list` takes 225 ms instead of 35,
-  because every run first checks that the build is current.
+- A plan of all 24 tasks takes [205 ms instead of 465](../performance/setup-2026-12-24.md).
+  `--list` takes 197 ms instead of 30, because every run first checks that the build is current.
 - SketchyBar's helper, app font and app switcher builds moved in as subcommands.
+
+`scripts/`, `raycast/` and `sketchybarrc` are now files of one `#!` line that starts
+`dotbin script` with the file's own path, so no shell runs. Fish and Zsh config, `bootstrap.sh`,
+vendored scripts and the short Helm and Docker installers under `devops/` stay shell.

@@ -78,3 +78,17 @@ test "the Jira login is read from acli's status text" {
     assert auth_field(status, "Site") == "team.atlassian.net"
     assert auth_field(status, "Token") == ""
 }
+
+test "branches skip main and carry their description" {
+    let refs = "fix/a\t2 1\t3 days ago\nmain\t0 0\t1 hour ago\nold\t0 14\t2 years ago\n"
+    let branches = parse_branches(refs, "branch.old.description\nkeep, for\nnow\n\0branch.fix/ab.description\nother\n\0")
+    assert branches.len() == 2
+    assert branches[0].name == "fix/a" && branches[0].ahead == "2" && branches[0].behind == "1"
+    assert branches[0].age == "3 days ago" && branches[0].description == ""
+    assert branches[1].name == "old" && branches[1].description == "keep, for\nnow"
+}
+
+test "table cells are padded and never cut" {
+    assert cell("ab", 4) == "ab  "
+    assert cell("abcdef", 4) == "abcdef"
+}

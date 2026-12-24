@@ -1,0 +1,144 @@
+/// Commands with a file of their own in scripts/ and raycast/, and SketchyBar's config. Each file
+/// is one #! line that starts `dotbin script FILE ARGS`, so its name picks the command.
+namespace dotbin
+
+const GREEN: str = "\u{1b}[1;32m"
+const RED: str = "\u{1b}[1;31m"
+const BLUE: str = "\u{1b}[1;34m"
+const YELLOW: str = "\u{1b}[1;33m"
+const NO_COLOR: str = "\u{1b}[0m"
+
+const APPS: str = "/Applications"
+const BRANCH_FORMAT: str = "%(refname:short)\t%(ahead-behind:main)\t%(committerdate:relative)"
+
+struct Branch {
+    name: str
+    ahead: str
+    behind: str
+    age: str
+    description: str
+}
+
+fn script_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
+    let rest = args.view_of()[std.num.min(args.len(), 1)..].to_vec()
+    match base_name(args.get_cloned(0) ?? "") {
+        "app" => open_app()
+        "better_branch" => list_branches()
+        "toggle-dock" => toggle_dock()
+        "approve-prs.sh" => approve(rest, "gh", ["pr", "review", "--approve", "--"])
+        "approve-backstage.sh" => approve(rest, "backstage-regask", ["approve"])
+        "sketchybarrc" => bar_main(["start"])
+        _ => usage_error("usage: dotbin script app | better_branch | toggle-dock | approve-prs.sh URL... | approve-backstage.sh ID...")
+    }
+}
+
+fn open_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(APPS) ?? [] {
+        if entry.name.ends_with(".app") {
+            names.push(entry.name[..entry.name.len() - 4].clone())
+        }
+    }
+    names.sort()
+    let (status, picked) = fzf(["--layout=reverse", "--no-preview"], "${std.text.join(names, "\n")}\n")
+    if status != 0 { status } else { status_of("open", ["$APPS/${picked.trim()}.app"]) }
+}
+
+/// Local branches, latest first, with how far each is from main.
+fn list_branches() -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let (status, refs) = capture("git", ["for-each-ref", "--sort=-authordate", "--format=$BRANCH_FORMAT", "refs/heads/"])
+    if status != 0 {
+        return usage_error("better_branch: needs a Git repository with a main branch")
+    }
+    let notes = run("git", ["config", "-z", "--get-regexp", "^branch\\..*\\.description$$"])
+    print(branch_table(parse_branches(refs, notes)))
+    0
+}
+
+fn parse_branches(refs: str, notes: str) -> Vec<Branch> {
+    let found: Vec<Branch> = []
+    for line in refs.split("\n") {
+        let parts = line.split("\t")
+        if parts.len() != 3 || parts[0] == "main" {
+            continue
+        }
+        let counts = words(parts[1])
+        found.push(Branch {
+            name: parts[0].clone()
+            ahead: counts.get_cloned(0) ?? ""
+            behind: counts.get_cloned(1) ?? ""
+            age: parts[2].clone()
+            description: description_of(parts[0].clone(), notes)
+        })
+    }
+    found
+}
+
+/// `git config -z` writes each entry as key, newline, value, NUL.
+fn description_of(branch: str, notes: str) -> str {
+    let key = "branch.$branch.description\n"
+    for entry in notes.split("\0") {
+        if entry.starts_with(key) {
+            return entry[key.len()..].trim().clone()
+        }
+    }
+    ""
+}
+
+fn branch_table(branches: Vec<Branch>) -> str {
+    let out = branch_row("Ahead", "Behind", "Branch", "Last Commit", "Description")
+    out.push(branch_row(std.text.repeat("-", 5), std.text.repeat("-", 6), std.text.repeat("-", 12), std.text.repeat("-", 20), std.text.repeat("-", 48)))
+    for branch in branches {
+        out.push(branch_row(branch.ahead, branch.behind, branch.name, branch.age, branch.description))
+    }
+    out
+}
+
+fn branch_row(ahead: str, behind: str, name: str, age: str, description: str) -> str {
+    "$GREEN${cell(ahead, 5)} $RED${cell(behind, 6)} $BLUE${cell(name, 12)} $YELLOW${cell(age, 20)} $NO_COLOR${cell(description, 48)}\n"
+}
+
+fn cell(text: str, width: u64) -> str {
+    "$text${std.text.repeat(" ", width - std.num.min(width, char_count(text)))}"
+}
+
+/// Hides the Dock for good, or brings it back. macOS has no off switch, so hidden means tiny and
+/// a thousand seconds late.
+fn toggle_dock() -> u8 needs { std.sys.Process } {
+    let hidden = run("defaults", ["read", "com.apple.dock", "autohide"]).trim() == "1"
+    set_dock("autohide", "-bool", if hidden { "false" } else { "true" })
+    set_dock("no-bouncing", "-bool", if hidden { "false" } else { "true" })
+    set_dock("tilesize", "-float", if hidden { "64" } else { "1" })
+    if hidden {
+        let _ = status_of("defaults", ["delete", "com.apple.dock", "autohide-delay"])
+    } else {
+        set_dock("autohide-delay", "-float", "1000")
+    }
+    status_of("killall", ["Dock"])
+}
+
+fn set_dock(key: str, kind: str, value: str) needs { std.sys.Process } {
+    let _ = status_of("defaults", ["write", "com.apple.dock", key.clone(), kind.clone(), value.clone()])
+}
+
+/// Runs an approve command once per link or ID; Raycast passes them all as one text.
+fn approve(texts: Vec<str>, name: str, command: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let targets = words(std.text.join(texts, " "))
+    if targets.is_empty() {
+        return usage_error("Pass one or more links or IDs.")
+    }
+    // Raycast starts with a short PATH.
+    let program = find_program(name, ["/opt/homebrew/bin/$name"]) ?? return usage_error("$name is not installed.")
+    let failed: u8 = 0
+    for target in targets {
+        let args = command.clone()
+        args.push(target.clone())
+        if run_here(program, args) == 0 {
+            print("✅ Approved: $target\n\n")
+        } else {
+            print("❌ Failed: $target\n\n")
+            failed = 1
+        }
+    }
+    failed
+}

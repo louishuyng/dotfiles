@@ -16,6 +16,7 @@ func coreTask(s *setup) {
 		s.packages("git", "curl", "ripgrep", "fd", "bat", "fzf", "jq", "zoxide", "unzip")
 	}
 	s.bloodTools()
+	s.dotbin() // most of scripts/
 	s.linkConfig("scripts", "scripts")
 }
 

@@ -100,11 +100,12 @@ func (s *setup) upstreamInstaller(shell, name, url string, args ...string) {
 	s.run(append([]string{shell, script}, args...)...)
 }
 
-// dotbin builds the commands behind tmux, Herdr, Rex, Cursor and SketchyBar into ~/.local/bin.
+// dotbin builds the commands behind tmux, Herdr, Rex, Cursor, SketchyBar and scripts/ into ~/.local/bin.
 func (s *setup) dotbin() {
-	if s.linksOnly || s.err != nil {
+	if s.linksOnly || s.dotbinBuilt || s.err != nil {
 		return
 	}
+	s.dotbinBuilt = true
 	folder := s.inRepo("blood/dotbin")
 	text, err := os.ReadFile(folder + "/package.blood")
 	if err != nil {

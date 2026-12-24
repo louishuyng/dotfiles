@@ -13,7 +13,7 @@ config goes, and the checks to run.
 | [showcases.md](showcases.md) | See screenshots of the setup |
 | [plans/](plans/README.md) | Read past audit plans. They describe the repo as it was when written |
 | [superpowers/](superpowers) | Read past design specs and plans. Historical |
-| [performance/](performance) | Compare Neovim startup, [Neovim search](performance/nvim-search-2026-12-24.md), [Blood port](performance/blood-2026-12-24.md), [shell scripts](performance/scripts-2026-12-24.md), [SketchyBar](performance/bar-2026-12-24.md) and [Agent Hub](performance/agent-hub-2026-12-24.md) measurements |
+| [performance/](performance) | Compare Neovim startup, [Neovim search](performance/nvim-search-2026-12-24.md), [Blood port](performance/blood-2026-12-24.md), [shell scripts](performance/scripts-2026-12-24.md), [SketchyBar](performance/bar-2026-12-24.md), [setup](performance/setup-2026-12-24.md) and [Agent Hub](performance/agent-hub-2026-12-24.md) measurements |
 | `images/` | Screenshots and the charts used by the root README |
 
 Plans, specs, and ADRs are records: they keep the paths that were true when they

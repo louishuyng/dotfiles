@@ -68,6 +68,6 @@ func row(body *strings.Builder, c *benchCase, y int) {
 	}
 	fmt.Fprintf(body, `<text x="%d" y="%d">%s</text>`, labelX, y+13, html.EscapeString(c.Label))
 	fmt.Fprintf(body, `<rect class="before" x="%d" y="%d" width="%d" height="18" rx="2"/>`, barX, y, fullBar)
-	fmt.Fprintf(body, `<rect class="%s" x="%d" y="%d" width="%.1f" height="10" rx="2"/>`, class, barX, y+4, fullBar*after/before)
+	fmt.Fprintf(body, `<rect class="%s" x="%d" y="%d" width="%.1f" height="10" rx="2"/>`, class, barX, y+4, fullBar*min(1, after/before))
 	fmt.Fprintf(body, `<text x="%d" y="%d" text-anchor="end">%.1f → %.1f</text>`+"\n", valueX, y+13, before, after)
 }

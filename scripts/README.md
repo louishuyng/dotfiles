@@ -10,9 +10,19 @@ name. See the [architecture guide](../docs/architecture.md#folder-map).
 | `better_branch` | List Git branches with ahead/behind counts |
 | `nanoleaf-sync` | Mirror the screen's dominant color to a Nanoleaf controller |
 | `random-choice` | Pick one item at random (compiled binary) |
-| `setup_git_ssh` | Point this repo at the `open_source` SSH key |
 | `toggle-dock` | Show or hide the macOS Dock |
-| `update-egm.sh` | Refresh the vendored Elephant-Goldfish Model in `ai/vendor/egm` |
 
-Keep a script here only if it runs by
-name; a script that one config calls belongs beside that config.
+`app`, `better_branch` and `toggle-dock` are one line that starts
+[`dotbin script`](../blood/README.md), as are the files in `raycast/`. Their code is
+`blood/dotbin/scripts.blood`, which picks the command by file name. To add one, add a file
+with the same line and a row in `script_main`.
+
+Two jobs need no script:
+
+```fish
+git -C ~/.dotfiles config core.sshCommand 'ssh -i ~/.ssh/open_source' # push this repo with its own key
+agent-hub -root ~/.dotfiles vendor update egm # refresh ai/vendor/egm
+```
+
+Keep a script here only if it runs by name; a script that one config calls belongs
+beside that config.

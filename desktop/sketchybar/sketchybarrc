@@ -1,3 +1,2 @@
-#!/bin/sh
+#!/usr/bin/env -S ${HOME}/.local/bin/dotbin script
 # SketchyBar runs this file on start and reload. The bar itself is blood/dotbin/bar*.blood; its settings are in config.sh.
-exec "$HOME/.local/bin/dotbin" bar start

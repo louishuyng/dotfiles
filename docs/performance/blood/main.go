@@ -1,6 +1,7 @@
 // Times each command this repo moved to Blood or Go against the one it replaced, on the
 // same input, and writes the raw samples and a README chart. Suite "tools" is
-// ../blood-2026-12-24.md, suite "scripts" is ../scripts-2026-12-24.md.
+// ../blood-2026-12-24.md, "scripts" ../scripts-2026-12-24.md, "bar" ../bar-2026-12-24.md
+// and "setup" ../setup-2026-12-24.md.
 package main
 
 import (
@@ -46,7 +47,7 @@ type report struct {
 }
 
 func main() {
-	suite := flag.String("suite", "tools", "tools, scripts or bar")
+	suite := flag.String("suite", "tools", "tools, scripts, bar or setup")
 	ref := flag.String("ref", "HEAD", "commit that holds the code before the change")
 	rust := flag.String("before-dotbin", "", "dotbin built from -ref")
 	blood := flag.String("dotbin", os.ExpandEnv("$HOME/.local/bin/dotbin"), "Blood dotbin")
@@ -64,13 +65,17 @@ func main() {
 		write(filepath.Join(root, *chart), draw(saved), 0o644)
 		return
 	}
-	if *suite != "scripts" && *rust == "" {
+	if (*suite == "tools" || *suite == "bar") && *rust == "" {
 		log.Fatal("pass -before-dotbin")
 	}
 
 	work, err := os.MkdirTemp("", "blood-bench")
 	check(err)
 	defer os.RemoveAll(work)
+	// The installer builds itself, and HOME is about to change.
+	check(os.Setenv("GOCACHE", text("go", "env", "GOCACHE")))
+	check(os.Setenv("GOMODCACHE", text("go", "env", "GOMODCACHE")))
+	text("git", "-C", root, "archive", "-o", filepath.Join(work, "all.tar"), *ref)
 	fixture(work, root, *ref)
 	walk, err := filepath.Abs(*tree)
 	check(err)
@@ -90,6 +95,10 @@ func main() {
 		result.Title = "Run time, SketchyBar plugins before and after"
 		result.Tools = versions("bjq", "python3")
 		result.Cases = barCases(work, *blood, *rust, *helpers)
+	case "setup":
+		result.Title = "Run time, setup and scripts before and after"
+		result.Tools = versions("git")
+		result.Cases = setupCases(work, root, *blood)
 	default:
 		result.Tools = versions("jq", "bjq", "rg", "bgrep", "fd", "bfd", "bdu", "bawk")
 		result.Cases = cases(work, *rust, *blood)

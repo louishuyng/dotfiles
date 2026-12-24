@@ -2,7 +2,7 @@
 /// every few seconds, so one native binary replaces the bash, python3, perl and awk startups.
 namespace dotbin
 
-const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | bar | herdr | projects | playzone | rex | app | issues ..."
+const USAGE: str = "usage: dotbin sysstat | cpu | ram | watt | agents [--list|--pick|--preview P|--focus P] | focus-history record|back A B | bar | herdr | projects | playzone | rex | app | issues | script ..."
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Unix } {
     let args = std.os.args()
@@ -32,6 +32,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
                 "rex" => return rex_main(rest)
                 "app" => return app_main(rest)
                 "issues" => return issues_main(rest)
+                "script" => return script_main(rest)
                 _ => {}
             }
             std.sys.Stdio.eprintln(USAGE)

@@ -1,0 +1,89 @@
+{
+ "title": "Run time, setup and scripts before and after",
+ "date": "2026-12-24",
+ "machine": "Apple M3 Pro, macOS 26.6.2",
+ "beforeCommit": "6ce8d27c",
+ "rounds": 40,
+ "tools": {
+  "git": "git version 2.56.1",
+  "go": "go1.27.1"
+ },
+ "cases": [
+  {
+   "label": "Branch list, 16 branches",
+   "keptOldTool": false,
+   "before": {
+    "name": "env",
+    "args": [
+     "-C",
+     "/var/folders/5l/bxbmd4sx20d8v6f1ss6psscr0000gn/T/blood-bench1500002386/branches",
+     "/var/folders/5l/bxbmd4sx20d8v6f1ss6psscr0000gn/T/blood-bench1500002386/old/scripts/better_branch"
+    ]
+   },
+   "after": {
+    "name": "env",
+    "args": [
+     "-C",
+     "/var/folders/5l/bxbmd4sx20d8v6f1ss6psscr0000gn/T/blood-bench1500002386/branches",
+     "/var/folders/5l/bxbmd4sx20d8v6f1ss6psscr0000gn/T/raycast_39621da0a432/sb/home/.local/bin/dotbin",
+     "script",
+     "better_branch"
+    ]
+   },
+   "beforeMs": [862.021,881.331,906.571,907.852,896.722,885.229,881.102,891.41,867.105,870.306,869.044,901.683,886.976,964.13,889.307,891.143,891.283,868.321,866.066,872.349,858.834,878.544,883.672,902.643,972.986,874.802,878.305,875.609,877.235,886.9,859.063,887.524,896.855,923.725,883.651,936.804,883.372,885.102,870.203,872.949],
+   "afterMs": [35.747,35.941,47.423,48.913,38.112,35.907,38.331,35.528,36.421,37.088,36.559,36.181,37.229,42.006,36.899,38.573,37.009,35.218,36.48,36.194,43.336,36.538,36.15,37.437,41.112,40.107,37.444,35.423,41.465,44.004,36.405,37.592,37.911,38.898,36.881,36.61,37.944,46.091,37.685,36.302]
+  },
+  {
+   "label": "Setup plan of all 24 tasks",
+   "keptOldTool": false,
+   "before": {
+    "name": "bash",
+    "args": [
+     "/var/folders/5l/bxbmd4sx20d8v6f1ss6psscr0000gn/T/blood-bench1500002386/old/bootstrap/bootstrap.sh",
+     "--platform",
+     "mac",
+     "--dry-run",
+     "--tasks",
+     "core,git,fish,nvim,tmux,emacs,runtimes,ai,cli,ghostty,alacritty,nushell,fonts,yazi,devops,zsh,editors,agent_hub,desktop,karabiner,extras,apps,security,macos"
+    ]
+   },
+   "after": {
+    "name": "bash",
+    "args": [
+     "/Users/louishuyng/.raycast-agents/worktrees/.dotfiles/config-rebuild-with-benchmarks-5c6c1967/bootstrap/bootstrap.sh",
+     "--platform",
+     "mac",
+     "--dry-run",
+     "--tasks",
+     "core,git,fish,nvim,tmux,emacs,runtimes,ai,cli,ghostty,alacritty,nushell,fonts,yazi,devops,zsh,editors,agent_hub,desktop,karabiner,extras,apps,security,macos"
+    ]
+   },
+   "beforeMs": [460.161,486.24,467.752,554.862,464.145,474.387,447.619,454.809,450.466,502.067,476.027,480.915,468.204,478.609,450.282,466.206,453.096,449.151,519.069,461.171,458.581,463.56,473.167,481.659,462.118,493.443,461.554,461.031,461.008,449.405,463.228,475.555,467.151,513.245,463.463,485.912,467.965,470.776,451.006,455.007],
+   "afterMs": [302.95,297.558,202.606,209.255,217.295,204.527,198.081,212.818,199.139,205.877,203.147,198.946,204.817,197.591,211.245,196.957,208.68,218.294,211.602,219.661,201.594,199.443,201.64,204.611,233.007,241.098,214.603,201.161,197.527,214.441,199.212,197.292,201.557,214.769,206.74,201.055,224.954,199.387,200.722,217.891]
+  },
+  {
+   "label": "Setup task list",
+   "keptOldTool": false,
+   "before": {
+    "name": "bash",
+    "args": [
+     "/var/folders/5l/bxbmd4sx20d8v6f1ss6psscr0000gn/T/blood-bench1500002386/old/bootstrap/bootstrap.sh",
+     "--platform",
+     "mac",
+     "--list"
+    ]
+   },
+   "after": {
+    "name": "bash",
+    "args": [
+     "/Users/louishuyng/.raycast-agents/worktrees/.dotfiles/config-rebuild-with-benchmarks-5c6c1967/bootstrap/bootstrap.sh",
+     "--platform",
+     "mac",
+     "--list"
+    ]
+   },
+   "beforeMs": [29.548,29.651,28.631,30.044,29.441,30.814,29.47,30.763,29.128,30.515,30.563,30.994,33.533,34.423,30.329,30.349,29.59,30.278,34.122,37.392,54.11,32.128,30.412,30.464,30.085,30.532,30.235,29.154,28.998,28.755,29.42,30.105,29.265,28.262,30.481,38.272,38.315,33.747,30.34,30.407],
+   "afterMs": [196.73,202.31,191.704,196.902,215.083,191.789,196.959,227.592,192.29,192.57,243.087,200.851,199.788,208.05,190.534,195.142,196.226,219.43,204.065,204.203,242.746,199.107,198.764,214.772,191.782,196.907,232.994,202.011,192.137,226.67,190.938,192.408,230.56,189.88,190.082,193.982,197.03,193.275,191.146,234.542]
+  }
+ ]
+}

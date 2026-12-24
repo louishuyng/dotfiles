@@ -58,6 +58,11 @@ So is the SketchyBar bar, which was 51 Bash files.
 
 [![Run time per SketchyBar command, Bash against Blood: an app switch drops from 120 to 44 ms, the battery popup from 192 to 109 ms, drawing all pictures from 155 to 30 ms](docs/images/bar-benchmark.svg)](docs/performance/bar-2026-12-24.md)
 
+The branch list moved there too, and the [installer](bootstrap/README.md) is now a Go
+program. Its task list got slower, because each run first checks that the build is current.
+
+[![Run time before and after: the branch list drops from 884 to 37 ms, the setup plan from 465 to 205 ms, and the setup task list rises from 30 to 197 ms](docs/images/setup-benchmark.svg)](docs/performance/setup-2026-12-24.md)
+
 ## Agent Hub, Node to Go
 
 [Agent Hub](ai/agent-hub/README.md), the local dashboard for coding agents, runs on a

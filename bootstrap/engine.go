@@ -30,6 +30,7 @@ type setup struct {
 	current      string
 	conflicts    int
 	managerReady bool
+	dotbinBuilt  bool
 	err          error
 	out          io.Writer
 	child        atomic.Pointer[os.Process]
