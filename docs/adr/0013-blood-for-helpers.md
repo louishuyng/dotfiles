@@ -135,6 +135,9 @@ pkg/ui lacks: app icons, the mouse position, screen frames and the window's alph
 - pkg/ui gives the app no reopen event, so `open -a` does nothing while the switcher is running.
 - The app folders are read after the fade, so a newly installed app appears just after the panel does.
 - The binary is 2.1 MB, up from 0.45 MB.
+- ⌘, opens settings that change the shortcuts, saved in the app's defaults under `keys`. A custom
+  shortcut that opens the switcher is registered by the app itself, so it works only while the
+  switcher runs. Both ⌘ keys stay in Karabiner and start the switcher after login.
 - pkg/ui forces a Dock icon, so the switcher subclasses `NSApplication` to ignore that call.
 - While open it selects a Latin keyboard layout, then restores the previous one: Telex held letters
   back from the search.

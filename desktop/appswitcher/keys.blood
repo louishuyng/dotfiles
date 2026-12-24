@@ -1,0 +1,243 @@
+/// The switcher's shortcuts: their defaults, how they are shown, and how they are saved.
+namespace appswitcher
+
+@derive(Copy, Eq)
+pub struct Chord { key: ui.KeyIn, mods: ui.Mods }
+
+const OPEN: u64 = 0
+const DOWN: u64 = 1
+const UP: u64 = 2
+const COMPLETE: u64 = 3
+const ACTIONS: u64 = 4
+const SETTINGS: u64 = 5
+const ACTION_COUNT: u64 = 6
+
+fn action_label(i: u64) -> str {
+    match i {
+        0 => "open switcher"
+        1 => "move down"
+        2 => "move up"
+        3 => "complete name"
+        4 => "app actions"
+        _ => "settings"
+    }
+}
+
+/// Names in the saved list, so they must not change.
+fn action_id(i: u64) -> str {
+    match i {
+        0 => "open"
+        1 => "down"
+        2 => "up"
+        3 => "complete"
+        4 => "actions"
+        _ => "settings"
+    }
+}
+
+fn char_key(ch: u32) -> ui.KeyIn { ui.KeyIn.Char { ch } }
+
+/// None for `OPEN`: both ⌘ keys come from Karabiner, which also starts the switcher after login.
+fn default_chord(i: u64) -> Option<Chord> {
+    match i {
+        0 => .None
+        1 => .Some(Chord { key: char_key(106u32), mods: ui.Mods { ctrl: true } })
+        2 => .Some(Chord { key: char_key(107u32), mods: ui.Mods { ctrl: true } })
+        3 => .Some(Chord { key: ui.KeyIn.Tab, mods: ui.Mods {} })
+        4 => .Some(Chord { key: char_key(107u32), mods: ui.Mods { cmd: true } })
+        _ => .Some(Chord { key: char_key(44u32), mods: ui.Mods { cmd: true } })
+    }
+}
+
+fn default_chords() -> Vec<Option<Chord>> {
+    let out: Vec<Option<Chord>> = []
+    for i in 0..ACTION_COUNT { out.push(default_chord(i)) }
+    out
+}
+
+fn key_name(key: ui.KeyIn) -> str {
+    match key {
+        .Tab => "tab"
+        .Space => "space"
+        .Delete => "delete"
+        .Home => "home"
+        .End => "end"
+        .PageUp => "pageup"
+        .PageDown => "pagedown"
+        .Left => "left"
+        .Right => "right"
+        .Up => "up"
+        .Down => "down"
+        .F { n } => "f$n"
+        .Char { ch } => std.text.from_scalar(ch)
+        _ => ""
+    }
+}
+
+fn named_keys() -> Vec<ui.KeyIn> {
+    let out: Vec<ui.KeyIn> = [
+        ui.KeyIn.Tab, ui.KeyIn.Space, ui.KeyIn.Delete, ui.KeyIn.Home, ui.KeyIn.End, ui.KeyIn.PageUp
+        ui.KeyIn.PageDown, ui.KeyIn.Left, ui.KeyIn.Right, ui.KeyIn.Up, ui.KeyIn.Down
+    ]
+    for n in 1..13u64 { out.push(ui.KeyIn.F { n: n.to_u8() }) }
+    out
+}
+
+fn chord_text(chord: Chord) -> str {
+    let m = chord.mods
+    let held = "${if m.ctrl { "⌃" } else { "" }}${if m.opt { "⌥" } else { "" }}${if m.shift { "⇧" } else { "" }}${if m.cmd { "⌘" } else { "" }}"
+    let key = match chord.key {
+        .Tab => "⇥"
+        .Left => "←"
+        .Right => "→"
+        .Up => "↑"
+        .Down => "↓"
+        .F { n } => "F$n"
+        .Char { ch } => if ch >= 97u32 && ch <= 122u32 { std.text.from_scalar(ch - 32u32) } else { std.text.from_scalar(ch) }
+        _ => key_name(chord.key)
+    }
+    "$held$key"
+}
+
+fn shown_chord(keys: Vec<Option<Chord>>, i: u64) -> str {
+    match keys[i] {
+        .Some(chord) => chord_text(chord)
+        .None => "⌘ ⌘"
+    }
+}
+
+/// `ctrl+opt+j`, the form saved in the app's defaults.
+fn write_chord(chord: Chord) -> str {
+    let m = chord.mods
+    "${if m.ctrl { "ctrl+" } else { "" }}${if m.opt { "opt+" } else { "" }}${if m.shift { "shift+" } else { "" }}${if m.cmd { "cmd+" } else { "" }}${key_name(chord.key)}"
+}
+
+fn read_chord(text: str) -> Option<Chord> {
+    let mods = ui.Mods {}
+    let rest = text.clone()
+    if rest.starts_with("ctrl+") { mods.ctrl = true; rest = rest[5..rest.len()].clone() }
+    if rest.starts_with("opt+") { mods.opt = true; rest = rest[4..rest.len()].clone() }
+    if rest.starts_with("shift+") { mods.shift = true; rest = rest[6..rest.len()].clone() }
+    if rest.starts_with("cmd+") { mods.cmd = true; rest = rest[4..rest.len()].clone() }
+    for key in named_keys() { if key_name(key) == rest { return .Some(Chord { key, mods }) } }
+    if rest.len() != 1 { return .None }
+    .Some(Chord { key: char_key(std.text.byte(rest, 0).to_u32()), mods })
+}
+
+/// The defaults, replaced by the `saved` lines that still hold a usable shortcut.
+fn chords_from(saved: Vec<str>) -> Vec<Option<Chord>> {
+    let keys = default_chords()
+    for line in saved {
+        for i in 0..ACTION_COUNT {
+            let head = "${action_id(i)}="
+            if !line.starts_with(head) { continue }
+            let .Some(chord) = read_chord(line[head.len()..line.len()]) else { continue }
+            if refusal(keys, i, chord) is .None { keys[i] = .Some(chord) }
+        }
+    }
+    keys
+}
+
+fn changed_lines(keys: Vec<Option<Chord>>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..ACTION_COUNT {
+        if keys[i] == default_chord(i) { continue }
+        if keys[i] is .Some(chord) { out.push("${action_id(i)}=${write_chord(chord)}") }
+    }
+    out
+}
+
+/// Why `chord` cannot be the shortcut of action `i`; none when it can.
+fn refusal(keys: Vec<Option<Chord>>, i: u64, chord: Chord) -> Option<str> {
+    let m = chord.mods
+    let bare = !m.cmd && !m.opt && !m.ctrl
+    if key_name(chord.key).len() == 0 { return .Some("that key is taken") }
+    if key_code(chord.key) is .None { return .Some("that key cannot be used") }
+    let alone = match chord.key {
+        .F { .. } => true
+        .Tab => i != OPEN
+        _ => false
+    }
+    if bare && !alone { return .Some("add ⌘, ⌥ or ⌃") }
+    if m.cmd && !m.opt && !m.ctrl && i != OPEN || m.cmd && !m.opt && !m.ctrl && !m.shift {
+        if chord.key is .Char { ch } {
+            if ch >= 49u32 && ch <= 57u32 { return .Some("⌘1–9 open a row") }
+            // Select all, copy, paste, cut, undo, close and quit.
+            for used in [97u32, 99u32, 118u32, 120u32, 122u32, 119u32, 113u32] {
+                if ch == used { return .Some("${chord_text(chord)} is a system key") }
+            }
+        }
+    }
+    for other in 0..ACTION_COUNT {
+        if other != i && keys[other] == .Some(chord) { return .Some("used by ${action_label(other)}") }
+    }
+    .None
+}
+
+/// The macOS virtual key code, by position on a US keyboard.
+fn key_code(key: ui.KeyIn) -> Option<u64> {
+    match key {
+        .Tab => .Some(48)
+        .Space => .Some(49)
+        .Delete => .Some(117)
+        .Home => .Some(115)
+        .End => .Some(119)
+        .PageUp => .Some(116)
+        .PageDown => .Some(121)
+        .Left => .Some(123)
+        .Right => .Some(124)
+        .Down => .Some(125)
+        .Up => .Some(126)
+        .F { n } => {
+            let codes: Vec<u64> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+            if n >= 1u8 && n <= 12u8 { .Some(codes[n.to_u64() - 1]) } else { .None }
+        }
+        .Char { ch } => {
+            // Codes 0 to 50 in order; a dot-like `~` marks codes that type no character.
+            let row = "asdfhgzxcv~bqweryt123465=97-80]ou[ip~lj'k;\\,/nm.~~`"
+            for i in 0..row.len() { if ch != 126u32 && std.text.byte(row, i).to_u32() == ch { return .Some(i) } }
+            .None
+        }
+        _ => .None
+    }
+}
+
+test "a saved shortcut reads back as the same shortcut" {
+    for text in ["ctrl+j", "opt+space", "ctrl+opt+shift+cmd+f12", "cmd+,", "tab", "opt++"] {
+        let back = if read_chord(text) is .Some(chord) { write_chord(chord) } else { "" }
+        assert back == text
+    }
+}
+
+test "key codes match the US keyboard" {
+    assert key_code(char_key(97u32)) == .Some(0)
+    assert key_code(char_key(98u32)) == .Some(11)
+    assert key_code(char_key(49u32)) == .Some(18)
+    assert key_code(char_key(107u32)) == .Some(40)
+    assert key_code(char_key(44u32)) == .Some(43)
+    assert key_code(char_key(109u32)) == .Some(46)
+    assert key_code(char_key(96u32)) == .Some(50)
+    assert key_code(char_key(126u32)) is .None
+}
+
+test "typing keys, reserved keys and duplicates are refused" {
+    let keys = default_chords()
+    assert refusal(keys, DOWN, Chord { key: char_key(106u32), mods: ui.Mods {} }) is .Some(_)
+    assert refusal(keys, DOWN, Chord { key: char_key(106u32), mods: ui.Mods { shift: true } }) is .Some(_)
+    assert refusal(keys, DOWN, Chord { key: ui.KeyIn.Escape, mods: ui.Mods { cmd: true } }) is .Some(_)
+    assert refusal(keys, DOWN, Chord { key: char_key(99u32), mods: ui.Mods { cmd: true } }) is .Some(_)
+    assert refusal(keys, DOWN, Chord { key: char_key(107u32), mods: ui.Mods { ctrl: true } }) is .Some(_)
+    assert refusal(keys, OPEN, Chord { key: ui.KeyIn.Tab, mods: ui.Mods {} }) is .Some(_)
+    assert refusal(keys, DOWN, Chord { key: char_key(110u32), mods: ui.Mods { ctrl: true } }) is .None
+    assert refusal(keys, OPEN, Chord { key: ui.KeyIn.Space, mods: ui.Mods { opt: true } }) is .None
+}
+
+test "only changed shortcuts are saved, and a broken line keeps the default" {
+    let keys = default_chords()
+    assert changed_lines(keys).len() == 0
+    keys[DOWN] = .Some(Chord { key: char_key(110u32), mods: ui.Mods { ctrl: true } })
+    let lines = changed_lines(keys)
+    assert lines.len() == 1
+    assert chords_from(lines) == keys
+    assert chords_from(["down=", "up=nonsense", "other=cmd+l"]) == default_chords()
+}

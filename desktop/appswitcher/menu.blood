@@ -57,13 +57,13 @@ fn relist(mut s: State, app: u64) {
 
 fn toggle_pin(mut s: State, app: u64) needs { Mac } {
     let path = s.apps[app].path.clone()
-    let pins = read_pins()
+    let pins = read_list("pins")
     if is_pinned(pins, path) {
         pins.retain(|p| !same_app(p, path))
     } else {
         pins.push(path)
     }
-    write_pins(pins)
+    write_list("pins", pins)
     s.apps[app].pinned = !s.apps[app].pinned
     relist(mut s, app)
 }
@@ -84,9 +84,9 @@ fn trash_app(mut s: State, app: u64) needs { Mac, std.sys.Process } {
         return
     }
     if s.apps[app].pinned {
-        let pins = read_pins()
+        let pins = read_list("pins")
         pins.retain(|p| !same_app(p, path))
-        write_pins(pins)
+        write_list("pins", pins)
     }
     if s.apps[app].running && s.open_n > 0 { s.open_n -= 1 }
     s.apps[app].gone = true

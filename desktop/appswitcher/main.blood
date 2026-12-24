@@ -12,6 +12,7 @@ const ICONS_PER_TURN: u64 = 12
 /// pkg/ui holds 256 images per window, so only recently selected apps keep a colour icon.
 const COLOUR_ICONS: u64 = 16
 const FONT: u8 = 16u8
+const HOTKEY: u32 = 1u32
 
 /// The selection bar's edges: the one moving toward the new row is quick, the other lags, so the
 /// bar stretches and settles. `v.spring` runs `enter` when the value grows (moving down).
@@ -21,7 +22,7 @@ const BOTTOM_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring {
 @derive(Copy, Eq) pub enum Win { Panel, Guides }
 
 /// `Drag`: 0 began, 1 moved, 2 ended or cancelled.
-@derive(Eq) pub enum Msg { Query(str), Up, Down, Open, OpenNth(u64), Complete, Escape, Tick, Boot, Focus(bool), Drag(u8), Menu, MenuPick(u64), Signal }
+@derive(Eq) pub enum Msg { Query(str), Up, Down, Open, OpenNth(u64), Complete, Escape, Tick, Boot, Focus(bool), Drag(u8), Menu, MenuPick(u64), Signal, Toggle, Settings, Rebind(u64), Record(Chord), ResetKey }
 
 pub struct State {
     apps: Vec<App>
@@ -40,6 +41,10 @@ pub struct State {
     /// Set to hide the panel, and to open `launch` when it names an app.
     done: bool = false
     menu: Menu = Menu {}
+    settings: Settings = Settings {}
+    keys: Vec<Option<Chord>>
+    /// Set to save `keys`.
+    keys_changed: bool = false
     job: Job = Job.None
     /// Replaces the footer's count label until the next key.
     note: str = ""
@@ -116,20 +121,25 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Query(q) => set_query(mut s, move q, mut cmds)
         .Signal => s.signalled = true
-        .Down => if s.menu.open { move_menu(mut s, true) } else { select(mut s, s.sel + 1) }
-        .Up => if s.menu.open { move_menu(mut s, false) } else if s.sel > 0 { select(mut s, s.sel - 1) }
-        .Open => if s.menu.open { pick_menu(mut s, s.menu.sel) } else { launch(mut s, s.sel) }
-        .OpenNth(n) => if s.menu.open { s.menu = Menu {} } else { launch(mut s, n) }
-        .Menu => toggle_menu(mut s)
+        .Toggle => if s.shown { s.done = true } else { s.wanted = true }
+        .Settings => toggle_settings(mut s, mut cmds)
+        .Rebind(i) => start_recording(mut s, i, mut cmds)
+        .Record(chord) => record(mut s, chord)
+        .ResetKey => if s.settings.open { reset_key(mut s) }
+        .Down => if s.settings.open { move_setting(mut s, true) } else if s.menu.open { move_menu(mut s, true) } else { select(mut s, s.sel + 1) }
+        .Up => if s.settings.open { move_setting(mut s, false) } else if s.menu.open { move_menu(mut s, false) } else if s.sel > 0 { select(mut s, s.sel - 1) }
+        .Open => if s.settings.open { start_recording(mut s, s.settings.sel, mut cmds) } else if s.menu.open { pick_menu(mut s, s.menu.sel) } else { launch(mut s, s.sel) }
+        .OpenNth(n) => if s.settings.open { () } else if s.menu.open { s.menu = Menu {} } else { launch(mut s, n) }
+        .Menu => if !s.settings.open { toggle_menu(mut s) }
         .MenuPick(i) => {
             pick_menu(mut s, i)
             cmds.focus(field_id())
         }
-        .Complete => if !s.menu.open {
+        .Complete => if !s.menu.open && !s.settings.open {
             let rest = ghost(s)
             if rest.len() > 0 { set_query(mut s, "${s.query}$rest", mut cmds) }
         }
-        .Escape => if s.menu.open { s.menu = Menu {} } else if s.query.len() == 0 { s.done = true } else { set_query(mut s, "", mut cmds) }
+        .Escape => if s.settings.open { toggle_settings(mut s, mut cmds) } else if s.menu.open { s.menu = Menu {} } else if s.query.len() == 0 { s.done = true } else { set_query(mut s, "", mut cmds) }
         .Tick => if s.odo.advance(0.016) { cmds.after(std.time.millis(16), .Tick) }
         .Boot => cmds.focus(field_id())
         // Clicking anywhere else closes the panel.
@@ -140,8 +150,8 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         } else if k == 2u8 {
             s.dragging = false
             s.drag_end = true
-            // A press on the background takes focus from the field.
-            cmds.focus(field_id())
+            // A press on the background takes the focus.
+            focus_view(s, mut cmds)
         }
     }
 }
@@ -321,7 +331,7 @@ fn footer(s: State, lk: Look, mut v: ui.View<Msg>) {
         }
         v.text("lbl", count_label(s), lk.muted)
         v.spacer("sp", .Fill, .Fixed(1.0))
-        v.text("hint", "↑↓ move · ⇥ complete · ⌘K actions · ↵ open", lk.muted)
+        v.text("hint", "${shown_chord(s.keys, ACTIONS)} actions · ${shown_chord(s.keys, SETTINGS)} settings · ↵ open", lk.muted)
     }
 }
 
@@ -372,11 +382,14 @@ fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
 fn draw_panel(s: State, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Down, ui.Mods {}, .Down)
     v.key(ui.KeyIn.Up, ui.Mods {}, .Up)
-    v.key(ui.KeyIn.Char { ch: 106u32 }, ui.Mods { ctrl: true }, .Down)
-    v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { ctrl: true }, .Up)
-    v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .Menu)
+    v.key(ui.KeyIn.Hotkey { id: HOTKEY }, ui.Mods {}, .Toggle)
+    if s.keys[DOWN] is .Some(k) { v.key(k.key, k.mods, .Down) }
+    if s.keys[UP] is .Some(k) { v.key(k.key, k.mods, .Up) }
+    if s.keys[COMPLETE] is .Some(k) { v.key(k.key, k.mods, .Complete) }
+    if s.keys[ACTIONS] is .Some(k) { v.key(k.key, k.mods, .Menu) }
+    if s.keys[SETTINGS] is .Some(k) { v.key(k.key, k.mods, .Settings) }
+    if s.settings.open { v.key(ui.KeyIn.Backspace, ui.Mods {}, .ResetKey) }
     v.key(ui.KeyIn.Enter, ui.Mods {}, .Open)
-    v.key(ui.KeyIn.Tab, ui.Mods {}, .Complete)
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
     for n in 1..10u64 { v.key(ui.KeyIn.Char { ch: (48 + n).to_u32() }, ui.Mods { cmd: true }, .OpenNth(n - 1)) }
     let lk = look(mut v)
@@ -384,14 +397,14 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { style: panel_bg, w: .Fill, h: .Fill }) { mut v =>
         backdrop(s, mut v)
         v.col("main", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(PAD, 10.0) }) { mut v =>
-            header(s, lk, mut v)
+            if s.settings.open { settings_header(lk, mut v) } else { header(s, lk, mut v) }
             hairline(mut v, "h1")
             v.spacer("s1", .Fill, .Fixed(8.0))
-            list(s, lk, mut v)
+            if s.settings.open { settings_list(s, lk, mut v) } else { list(s, lk, mut v) }
             v.spacer("s2", .Fill, .Fill)
             hairline(mut v, "h2")
             v.spacer("s3", .Fill, .Fixed(6.0))
-            footer(s, lk, mut v)
+            if s.settings.open { settings_footer(s, lk, mut v) } else { footer(s, lk, mut v) }
         }
         draw_menu(s, lk, mut v)
     }
@@ -433,6 +446,23 @@ fn load_colour(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut loaded: Vec<u64
     r.invalidate(Win.Panel)
 }
 
+/// Registers the system-wide shortcut, and drops it while a new one is being recorded so that
+/// pressing the old one does not close the panel.
+fn sync_hotkey(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut current: Option<Chord>) needs { ui.WindowHost } {
+    let want = if s.settings.recording { Option<Chord>.None } else { s.keys[OPEN] }
+    if want == current { return }
+    let host = r.window_handle(Win.Panel)
+    let _ = ui.WindowHost.unregister_hotkey(host, HOTKEY.to_u64())
+    current = want
+    let .Some(chord) = want else { return }
+    let .Some(code) = key_code(chord.key) else { return }
+    if ui.WindowHost.register_hotkey(host, HOTKEY.to_u64(), code, ui.engine.mac_mod_bits(chord.mods).to_u64()) != 0 { return }
+    s.note = "${chord_text(chord)} is taken by another app"
+    s.keys[OPEN] = .None
+    current = .None
+    r.invalidate(Win.Panel)
+}
+
 fn release(mut r: ui.app.Runner<Win, Msg>, id: ui.ImageId) needs { ui.WindowHost } {
     if id.is_none() { return }
     let .Some(ix) = r.find_slot(Win.Panel) else { return }
@@ -458,7 +488,7 @@ fn take_signals(mut s: State, watcher: std.sys.SignalWatcher) -> bool needs { st
 
 /// Reads which apps are pinned or running.
 fn mark_apps(mut s: State) needs { Mac } {
-    let pins = read_pins()
+    let pins = read_list("pins")
     let running = running_paths()
     s.open_n = 0
     for i in 0..s.apps.len() {
@@ -475,6 +505,7 @@ fn refresh(mut s: State) needs { Mac } {
     s.query = ""
     s.note = ""
     s.menu = Menu {}
+    s.settings = Settings {}
     s.rows = filter(s.apps, "")
     s.sel = 0
     s.top = 0
@@ -504,7 +535,7 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
     let signal_fd = if std.sys.Signals.poll_fd(signals) is .Some(fd) { fd.raw_fd() } else { -1 }
     let home = std.sys.Env.var("HOME") ?? ""
     let icons: Vec<u64> = []
-    let s = State { odo: ui.kit.Odometer.new(0, 3, 0.45), apps: scan_apps(home), rows: [], signal_fd, wanted: true }
+    let s = State { odo: ui.kit.Odometer.new(0, 3, 0.45), apps: scan_apps(home), rows: [], keys: chords_from(read_list("keys")), signal_fd, wanted: true }
     refresh(mut s)
     // The first icons to load are the ones the list opens with.
     for r in s.rows { icons.push(r.app) }
@@ -518,6 +549,7 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
     let next_icon: u64 = 0
     let fade_from: u64 = 0
     let fading = false
+    let hotkey: Option<Chord> = .None
     let scan_due = false
     let center = read_center()
     let rest = origin_at(center)
@@ -583,6 +615,12 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
             if rescan(mut s, home, mut icons) { r.invalidate(Win.Panel) }
         }
         run_job(mut s, mut r)
+        if ready { sync_hotkey(mut s, mut r, mut hotkey) }
+        // After the hotkey, so a shortcut that macOS refused is not saved.
+        if s.keys_changed {
+            s.keys_changed = false
+            write_list("keys", changed_lines(s.keys))
+        }
         if ready && s.shown { load_colour(mut s, mut r, mut coloured) }
         if !ready && r.is_open(Win.Panel) {
             let k = ui.GlassKnobs.glass(ui.GlassStyle.Clear, 18.0)

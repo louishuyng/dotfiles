@@ -134,19 +134,19 @@ fn terminate(path: str) needs { Mac } {
     }
 }
 
-/// Bundle paths on the shelf, from the app's own defaults.
-fn read_pins() -> Vec<str> needs { Mac } {
-    let pins: Vec<str> = []
-    let .Some(key) = ns("pins") else { return pins }
-    let .Some(list) = Mac.string_array(Mac.defaults(Mac.defaults_class()), key) else { return pins }
-    for i in 0..Mac.count(list) { if Mac.utf8(Mac.at(list, i)) is .Some(text) { pins.push(text) } }
-    pins
+/// A list of strings from the app's own defaults: `pins` holds bundle paths, `keys` holds shortcuts.
+fn read_list(name: str) -> Vec<str> needs { Mac } {
+    let items: Vec<str> = []
+    let .Some(key) = ns(name) else { return items }
+    let .Some(list) = Mac.string_array(Mac.defaults(Mac.defaults_class()), key) else { return items }
+    for i in 0..Mac.count(list) { if Mac.utf8(Mac.at(list, i)) is .Some(text) { items.push(text) } }
+    items
 }
 
-fn write_pins(pins: Vec<str>) needs { Mac } {
-    let .Some(key) = ns("pins") else { return }
+fn write_list(name: str, items: Vec<str>) needs { Mac } {
+    let .Some(key) = ns(name) else { return }
     let list = Mac.new_array(Mac.array_class())
-    for p in pins { if ns(p) is .Some(text) { Mac.add_object(list, text) } }
+    for item in items { if ns(item) is .Some(text) { Mac.add_object(list, text) } }
     Mac.set_object(Mac.defaults(Mac.defaults_class()), list, key)
 }
 

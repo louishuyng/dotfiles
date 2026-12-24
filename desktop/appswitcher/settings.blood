@@ -1,0 +1,117 @@
+/// The ⌘, view: lists the shortcuts and records new ones.
+namespace appswitcher
+
+pub struct Settings { open: bool = false, sel: u64 = 0, recording: bool = false }
+
+fn settings_id() -> ui.Id { ui.key("root").child("main").child("set") }
+
+fn focus_view(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(if s.settings.open { settings_id() } else { field_id() }) }
+
+fn toggle_settings(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.settings = Settings { open: !s.settings.open }
+    s.menu = Menu {}
+    s.note = ""
+    focus_view(s, mut cmds)
+}
+
+fn move_setting(mut s: State, down: bool) {
+    s.note = ""
+    if down { s.settings.sel = std.num.min<u64>(s.settings.sel + 1, ACTION_COUNT - 1) } else if s.settings.sel > 0 { s.settings.sel -= 1 }
+}
+
+fn start_recording(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) {
+    s.settings.sel = i
+    s.settings.recording = true
+    s.note = ""
+    focus_view(s, mut cmds)
+}
+
+fn record(mut s: State, chord: Chord) {
+    if !s.settings.recording { return }
+    s.note = ""
+    if chord == (Chord { key: ui.KeyIn.Escape, mods: ui.Mods {} }) {
+        s.settings.recording = false
+        return
+    }
+    let i = s.settings.sel
+    if refusal(s.keys, i, chord) is .Some(why) {
+        s.note = why
+        return
+    }
+    s.keys[i] = .Some(chord)
+    s.keys_changed = true
+    s.settings.recording = false
+}
+
+/// Puts back the default of the selected shortcut, unless another action uses it now.
+fn reset_key(mut s: State) {
+    let i = s.settings.sel
+    s.note = ""
+    if default_chord(i) is .Some(chord) {
+        if refusal(s.keys, i, chord) is .Some(why) {
+            s.note = "${chord_text(chord)} is $why"
+            return
+        }
+    }
+    s.keys[i] = default_chord(i)
+    s.keys_changed = true
+}
+
+fn settings_header(lk: Look, mut v: ui.View<Msg>) {
+    v.row("hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, gap: 10.0 }) { mut v =>
+        mark(mut v)
+        v.text("title", "settings ›", lk.accent)
+        v.text("what", "shortcuts", lk.text)
+    }
+}
+
+fn settings_list(s: State, lk: Look, mut v: ui.View<Msg>) {
+    let bar_st = v.style(ui.Style { bg: .Some(tint(INK, 0.07)), radius: 6.0 })
+    let bar_y = v.spring("set_bar", s.settings.sel.to_f32() * ROW_H, ui.motion.MORPH)
+    v.stack("set", ui.Box { w: .Fill, h: .Fixed(VIS.to_f32() * ROW_H) }) { mut v =>
+        v.col("barw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: bar_y } }) { mut v =>
+            v.rect("bar", ui.Box { style: bar_st, w: .Fill, h: .Fixed(ROW_H) })
+        }
+        v.col("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            for i in 0..ACTION_COUNT { setting_row(s, i, lk, mut v) }
+        }
+    }
+    if s.settings.recording {
+        v.on_input { move ev =>
+            match ev.kind {
+                .Key { key, repeat } => if repeat { .Take } else { .Send(Msg.Record(Chord { key, mods: ev.mods })) }
+                .Text { text } => if text.len() == 1 { .Send(Msg.Record(Chord { key: char_key(std.text.byte(text, 0).to_u32()), mods: ev.mods })) } else { .Take }
+                _ => .Pass
+            }
+        }
+    }
+}
+
+fn setting_row(s: State, i: u64, lk: Look, mut v: ui.View<Msg>) {
+    let recording = s.settings.recording && i == s.settings.sel
+    v.row("k$i", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center }) { mut v =>
+        v.on_click(.Rebind(i))
+        v.row("caret", ui.Box { w: .Fixed(18.0), h: .Fill, align: .Center, pad: ui.Insets { left: 4.0 } }) { mut v =>
+            if i == s.settings.sel { v.text("c", "▸", lk.accent) }
+        }
+        v.text_box("ix", two_digits(i + 1), .Fixed(26.0), .Hug, lk.muted)
+        v.text("label", action_label(i), lk.text)
+        v.spacer("fill", .Fill, .Fixed(1.0))
+        if recording {
+            v.row("rec", ui.Box { style: lk.stamp, w: .Hug, h: .Hug, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.text("t", "press keys", lk.stamp_text) }
+        } else {
+            v.text("keys", shown_chord(s.keys, i), if s.keys[i] == default_chord(i) { lk.muted } else { lk.accent })
+        }
+        v.spacer("end", .Fixed(10.0), .Fixed(1.0))
+    }
+}
+
+fn settings_footer(s: State, lk: Look, mut v: ui.View<Msg>) {
+    let help = if s.settings.recording { "esc cancel" } else { "↵ change · ⌫ default · esc back" }
+    let about = if s.note.len() > 0 { s.note.clone() } else if s.settings.sel == OPEN { "⌘ ⌘ always works too" } else { "" }
+    v.row("foot", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center }) { mut v =>
+        v.text("about", about, if s.note.len() > 0 { lk.accent } else { lk.muted })
+        v.spacer("sp", .Fill, .Fixed(1.0))
+        v.text("hint", help, lk.muted)
+    }
+}

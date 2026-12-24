@@ -46,8 +46,9 @@ func buildAppSwitcher(s *setup) {
 	program := app + "/Contents/MacOS/AppSwitcher"
 	compiler := s.bloodCompiler(folder)
 	s.runIn(folder, compiler, "pkg", "fetch")
-	s.run("mkdir", "-p", filepath.Dir(program))
+	s.run("mkdir", "-p", filepath.Dir(program), app+"/Contents/Resources")
 	s.bloodBuild(compiler, folder, "appswitcher.main", program)
+	s.run("cp", folder+"/AppIcon.icns", app+"/Contents/Resources/AppIcon.icns")
 	s.sign(app, folder+"/Info.plist")
 	if s.err == nil {
 		_ = exec.Command("pkill", "-x", "AppSwitcher").Run()
