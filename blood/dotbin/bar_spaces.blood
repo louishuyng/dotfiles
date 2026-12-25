@@ -4,7 +4,7 @@ namespace dotbin
 
 const SPACES_WIDTH: i64 = 380
 /// The workspaces with a name of their own, in the order of the panel.
-const SPACE_LETTERS: [str; 9] = ["D", "T", "W", "C", "R", "P", "A", "I", "V"]
+const SPACE_LETTERS: [str; 8] = ["D", "T", "W", "C", "R", "P", "A", "I"]
 
 struct Space {
     letter: str

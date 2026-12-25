@@ -46,7 +46,7 @@ test "the workspaces show their apps once, and an unknown one with a window join
     let spaces = list_spaces(space_windows(debug), names)
     assert spaces.len() == SPACE_LETTERS.len() + 1
     assert (spaces[3].letter.clone(), std.text.join(spaces[3].apps, ",")) == ("C", "chrome")
-    assert (spaces[9].letter.clone(), std.text.join(spaces[9].apps, ",")) == ("3", "rex")
+    assert (spaces[8].letter.clone(), std.text.join(spaces[8].apps, ",")) == ("3", "rex")
 }
 
 test "a setting changes its value and nothing else" {

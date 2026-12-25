@@ -4,7 +4,7 @@ version = 1
 hud_position = "top"
 # Float by default like AeroSpace did; routed apps float on their workspace. Tile one with alt+shift+f, Spaceman remembers it.
 float_new_windows = true
-workspace_order = ["D", "T", "W", "C", "R", "P", "A", "I", "V"]
+workspace_order = ["D", "T", "W", "C", "R", "P", "A", "I"]
 menu_bar_icon = "off"
 hud = false
 
@@ -18,7 +18,8 @@ right = 0
 
 [shortcuts]
 
-# Named workspaces: Dev, Terminal, Web, Chat, Reading, Planing, Any, Inbox, Virtual.
+# Named workspaces: Dev, Terminal, Web, Chat, Reading, Planing, Any, Inbox.
+# A route rule is what enables a letter, so a letter without one has no space and no shortcut.
 # Option+letter switches; the bindings below make Option+Shift+letter follow the window.
 [shortcuts.bindings]
 "alt+shift+d" = "move D --follow"
@@ -29,13 +30,29 @@ right = 0
 "alt+shift+p" = "move P --follow"
 "alt+shift+a" = "move A --follow"
 "alt+shift+i" = "move I --follow"
-"alt+shift+v" = "move V --follow"
 "alt+f" = "fullscreen"
 "alt+shift+f" = "float"
 "alt+0" = "balance"
-# Built-in Option+digit switches workspaces; free these for CleanShot X capture.
+# Only the named workspaces are in use, so unbind the built-in Option+digit ones. CleanShot X captures with 4.
+"alt+1" = "none"
+"alt+2" = "none"
+"alt+3" = "none"
 "alt+4" = "none"
+"alt+5" = "none"
+"alt+6" = "none"
+"alt+7" = "none"
+"alt+8" = "none"
+"alt+9" = "none"
+"alt+shift+1" = "none"
+"alt+shift+2" = "none"
+"alt+shift+3" = "none"
 "alt+shift+4" = "none"
+"alt+shift+5" = "none"
+"alt+shift+6" = "none"
+"alt+shift+7" = "none"
+"alt+shift+8" = "none"
+"alt+shift+9" = "none"
+"alt+shift+0" = "none"
 # Directional focus skips floating windows; next/prev cycles tiles then floats.
 "alt+h" = "focus prev"
 "alt+l" = "focus next"
@@ -133,6 +150,12 @@ windows = "all"
 
 [[rules]]
 bundle_id = "com.anthropic.claudefordesktop"
+action = "route"
+workspace = "D"
+windows = "all"
+
+[[rules]]
+bundle_id = "com.utmapp.UTM"
 action = "route"
 workspace = "D"
 windows = "all"
@@ -286,13 +309,6 @@ windows = "all"
 bundle_id = "com.microsoft.Outlook"
 action = "route"
 workspace = "I"
-windows = "all"
-
-# Virtual
-[[rules]]
-bundle_id = "com.utmapp.UTM"
-action = "route"
-workspace = "V"
 windows = "all"
 
 [[rules]]

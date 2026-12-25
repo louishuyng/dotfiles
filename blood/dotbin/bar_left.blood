@@ -29,7 +29,6 @@ fn workspace_name(letter: str) -> str {
         "P" => "Planing"
         "A" => "Any"
         "I" => "Inbox"
-        "V" => "Virtual"
         _ => letter.clone()
     }
 }
