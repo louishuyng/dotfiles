@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comparison</title>
+<style>
+<!-- fonts -->
+:root {
+  color-scheme:dark;
+  --ground:#0a0a0a;
+  --lift:#121212;
+  --ink:#f2f2f2;
+  --muted:#a6a6a6;
+  --rule:#2a2a2a;
+  --edge:#686868;
+  --active:#dc1f3a;
+  --ok:#9ff0d0;
+  --mid:#ffe6a3;
+  --bad:#ff8fb1;
+  --display:"Anton",Impact,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+* {box-sizing:border-box}
+html,body {background:var(--ground)}
+body {margin:0}
+main {max-width:1152px;margin:auto;padding:24px 16px 48px;color:var(--ink);font:400 15px/1.55 var(--mono);font-variant-ligatures:none}
+main :is(h1,h2,h3,p,ul) {margin:0;padding:0;max-width:none}
+main :is(h1,h2,h3) {font-family:var(--display);font-weight:400;letter-spacing:0;color:var(--ink);text-wrap:balance;overflow-wrap:anywhere}
+main > header {display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:24px}
+main h1 {font-size:clamp(30px,5vw,48px);line-height:1.2;text-transform:lowercase}
+main h2 {margin:64px 0 4px;font-size:30px;line-height:1.3;text-transform:lowercase}
+main h3 {font-size:36px;line-height:1.2}
+main button {height:auto;min-width:44px;min-height:44px;margin:0;padding:8px 14px;font:600 14px/1.4 var(--mono);color:var(--ink);background:transparent;border:1px solid var(--edge);border-radius:2px;box-shadow:none;cursor:pointer;transition:background-color 150ms ease-out,border-color 150ms ease-out}
+main button:hover {border-color:var(--ink)}
+main :is(button,input):focus-visible {outline:2px solid var(--bad);outline-offset:3px}
+.quiet {color:var(--muted)}
+
+#options {display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));grid-template-rows:repeat(var(--rows),auto);border-block:1px solid var(--rule)}
+.option {display:grid;grid-row:span var(--rows);grid-template-rows:subgrid;row-gap:24px;padding:24px}
+.option + .option {border-left:1px solid var(--rule)}
+.option.first {background:var(--lift)}
+.badge {display:block;width:max-content;min-height:26px;margin-bottom:8px;font-size:13px;font-weight:600;line-height:26px}
+.badge:not(:empty) {padding:0 8px;color:#fff;background:var(--active)}
+.price {padding-top:20px;border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
+.price strong {display:block;margin:2px 0 4px;font:400 30px/1.3 var(--display);color:var(--ink);overflow-wrap:anywhere}
+.path {position:relative;height:148px}
+.path canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.box {position:absolute;left:calc((100% - 92px)*var(--x));top:calc((100% - 44px)*var(--y));display:grid;place-items:center;width:92px;height:44px;border:1.5px solid var(--edge);border-radius:3px;font-weight:600}
+.box b {position:relative;z-index:2;font-weight:600}
+.box.wet {border-color:transparent}
+.box.wet b {color:#fff}
+.box.void {border-style:dashed}
+.state {position:absolute;top:calc(100% + 4px);width:100%;text-align:center;font-size:13px;font-weight:400;color:var(--muted)}
+.state.done {color:var(--ok)}
+main .steps {margin-top:12px;font-size:14px;color:var(--muted)}
+.steps b {color:var(--ink)}
+.points {display:grid;gap:10px;align-content:start;list-style:none}
+.points li {display:flex;gap:10px;margin:0}
+.mark {flex:none;width:20px;height:20px;margin-top:1.5px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ok {color:var(--ok)}
+.mid {color:var(--mid)}
+.bad {color:var(--bad)}
+.option button {width:100%;align-self:end}
+main #note {margin-top:16px;font-size:13px}
+
+.check {display:inline-flex;align-items:center;gap:10px;min-height:44px;margin:12px 0;cursor:pointer}
+.check input {width:18px;height:18px;margin:0;accent-color:var(--active);cursor:pointer}
+main table {display:table;width:100%;margin:0;border-collapse:collapse;table-layout:fixed;font:inherit;background:none}
+main tr {background:none;border:0}
+main :is(th,td) {padding:14px 16px;text-align:left;vertical-align:top;font:inherit;color:var(--ink);background:none;border:0;border-top:1px solid var(--rule);overflow-wrap:anywhere}
+main tr > th:first-child {padding-left:0;color:var(--muted)}
+main thead th {padding:0;border-top:0;vertical-align:bottom}
+main thead th:first-child {padding-bottom:14px}
+main thead button {display:grid;width:100%;padding:12px 15px;text-align:left;border-color:transparent}
+thead b {font:400 26px/1.25 var(--display)}
+thead small {font-size:13px;font-weight:400;color:var(--muted)}
+main thead [aria-pressed=true] {color:#fff;background:var(--active);border-color:var(--active)}
+thead [aria-pressed=true] small {color:#fff}
+main td.base {background:var(--lift)}
+main td.even {color:var(--muted)}
+td b {display:block;font-weight:600}
+td.even b {font-weight:400}
+td.up b,.total .up {color:var(--ok)}
+td.down b,.total .down {color:var(--bad)}
+.total {display:inline-block;margin-right:20px}
+.total i {font:400 34px/1.2 var(--display)}
+main tfoot :is(th,td) {border-top-color:var(--edge);vertical-align:middle}
+
+@media (max-width:760px) {
+  #options {display:block}
+  .option {row-gap:18px;padding:24px 16px}
+  .option + .option {border-left:0;border-top:1px solid var(--rule)}
+  .badge:empty {display:none}
+  main :is(table,thead,tbody,tfoot) {display:block}
+  main thead tr {display:grid;gap:8px}
+  main thead th {display:block}
+  main thead th:first-child {display:none}
+  main thead button {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;border-color:var(--edge)}
+  main :is(tbody,tfoot) tr {display:block;margin-top:24px}
+  main :is(tbody,tfoot) th:first-child {display:block;padding:0 0 6px;border:0;font-weight:600;color:var(--ink)}
+  main td {display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:0 12px;padding:8px}
+  td::before {content:attr(data-name);grid-row:span 2;color:var(--muted);font-size:14px}
+}
+@media (prefers-reduced-motion:reduce) {
+  main button {transition:none}
+}
+</style>
+<main>
+<header><h1 id="title">Comparison</h1><button id="language">EN</button></header>
+<div id="options"></div>
+<p id="note" class="quiet"></p>
+<h2 id="detail"></h2>
+<p id="hint" class="quiet"></p>
+<label class="check"><input type="checkbox" id="hide"><span id="hide-label"></span></label>
+<table role="table" id="table" aria-labelledby="detail"></table>
+</main>
+<script type="application/json" id="data"><!-- payload --></script>
+<script>
+<!-- veins -->
+</script>
+<script>
+<!-- compare -->
+</script>
+</html>

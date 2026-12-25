@@ -1,0 +1,95 @@
+{
+  "title": { "en": "How should the app write its cache?", "vi": "App nên ghi cache kiểu nào?" },
+  "nodes": {
+    "app": { "label": "App", "x": 0, "y": 0.5 },
+    "cache": { "label": "Cache", "x": 1, "y": 0 },
+    "db": { "label": "DB", "x": 1, "y": 1 }
+  },
+  "options": [
+    {
+      "id": "aside",
+      "name": "cache-aside",
+      "first": true,
+      "fit": { "en": "Many reads, few writes. A sound start for most apps.", "vi": "Đọc nhiều, ghi ít. Điểm bắt đầu hợp lý cho đa số app." },
+      "price": { "en": "1 cache miss", "vi": "1 lần miss" },
+      "why": { "en": "After each write, the first read goes to the DB.", "vi": "Sau mỗi lần ghi, lần đọc đầu phải xuống DB." },
+      "points": [
+        { "level": "ok", "en": "Keeps every write", "vi": "Không mất dữ liệu đã ghi" },
+        { "level": "ok", "en": "Reads the DB when the cache is down", "vi": "Cache sập, app vẫn đọc thẳng DB" },
+        { "level": "ok", "en": "Caches only keys that are read", "vi": "Chỉ giữ key có người đọc" },
+        { "level": "ok", "en": "A few lines in the app", "vi": "Vài dòng code trong app" },
+        { "level": "mid", "en": "A write waits for the DB", "vi": "Ghi phải chờ DB" }
+      ],
+      "steps": [
+        { "from": "app", "to": "db", "en": "Write the DB.", "vi": "Ghi DB." },
+        { "from": "app", "to": "cache", "drains": true, "en": "Delete the old key, then reply.", "vi": "Xoá key cũ trong cache, rồi trả lời." }
+      ]
+    },
+    {
+      "id": "through",
+      "name": "write-through",
+      "fit": { "en": "Someone reads the value right after it is written.", "vi": "Vừa ghi xong là có người đọc lại ngay." },
+      "price": { "en": "more RAM", "vi": "tốn RAM" },
+      "why": { "en": "Every written key stays in the cache, read or not.", "vi": "Key nào ghi cũng nằm trong cache, kể cả key không ai đọc." },
+      "points": [
+        { "level": "ok", "en": "A read sees the new value at once", "vi": "Ghi xong đọc lại thấy ngay" },
+        { "level": "ok", "en": "Keeps every write", "vi": "Không mất dữ liệu đã ghi" },
+        { "level": "mid", "en": "A write waits for cache and DB", "vi": "Ghi phải chờ cả cache lẫn DB" },
+        { "level": "mid", "en": "Needs a way around a dead cache", "vi": "Cache sập thì cần đường ghi vòng" },
+        { "level": "mid", "en": "Needs one shared write layer", "vi": "Cần một lớp ghi chung" }
+      ],
+      "steps": [
+        { "from": "app", "to": "cache", "en": "Write the cache.", "vi": "Ghi cache." },
+        { "from": "cache", "to": "db", "en": "The cache writes the DB, then replies.", "vi": "Cache ghi DB, rồi trả lời." }
+      ]
+    },
+    {
+      "id": "behind",
+      "name": "write-behind",
+      "fit": { "en": "Bursts of writes, and losing a little new data is acceptable.", "vi": "Ghi dồn dập, và mất một ít dữ liệu mới vẫn chịu được." },
+      "price": { "en": "lost data", "vi": "mất dữ liệu" },
+      "why": { "en": "A dead cache takes the writes the DB does not have yet.", "vi": "Cache sập là mất phần chưa kịp xuống DB." },
+      "points": [
+        { "level": "ok", "en": "Fast writes, only the cache to wait for", "vi": "Ghi nhanh, chỉ chờ cache" },
+        { "level": "ok", "en": "A read sees the new value at once", "vi": "Ghi xong đọc lại thấy ngay" },
+        { "level": "bad", "en": "Writes stop when the cache is down", "vi": "Cache sập thì ngừng ghi" },
+        { "level": "bad", "en": "Keeps keys nobody reads", "vi": "Giữ cả key không ai đọc" },
+        { "level": "bad", "en": "Needs a queue, retries and write order", "vi": "Cần hàng đợi, retry và thứ tự ghi" }
+      ],
+      "steps": [
+        { "from": "app", "to": "cache", "reply": true, "en": "Write the cache and reply.", "vi": "Ghi cache, trả lời luôn." },
+        { "from": "cache", "to": "db", "later": true, "en": "The cache writes the DB later, in batches.", "vi": "Cache ghi DB sau, theo lô." }
+      ]
+    }
+  ],
+  "criteria": [
+    { "en": "Write speed", "vi": "Tốc độ ghi", "cells": {
+      "aside": { "level": "mid", "en": "Waits for the DB", "vi": "Chờ DB ghi xong" },
+      "through": { "level": "mid", "en": "Waits for cache and DB", "vi": "Chờ cả cache lẫn DB" },
+      "behind": { "level": "ok", "en": "Waits for the cache only", "vi": "Chỉ chờ cache" } } },
+    { "en": "Read right after a write", "vi": "Đọc lại ngay sau khi ghi", "cells": {
+      "aside": { "level": "mid", "en": "First read goes to the DB", "vi": "Lần đọc đầu phải xuống DB" },
+      "through": { "level": "ok", "en": "New value is in the cache", "vi": "Có sẵn bản mới trong cache" },
+      "behind": { "level": "ok", "en": "New value is in the cache", "vi": "Có sẵn bản mới trong cache" } } },
+    { "en": "Written data when the cache dies", "vi": "Dữ liệu đã ghi khi cache sập", "cells": {
+      "aside": { "level": "ok", "en": "All in the DB", "vi": "Còn đủ trong DB" },
+      "through": { "level": "ok", "en": "All in the DB", "vi": "Còn đủ trong DB" },
+      "behind": { "level": "bad", "en": "Loses what the DB lacks", "vi": "Mất phần chưa xuống DB" } } },
+    { "en": "Service when the cache dies", "vi": "Phục vụ khi cache sập", "cells": {
+      "aside": { "level": "ok", "en": "The app reads the DB", "vi": "App đọc thẳng DB" },
+      "through": { "level": "mid", "en": "Needs a way around", "vi": "Cần đường ghi vòng" },
+      "behind": { "level": "bad", "en": "Writes stop with it", "vi": "Ngừng ghi theo cache" } } },
+    { "en": "RAM for the cache", "vi": "RAM cho cache", "cells": {
+      "aside": { "level": "ok", "en": "Only keys that are read", "vi": "Chỉ giữ key có người đọc" },
+      "through": { "level": "bad", "en": "Every written key", "vi": "Giữ mọi key vừa ghi" },
+      "behind": { "level": "bad", "en": "Every written key", "vi": "Giữ mọi key vừa ghi" } } },
+    { "en": "Work to build and run", "vi": "Công dựng và trực", "cells": {
+      "aside": { "level": "ok", "en": "A few lines in the app", "vi": "Vài dòng code trong app" },
+      "through": { "level": "mid", "en": "One shared write layer", "vi": "Một lớp ghi chung" },
+      "behind": { "level": "bad", "en": "Queue, retries, write order", "vi": "Hàng đợi, retry, thứ tự ghi" } } },
+    { "en": "DB changed from outside", "vi": "DB bị sửa từ bên ngoài", "cells": {
+      "aside": { "level": "bad", "en": "Stale until the TTL ends", "vi": "Cache cũ đến khi hết TTL" },
+      "through": { "level": "bad", "en": "Stale until the TTL ends", "vi": "Cache cũ đến khi hết TTL" },
+      "behind": { "level": "bad", "en": "Stale until the TTL ends", "vi": "Cache cũ đến khi hết TTL" } } }
+  ]
+}

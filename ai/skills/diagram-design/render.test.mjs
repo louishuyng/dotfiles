@@ -71,6 +71,50 @@ test('gives an edge that passes a row its own place there', t => {
   assert.deepEqual(graph.rows.map(row => row.length), [1, 2, 1])
 })
 
+const text = { en: 'Text', vi: 'Chữ' }
+const option = id => ({ id, name: id, fit: text, price: { en: 'More RAM ' + id, vi: 'Tốn RAM ' + id }, why: text, points: [{ ...text, level: 'ok' }] })
+const comparison = {
+  title: { en: 'Pick one', vi: 'Chọn một' },
+  options: [option('left'), option('right')],
+  criteria: [{ en: 'Speed', vi: 'Tốc độ', cells: { left: { ...text, level: 'ok' }, right: { ...text, level: 'bad' } } }],
+}
+const walking = steps => ({
+  nodes: { app: { label: 'App', x: 0, y: 0 }, db: { label: 'DB', x: 1, y: 0 } },
+  options: comparison.options.map(item => ({ ...item, steps })),
+})
+
+test('renders options as a self-contained comparison', t => {
+  const { status, stderr, output } = render(t, { ...comparison, ...walking([{ ...text, from: 'app', to: 'db' }]) })
+  assert.equal(status, 0, stderr)
+  const html = readFileSync(output, 'utf8')
+  assert.doesNotMatch(html, /<!-- \w+ -->/)
+  assert.doesNotMatch(html, /<(?:script|img|link|image)\b[^>]*\b(?:src|href)=["'](?!data:|#)/i)
+  for (const label of ['Pick one', 'Chọn một', 'More RAM left', 'Tốn RAM right', 'Tốc độ']) assert.ok(html.includes(label), label)
+})
+
+test('renders a comparison without paths', t => {
+  const { status, stderr } = render(t, comparison)
+  assert.equal(status, 0, stderr)
+})
+
+for (const [name, changes] of [
+  ['one option', { options: [option('left')] }],
+  ['four options', { options: ['a', 'b', 'c', 'd'].map(option) }],
+  ['two options with one id', { options: [option('left'), option('left')] }],
+  ['two recommended options', { options: comparison.options.map(item => ({ ...item, first: true })) }],
+  ['an option without a price', { options: [option('left'), { ...option('right'), price: undefined }] }],
+  ['an unknown level', { options: [option('left'), { ...option('right'), points: [{ ...text, level: 'great' }] }] }],
+  ['a criterion with an empty cell', { criteria: [{ ...text, cells: { left: { ...text, level: 'ok' } } }] }],
+  ['a step to an unknown box', walking([{ ...text, from: 'app', to: 'cache' }])],
+  ['boxes without steps', walking([])],
+]) {
+  test('rejects a comparison with ' + name, t => {
+    const { status, output } = render(t, { ...comparison, ...changes })
+    assert.notEqual(status, 0)
+    assert.equal(existsSync(output), false)
+  })
+}
+
 const [route] = diagram.routes
 for (const [name, changes] of [
   ['missing directed edge', { routes: [{ ...route, steps: ['B', 'A'] }] }],

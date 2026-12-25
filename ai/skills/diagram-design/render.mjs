@@ -148,11 +148,57 @@ function render(data) {
   return { graph, boxes: boxes.join('\n') }
 }
 
+function checkSteps(option, nodes) {
+  if (!Array.isArray(option.steps) || !option.steps.length || option.steps.length > 4) throw Error('Use 1–4 steps in ' + option.id)
+  for (const step of option.steps) {
+    localized(step, 'step of ' + option.id)
+    if (!Object.hasOwn(nodes, step.from) || !Object.hasOwn(nodes, step.to)) throw Error('Unknown node in a step of ' + option.id)
+    if (step.from === step.to) throw Error('A step of ' + option.id + ' goes nowhere')
+  }
+}
+
+function checkCompare({ title, options, criteria, nodes }) {
+  localized(title, 'title')
+  if (!Array.isArray(options) || options.length < 2 || options.length > 3) throw Error('Compare 2 or 3 options')
+  const ids = options.map(option => option.id)
+  if (ids.some(id => !/^[\w-]+$/.test(id ?? '')) || new Set(ids).size !== ids.length) throw Error('Each option needs its own id')
+  if (options.filter(option => option.first).length > 1) throw Error('Mark at most one option as first')
+  const checkLevel = (item, name) => {
+    localized(item, name)
+    if (!['ok', 'mid', 'bad'].includes(item.level)) throw Error('Use ok, mid or bad at ' + name)
+  }
+  for (const [id, node] of Object.entries(nodes ?? {})) {
+    if (typeof node.label !== 'string' || !node.label || node.label.length > 9) throw Error('Use a label of 1–9 characters at ' + id)
+    if (![node.x, node.y].every(at => at >= 0 && at <= 1)) throw Error('Place ' + id + ' with x and y from 0 to 1')
+  }
+  for (const option of options) {
+    if (typeof option.name !== 'string' || !option.name.trim()) throw Error('Missing name of ' + option.id)
+    for (const key of ['fit', 'price', 'why']) localized(option[key], option.id + '.' + key)
+    if (!Array.isArray(option.points) || !option.points.length || option.points.length > 6) throw Error('Use 1–6 points in ' + option.id)
+    for (const point of option.points) checkLevel(point, 'a point of ' + option.id)
+    if (nodes) checkSteps(option, nodes)
+  }
+  if (!Array.isArray(criteria) || !criteria.length) throw Error('Expected criteria')
+  for (const row of criteria) {
+    localized(row, 'criterion')
+    for (const id of ids) checkLevel(row.cells?.[id], row.en + ' of ' + id)
+  }
+}
+
+function flowPage(data) {
+  const { graph, boxes } = render(data)
+  return ['./viewer.html', { boxes, payload: { ...data, graph }, player: read('./player.js') }]
+}
+
+function comparePage(data) {
+  checkCompare(data)
+  return ['./compare.html', { payload: data, compare: read('./compare.js') }]
+}
+
 const [, , input, output] = process.argv
 if (!input || !output) throw Error('Usage: node render.mjs input.json output.html')
 const data = JSON.parse(readFileSync(input, 'utf8'))
-const { graph, boxes } = render(data)
-const payload = JSON.stringify({ ...data, graph }).replaceAll('<', '\\u003c')
-const parts = { boxes, payload, veins: read('./veins.js'), player: read('./player.js'), fonts }
-const html = read('./viewer.html').replace(/<!-- (boxes|payload|veins|player|fonts) -->/g, (_, key) => parts[key])
+const [page, own] = data.options ? comparePage(data) : flowPage(data)
+const parts = { ...own, payload: JSON.stringify(own.payload).replaceAll('<', '\\u003c'), veins: read('./veins.js'), fonts }
+const html = read(page).replace(/<!-- (boxes|payload|veins|player|compare|fonts) -->/g, (_, key) => parts[key])
 writeFileSync(output, html, { flag: 'wx' })

@@ -1,6 +1,6 @@
 ---
 name: diagram-design
-description: Shared diagram skill. Render Mermaid flows with VI/EN playback, semantic icons, branch colors and a follow camera. Also handle static SVG, PNG and standalone diagrams. Use it for build pipelines, checkout, cache and code execution paths.
+description: Shared diagram skill. Render Mermaid flows with VI/EN playback, semantic icons, branch colors and a follow camera. Compare two or three options like a price list, with what each one costs. Also handle static SVG, PNG and standalone diagrams. Use it for build pipelines, checkout, cache, code execution paths and "which one should we pick" comparisons.
 ---
 
 # Diagram Design
@@ -30,6 +30,26 @@ Use this skill as the common entry point for process diagrams. Choose Mermaid fo
 The player lays out Mermaid's rows with its own boxes. Blood fills the current box, runs down the vein into the next one and sprays into the cells the step writes; visited veins stay red, other branches are dashed rose. Labels are IBM Plex Mono and titles Anton (both OFL, in `fonts/`). `veins.js` is ported from [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) (MIT, notice inside).
 
 For a lesson, embed the generated player in the single HTML artifact. For reports, preserve case comparisons and reuse the verified trace.
+
+## Compare options
+
+Use this when the reader must choose between two or three ways to do one thing. The page shows them side by side like plans on a price list, then a table of what switching from one to another gains and loses. With four or more, drop the weakest first or write a plain table. To compare cases of one system, use the case switcher in [architect-report](../architect-report/SKILL.md).
+
+1. Start from [compare-cache](examples/compare-cache.json). `options` in the input selects this page. Run the same `render.mjs` command.
+2. **Put the cost where the price goes.** `price` is the main thing the reader gives up, in two or three words. `why` explains it in one sentence. An option without a cost is not analysed yet.
+3. Give each option up to six `points`, best first, with a `level` of `ok`, `mid` or `bad`. Show the weak points too: a list of green ticks sells, it does not compare.
+4. Fill every cell in `criteria` for every option, with a level and the reason in a few words. Equal levels show as a tie. Keep a row that is the same for all when readers would ask about it; they can hide it.
+5. Mark at most one option `first`, only when the evidence supports it. It is also the first baseline of the table.
+6. When the options differ in the path they take, add `nodes` and `steps`, and the blood runs that path. Leave both out otherwise.
+7. Levels are judgements. Say where they come from, and never turn them into a total score.
+8. Open the page. Run each path, pick each baseline, hide the identical rows, switch language, and check a 320px window and reduced motion.
+
+```json
+"nodes": { "app": { "label": "App", "x": 0, "y": 0.5 }, "cache": { "label": "Cache", "x": 1, "y": 0 } },
+"steps": [{ "from": "app", "to": "cache", "reply": true, "vi": "Ghi cache.", "en": "Write the cache." }]
+```
+
+`x` and `y` place a box from 0 to 1; use the same boxes for every option, so only the path differs. The first step starts at the caller. `reply` marks the step after which the caller stops waiting, the last one by default. `later` holds a step back, for work done after the reply. `drains` empties the box, for a delete.
 
 ## Static diagrams
 
