@@ -8,6 +8,7 @@ const USAGE: str = "Usage: agent-hub [-root <dotfiles>] <command>
   setup [--strict-plugins]       apply the global settings and the shared skill library
   service <action>               install, clean-url, status, restart, uninstall, restore-skills
   vendor update <name> [ref]     update a plugin copied into ai/vendor
+  sweep [on|off]                 list heavy leftovers in the temporary folders, or switch the hourly removal
   hook <agent> <id> <event>      print one shared context as a native hook result
   context <agent>                print every shared context of an agent as a JSON array"
 
@@ -98,6 +99,7 @@ fn Command.run(command: Command) -> u8 needs { Host, Web } fails { Failure } {
             service.run(command.word(1))?
         }
         "vendor" => command.update_vendor()?
+        "sweep" => command.sweep()?
         "hook" => say(hook_output(command.root, command.word(1), command.word(2), command.word(3))?.stringify())
         "context" => say(json_texts(hook_contexts(command.root, command.word(1), "")?).stringify())
         _ => return show_usage("")

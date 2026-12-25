@@ -104,10 +104,16 @@ fn serve_hub(hub: Hub, port: u16) needs { Host, Web } fails { Failure } {
                 hub.maintain()
             }
         }
+        let sweeping = fork {
+            while !stop.wait_timeout(SWEEP_NS) {
+                sweep_if_on(hub.service.data)
+            }
+        }
         let outcome = try { provide { http.WorkerLane.FromPool(pool) } { listen(port, signals)? } }
         stop.notify_all()
         pool.close()
         upkeep.join_ok()
+        sweeping.join_ok()
         answering.join_ok()
         outcome?
     }

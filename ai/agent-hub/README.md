@@ -127,6 +127,12 @@ The incremental SQLite cache stores metric metadata and file offsets, not prompt
 
 The server binds loopback, checks Host and Origin, and requires an in-memory token for writes. A restart makes a new token: a form opened before it is refused, so go back, copy the text and reload. Runtime data lives under `~/.local/share/agent-hub/`: `state.json`, `cache/usage.sqlite`, `skills/`, `backups/`, and `logs/`. Backups contain original configuration and are private local files; do not commit or share them.
 
+## Sweep temporary folders
+
+`agent-hub sweep` lists heavy leftovers directly in `/private/tmp` and this user's macOS temporary folder, and removes nothing. `agent-hub sweep on` lets the running service remove them every hour, and `agent-hub sweep off` stops that. It is off until you switch it on. Removals are permanent and appear in `dev.agent-hub.log`.
+
+An item goes only when it holds 10 MB or more, nothing inside changed for 24 hours, and no process of yours has it open. Items stay when they hold a Git repository, another volume or something unreadable, when they start with `raycast_` (folders of Raycast threads) or `com.apple.`, and when the open files cannot be listed. It is not an agent hook: a stop hook runs after every reply, and agents share these folders, so one agent would remove files another still uses.
+
 ## Inspect, restore, and remove
 
 ```sh

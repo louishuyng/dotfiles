@@ -1,0 +1,237 @@
+/// Clears the heavy leftovers of agents from the temporary folders of this Mac.
+///
+/// Agents share these folders and leave no owner behind, so age and open files decide. When a
+/// check cannot be made, the item stays.
+namespace hub
+
+const SHARED_TEMP: str = "/private/tmp"
+const OWN_TEMP: str = "/private/var/folders"
+const HEAVY_BYTES: u64 = 10_000_000
+const IDLE_NS: i64 = 86_400_000_000_000
+const HOUR_NS: i64 = 3_600_000_000_000
+const SWEEP_NS: u64 = 3_600_000_000_000
+const SWITCH_FILE: str = "sweep-on"
+
+/// What a file or folder tree holds.
+struct Pile {
+    bytes: u64 = 0
+    /// The newest status change inside. Unpacking an archive keeps old modification times, so
+    /// those would make a new folder look old.
+    changed: i64 = 0
+    has_repository: bool = false
+}
+
+struct Leftover {
+    path: str
+    pile: Pile
+    /// Why it stays, or "" when it can go.
+    kept: str
+}
+
+fn temp_folders() -> Vec<str> needs { Host } fails { Failure } {
+    let own = real_path(trim_space(run_command(SHORT_WAIT_NS, "/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"])?))?
+    if !is_inside(OWN_TEMP, own) {
+        fail refusal("Unexpected temporary folder: $own")
+    }
+    [SHARED_TEMP, move own]
+}
+
+/// Files, folders and sockets that a process of this user holds open.
+fn open_paths() -> Vec<str> needs { Host } fails { Failure } {
+    let listing = run_command(SHORT_WAIT_NS, "/usr/sbin/lsof", ["-w", "-n", "-P", "-F", "n"])?
+    let found = paths_of(listing)
+    if found.is_empty() {
+        fail refusal("The open files could not be listed.")
+    }
+    move found
+}
+
+fn paths_of(listing: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in listing.split("\n") {
+        if line.starts_with("n/") {
+            let path = line[1..].clone()
+            // Sockets keep the name they were opened by, which can go through these links.
+            found.push(if path.starts_with("/tmp/") || path.starts_with("/var/") { "/private$path" } else { move path })
+        }
+    }
+    move found
+}
+
+/// Weighs a tree without following links, and fails when a part of it cannot be read.
+fn weigh(path: str) -> Pile needs { Host } fails { Failure } {
+    let top = lstat_of(path)?
+    let pile = Pile {}
+    let waiting: Vec<str> = [path.clone()]
+    while (try waiting.pop()) is .Ok(current) {
+        let stat = lstat_of(current)?
+        if stat.dev != top.dev {
+            fail refusal("$current is another volume")
+        }
+        pile.bytes += if stat.kind is .Dir { 0 } else { stat.len }
+        pile.changed = std.num.max(pile.changed, std.num.max(stat.changed.ns, stat.modified.ns))
+        // Some caches mark their folder with an empty `.git` file.
+        if base_name(current) == ".git" && (stat.kind is .Dir || stat.len > 0) {
+            pile.has_repository = true
+        }
+        if stat.kind is .Dir {
+            let listing = std.sys.Fs.list_lossless(current) catch { std.sys.IoError { kind, .. } => fail path_failure("open", current, kind) }
+            if !listing.invalid.is_empty() {
+                fail refusal("$current holds a name that is not valid UTF-8")
+            }
+            for entry in listing.entries {
+                waiting.push("$current/${entry.name}")
+            }
+        }
+    }
+    move pile
+}
+
+/// Names that are never leftovers: macOS keeps its own there, and a Raycast thread can go on
+/// with its folder days later.
+fn is_reserved(name: str) -> bool {
+    name.starts_with("com.apple.") || name.starts_with("raycast_") || name == "TemporaryItems"
+}
+
+fn reason_to_keep(path: str, pile: Pile, now: i64, open: Vec<str>) -> str {
+    if is_reserved(base_name(path)) {
+        "reserved"
+    } else if now - pile.changed < IDLE_NS {
+        "changed in the last 24 hours"
+    } else if pile.has_repository {
+        "holds a Git repository"
+    } else if open.any({ used => used == path || is_inside(path, used) }) {
+        "open in a process"
+    } else {
+        ""
+    }
+}
+
+/// Every heavy item directly in `folders`, the heaviest first. Open files are listed last, so the
+/// answer is as fresh as it can be when the removal starts.
+fn find_leftovers(folders: Vec<str>, now: i64) -> Vec<Leftover> needs { Host } fails { Failure } {
+    let heavy: Vec<(str, Pile)> = []
+    for folder in folders {
+        for entry in list_folder(folder)? {
+            let path = path_join(folder, entry.name)
+            if (try weigh(path)) is .Ok(pile) && pile.bytes >= HEAVY_BYTES {
+                heavy.push((move path, pile.clone()))
+            }
+        }
+    }
+    heavy.sort_by({ a, b => b.1.bytes.cmp(a.1.bytes) })
+    let open = open_paths()?
+    [Leftover { path: item.0.clone(), pile: item.1.clone(), kept: reason_to_keep(item.0, item.1, now, open) } for item in heavy]
+}
+
+fn Leftover.line(item: Leftover, now: i64) -> str {
+    let hours = (now - item.pile.changed).div_floor(HOUR_NS)
+    let reason = if item.kept.is_empty() { "" } else { " (${item.kept})" }
+    "${item.pile.bytes / 1_000_000} MB, idle ${hours}h  ${item.path}$reason"
+}
+
+/// Removes what can go and describes each removal.
+fn remove_leftovers(found: Vec<Leftover>, now: i64) -> Vec<str> needs { Host } {
+    let lines: Vec<str> = []
+    for item in found {
+        if item.kept.is_empty() {
+            lines.push(match try remove_tree(item.path) {
+                .Ok(_) => "Swept ${item.line(now)}"
+                .Err(problem) => "Not swept: ${problem.message}"
+            })
+        }
+    }
+    move lines
+}
+
+/// The hourly sweep. It does nothing until `agent-hub sweep on`.
+fn sweep_if_on(data: str) needs { Host, std.sys.Stdio } {
+    if !exists(path_join(data, SWITCH_FILE)) {
+        return
+    }
+    let result = try {
+        let now = std.sys.Clock.wall().ns
+        remove_leftovers(find_leftovers(temp_folders()?, now)?, now)
+    }
+    match result {
+        .Ok(lines) => {
+            for line in lines {
+                say("${now_iso()} $line")
+            }
+        }
+        .Err(problem) => say("${now_iso()} Sweep stopped: ${problem.message}")
+    }
+}
+
+fn Command.sweep(command: Command) needs { Host, std.sys.Stdio } fails { Failure } {
+    let file = path_join(command.data, SWITCH_FILE)
+    match command.word(1) {
+        "" => show_leftovers(exists(file))?
+        "on" => {
+            write_atomic(file, "")?
+            say("The hourly sweep is on.")
+        }
+        "off" => {
+            remove_file(file)?
+            say("The hourly sweep is off.")
+        }
+        _ => fail refusal("Use: agent-hub sweep [on|off]")
+    }
+}
+
+fn show_leftovers(is_on: bool) needs { Host, std.sys.Stdio } fails { Failure } {
+    let now = std.sys.Clock.wall().ns
+    let found = find_leftovers(temp_folders()?, now)?
+    let total: u64 = 0
+    say("Would be swept:")
+    for item in found {
+        if item.kept.is_empty() {
+            total += item.pile.bytes
+            say("  ${item.line(now)}")
+        }
+    }
+    say("  ${total / 1_000_000} MB in total\nKept:")
+    for item in found {
+        if !item.kept.is_empty() {
+            say("  ${item.line(now)}")
+        }
+    }
+    say("Nothing was removed. The hourly sweep is ${if is_on { "on" } else { "off" }}.")
+}
+
+test "only idle, unused items without a repository can go" {
+    let now = 10 * IDLE_NS
+    let old = Pile { changed: now - IDLE_NS }
+    assert reason_to_keep("/private/tmp/a", old, now, ["/private/tmp/ab", "/private/tmp"]) == ""
+    assert reason_to_keep("/private/tmp/a", old, now, ["/private/tmp/a/b"]) == "open in a process"
+    assert reason_to_keep("/private/tmp/a", old, now, ["/private/tmp/a"]) == "open in a process"
+    assert reason_to_keep("/private/tmp/a", Pile { changed: now - IDLE_NS + 1 }, now, []) == "changed in the last 24 hours"
+    assert reason_to_keep("/private/tmp/a", Pile { changed: 0, has_repository: true }, now, []) == "holds a Git repository"
+    assert reason_to_keep("/private/tmp/raycast_1", old, now, []) == "reserved"
+}
+
+test "open files are read by their real names" {
+    assert paths_of("p1\nfcwd\nn/tmp/a.sock\nn/private/tmp/b\nn*:80\nn/var/x\n") == ["/private/tmp/a.sock", "/private/tmp/b", "/private/var/x"]
+}
+
+test "a tree is weighed and removed without following links" {
+    provide { std.sys.Host, Surroundings.Of([]) } {
+        let temp = std.test.TempDir.with_prefix("t")?
+        defer std.test.TempDir.close_quiet(move temp)
+        let root = real_path(temp.path())?
+        write_atomic("$root/outside/file", "12345678")?
+        write_atomic("$root/item/deep/file", "1234")?
+        write_atomic("$root/item/.git", "")?
+        make_link("$root/outside", "$root/item/link")?
+        let pile = weigh("$root/item")?
+        assert pile.bytes >= 4 && !pile.has_repository
+        assert std.sys.Clock.wall().ns - pile.changed < IDLE_NS
+        write_atomic("$root/item/deep/.git", "gitdir: x")?
+        assert weigh("$root/item")?.has_repository
+        assert (try weigh("$root/none")) is .Err(_)
+        let kept = Leftover { path: "$root/outside", pile: Pile {}, kept: "reserved" }
+        let gone = Leftover { path: "$root/item", pile: Pile {}, kept: "" }
+        assert remove_leftovers([move kept, move gone], 0).len() == 1
+        assert !exists("$root/item") && read_file("$root/outside/file")? == "12345678"
+    }
+}
