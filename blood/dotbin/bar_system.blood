@@ -5,23 +5,86 @@ const DISK_CACHE_SECONDS: f64 = 60.0
 /// A new thread in Raycast Agents with the prompt written; Return sends it. The link takes no project.
 const CLEAN_LINK: str = "raycast-agents://chats/new?prompt=Use%20the%20clean-disk%20skill.%20List%20what%20can%20go%20with%20its%20size%2C%20and%20ask%20me%20before%20you%20delete%20anything."
 
-fn cpu_load() -> i64 needs { std.sys.Process } {
-    let total: f64 = 0.0
-    for line in run("ps", ["-A", "-o", "%cpu="]).split("\n") {
-        total += std.num.parse_f64(line.trim()) ?? 0.0
+/// Fewer ticks than this, a quarter of a second on 12 cores, say little; the last reading stands.
+const LEAST_TICKS: i64 = 300
+const TICKS_WRAP: i64 = 4_294_967_296
+
+/// The share of all cores in use since the last reading, as Activity Monitor counts it; none without barkit.
+fn cpu_load(bar: Bar) -> Option<i64> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let (before, last) = split_once(bar.cached("cpu.ticks"), "\t")
+    let now = run(bar.barkit(), ["load"]).trim().clone()
+    if before.is_empty() {
+        sleep_ms(300)
+        before = now
+        now = run(bar.barkit(), ["load"]).trim().clone()
     }
-    let cores = std.num.parse_f64(run("sysctl", ["-n", "hw.ncpu"]).trim()) ?? 1.0
-    (total / cores).to_i64()
+    let load = busy_percent(before, now) ?? return parse_integer(last)
+    bar.store("cpu.ticks", "$now\t$load\n")
+    .Some(load)
 }
 
-fn memory_load() -> i64 needs { std.sys.Process } {
-    for line in run("memory_pressure", []).split("\n") {
-        if line.contains("free percentage") {
-            let last = words(line)
-            return 100 - (parse_integer(last[last.len() - 1].trim_matches("%")) ?? 100)
+/// From two outputs of `barkit load`: user, system, idle and nice ticks.
+fn busy_percent(before: str, now: str) -> Option<i64> {
+    let (a, b) = (words(before), words(now))
+    if a.len() != 4 || b.len() != 4 {
+        return .None
+    }
+    let total: i64 = 0
+    let idle: i64 = 0
+    for i in 0..4u64 {
+        let ticks = (parse_integer(b[i])? - parse_integer(a[i])? + TICKS_WRAP) % TICKS_WRAP
+        total += ticks
+        if i == 2 {
+            idle = ticks
         }
     }
-    0
+    if total < LEAST_TICKS { .None } else { .Some(((total - idle) * 100 + total / 2) / total) }
+}
+
+/// How busy the GPU is, from its driver's own counter; none when it has no such counter.
+fn gpu_load() -> Option<i64> needs { std.sys.Process } {
+    parse_gpu(run("ioreg", ["-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"]))
+}
+
+fn parse_gpu(registry: str) -> Option<i64> {
+    let after = split_once(registry, "\"Device Utilization %\"=").1
+    parse_integer(split_once(split_once(after, ",").0, "}").0)
+}
+
+/// Memory in GB: what Activity Monitor calls Memory Used, the size of the machine's, and the swap in use.
+struct Memory {
+    used: f64
+    total: f64
+    swap: f64
+}
+
+fn read_memory() -> Memory needs { std.sys.Process } {
+    parse_memory(run("vm_stat", []), run("sysctl", ["-n", "hw.memsize"]), run("sysctl", ["-n", "vm.swapusage"]))
+}
+
+/// Memory Used is the apps' own memory, wired memory and the compressor. Cached files do not count.
+fn parse_memory(vm_stat: str, size: str, swap: str) -> Memory {
+    let page = page_count(first_line(vm_stat).replace(" bytes)", ""), "Mach Virtual Memory Statistics: (page size of")
+    let pages = page_count(vm_stat, "Anonymous pages:") + page_count(vm_stat, "Pages wired down:") + page_count(vm_stat, "Pages occupied by compressor:")
+    let used = (pages - std.num.min(pages, page_count(vm_stat, "Pages purgeable:"))) * page
+    let swapped = words(split_once(swap, "used =").1).get_cloned(0) ?? ""
+    Memory {
+        used: used.to_f64() / GIBIBYTE
+        total: (parse_integer(size) ?? 0).to_f64() / GIBIBYTE
+        swap: (std.num.parse_f64(swapped.replace("M", "")) ?? 0.0) / 1024.0
+    }
+}
+
+const GIBIBYTE: f64 = 1_073_741_824.0
+
+fn Memory.percent(m: Memory) -> i64 {
+    if m.total > 0.0 { (m.used / m.total * 100.0).to_i64() } else { 0 }
+}
+
+/// "62%  22.4/36G · swap 6.6G"
+fn Memory.text(m: Memory) -> str {
+    let swap = if m.swap >= 0.1 { " · swap ${std.text.fmt_f64_fixed(m.swap, 1)}G" } else { "" }
+    "${m.percent()}%  ${std.text.fmt_f64_fixed(m.used, 1)}/${std.text.fmt_f64_fixed(m.total, 0)}G$swap"
 }
 
 /// "used / total GB · free GB free", the numbers System Settings shows.
@@ -64,38 +127,42 @@ fn disk_usage(bar: Bar) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Proces
 }
 
 fn show_system(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let cpu = cpu_load()
-    let memory = memory_load()
+    let cpu = cpu_load(bar)
+    let memory = read_memory()
     let pressure = pressure_level(parse_integer(run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"])) ?? 1)
     draw_syringe(bar, parse_battery(run("pmset", ["-g", "batt"])))
-    let busy = cpu_level(bar, cpu)
-    let level = std.num.max(busy, pressure)
-    let tenths = (std.num.clamp(memory, 0, 100) / 10).to_u64()
+    let busy = if cpu is .Some(load) { cpu_level(bar, load) } else { 0 }
+    let gpu = gpu_load()
+    let drawing = if gpu is .Some(load) { gpu_level(bar, load) } else { 0 }
+    let level = std.num.max(std.num.max(busy, drawing), pressure)
+    let tenths = (std.num.clamp(memory.percent(), 0, 100) / 10).to_u64()
     let args: Vec<str> = []
-    set_reel(mut args, bar, "cpu", heart_reel(bar, level, tenths, cpu, save_level(bar, "machine", level)))
+    set_reel(mut args, bar, "cpu", heart_reel(bar, level, tenths, cpu ?? 0, save_level(bar, "machine", level)))
     let _ = sketchybar(args)
     // The rows cost most of a run, so a periodic one builds them only while the popup shows.
     if sender == "forced" || sender == "mouse.entered" || bar.open_popup() == "cpu.ul" {
-        draw_system_popup(bar, cpu, memory, busy, pressure)
+        draw_system_popup(bar, [load_row(bar, "cpu", cpu, busy), load_row(bar, "gpu", gpu, drawing)], memory, pressure)
     }
 }
 
-fn draw_system_popup(bar: Bar, cpu: i64, memory: i64, busy: i64, pressure: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn load_row(bar: Bar, name: str, load: Option<i64>, level: i64) -> PopupRow {
+    popup_row(name, if load is .Some(percent) { "$percent%" } else { "-" }, level_color(bar.theme, level), "")
+}
+
+fn draw_system_popup(bar: Bar, loads: Vec<PopupRow>, memory: Memory, pressure: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
-    let bytes = parse_integer(run("sysctl", ["-n", "hw.memsize"])) ?? 0
-    let total = bytes / 1_073_741_824
-    let used = std.text.fmt_f64_fixed(memory.to_f64() * total.to_f64() / 100.0, 1)
     let disk = disk_usage(bar)
     let rows: Vec<PopupRow> = [
-        popup_row("cpu", "$cpu%", level_color(colors, busy), "")
-        popup_row("mem", "$memory%  $used/${total}G", level_color(colors, pressure), "")
+        loads[0].clone()
+        loads[1].clone()
+        popup_row("mem", memory.text(), level_color(colors, pressure), "")
         popup_row("ssd", if disk.is_empty() { "-" } else { disk }, level_color(colors, disk_level(disk_percent(disk))), "open ${shell_quote(CLEAN_LINK)}")
         popup_row("open", "Activity Monitor ↗", colors.text2, "open -a \"Activity Monitor\"")
     ]
     append_legend_title(mut rows)
-    rows.push(popup_row("ok", "cpu under 70%, memory pressure green", colors.text, ""))
-    rows.push(popup_row("watch", "cpu 70~89%, or memory pressure yellow", colors.warn, ""))
-    rows.push(popup_row("act", "cpu 90%+, or memory pressure red", colors.err, ""))
+    rows.push(popup_row("ok", "cpu under 70%, gpu under 90%, memory green", colors.text, ""))
+    rows.push(popup_row("watch", "cpu 70~89%, gpu 90%+, or memory yellow", colors.warn, ""))
+    rows.push(popup_row("act", "cpu 90%+, or memory red", colors.err, ""))
     let longest: u64 = 0
     for row in mut rows {
         longest = std.num.max(longest, char_count(row.value))
@@ -104,15 +171,15 @@ fn draw_system_popup(bar: Bar, cpu: i64, memory: i64, busy: i64, pressure: i64) 
     let width = 84 + (longest.to_f64() * CELL_WIDTH).to_i64() + 13
     let extra: Vec<str> = []
     let button = button_image(bar, "clean ↗")
-    set(mut extra, "cpu.ul.p.2", row_image(button, width - IMAGE_MARGIN - image_points(button)))
-    set_legend_title(mut extra, bar, "cpu.ul.p", 4, (72.0 + longest.to_f64() * 6.9).to_i64())
+    set(mut extra, "cpu.ul.p.3", row_image(button, width - IMAGE_MARGIN - image_points(button)))
+    set_legend_title(mut extra, bar, "cpu.ul.p", 5, (72.0 + longest.to_f64() * 6.9).to_i64())
     for level in 0..3i64 {
         let heart = heart_reel(bar, level, [5u64, 7, 9][level.to_u64()], 0, false)
-        set(mut extra, "cpu.ul.p.${level + 8}", face_properties(bar, heart.steps[0].picture))
+        set(mut extra, "cpu.ul.p.${level + 9}", face_properties(bar, heart.steps[0].picture))
     }
     draw_popup(bar, "cpu.ul", "SYSTEM", rows, PopupLook { width: width, key_width: 84, extra: extra })
     let args: Vec<str> = []
-    for i in 0..4u64 {
+    for i in 0..5u64 {
         set(mut args, "cpu.ul.p.$i", ["icon.y_offset=-1"])
     }
     let _ = sketchybar(args)

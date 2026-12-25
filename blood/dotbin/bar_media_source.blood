@@ -18,7 +18,7 @@ struct Track {
     elapsed: i64 = 0
     /// 0 for a live stream.
     duration: i64 = 0
-    /// "mc" for media-control, "music" for Apple Music.
+    /// "mc" for media-control, "music" for Apple Music, "behind" for a player behind a stuck one.
     source: str = ""
 }
 
@@ -38,12 +38,52 @@ fn now_playing(bar: Bar) -> Track needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     if !program.is_empty() {
         let playing = parse_json(run(program, ["get"])) ?? empty_object()
         if is_truthy(playing) {
-            let track = parse_track(playing, player_name(bar, text_at(playing, "bundleIdentifier")), wall_seconds())
-            refresh_art(bar, playing, track)
+            let behind: Option<std.json.Value> = if is_stuck(playing) { player_behind(bar, program) } else { .None }
+            if is_stuck(playing) && behind.is_none() && truthy(playing, "playing").is_none() {
+                return Track {}
+            }
+            let shown = behind.clone() ?? playing
+            let track = parse_track(shown, player_name(bar, text_at(shown, "bundleIdentifier")), wall_seconds())
+            if behind.is_some() {
+                track.source = "behind"
+            }
+            refresh_art(bar, shown, track)
             return track
         }
     }
     music_track() ?? Track {}
+}
+
+/// Apple Music can hang on "AutoPlay" between two songs. It then counts as playing for as long as it hangs, and macOS
+/// names it instead of the browser that really plays.
+fn is_stuck(playing: std.json.Value) -> bool {
+    text_at(playing, "contentItemIdentifier").starts_with("PLACEHOLDER")
+}
+
+/// What plays behind a stuck player. A browser reports nothing for a moment whenever it updates its track, so the
+/// one that was there a moment ago gets a second chance.
+fn player_behind(bar: Bar, program: str) -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if find_player_behind(bar, program) is .Some(found) {
+        return .Some(found)
+    }
+    if bar.cached("media_last").split("\t").get_cloned(6) != .Some("behind") {
+        return .None
+    }
+    sleep_ms(500)
+    find_player_behind(bar, program)
+}
+
+/// Looks among the players this bar has shown before.
+fn find_player_behind(bar: Bar, program: str) -> Option<std.json.Value> needs { std.sys.Fs, std.sys.Process } {
+    for entry in std.sys.Fs.list(bar.cache) ?? [] {
+        let bundle = std.text.strip_prefix(entry.name, "appname.") ?? continue
+        for player in list_items(parse_json(run(program, ["get", "--bundle-id=$bundle"])) ?? empty_object()) {
+            if truthy(player, "playing").is_some() && truthy(player, "title").is_some() && !is_stuck(player) {
+                return .Some(player.clone())
+            }
+        }
+    }
+    .None
 }
 
 fn parse_track(playing: std.json.Value, app: str, now: f64) -> Track needs { std.sys.Clock } {
@@ -72,7 +112,8 @@ fn player_name(bar: Bar, bundle: str) -> str needs { std.sys.Fs, std.sys.Process
     let file = "appname.${bundle.replace("/", "_")}"
     if bar.cached(file).is_empty() {
         let found = if bundle.contains("'") { "" } else { first_line(run("mdfind", ["kMDItemCFBundleIdentifier == '$bundle'"])) }
-        let name = std.text.strip_suffix(base_name(found), ".app") ?? ""
+        // Spotlight does not know every app, but one that plays is running.
+        let name = std.text.strip_suffix(base_name(found), ".app") ?? parse_app_name(run("lsappinfo", ["info", "-only", "name", bundle.clone()]))
         bar.store(file, "${std.text.lower(if name.is_empty() { bundle } else { name })}\n")
     }
     bar.cached(file)
@@ -110,8 +151,9 @@ fn store_art_state(bar: Bar, track: str, quality: str, tries: i64) needs { std.s
     bar.store("art.state", "$track\t$quality\t$tries")
 }
 
-/// Keeps the art of the current track. A browser tab offers a sharp picture a little late, so the
-/// small one shows first and is never put back over the sharp one.
+/// Keeps the art of the current track. A player can name a new track before its picture, so one without a picture is
+/// asked again. A browser tab offers a sharp picture later still, so the small one shows first and is never put back
+/// over the sharp one.
 fn refresh_art(bar: Bar, playing: std.json.Value, track: Track) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let key = "${track.title}|${track.artist}"
     let state = read_art_state(bar)
@@ -121,7 +163,7 @@ fn refresh_art(bar: Bar, playing: std.json.Value, track: Track) needs { std.sys.
     if !is_new {
         let last_try = parse_integer(bar.cached("art.try")) ?? 0
         let due = state.tries < ART_QUICK_TRIES || now - last_try >= ART_RETRY_SECONDS
-        if state.quality == "big" || !browser || !due {
+        if state.quality == "big" || (state.quality == "small" && !browser) || !due {
             return
         }
     }
@@ -129,7 +171,7 @@ fn refresh_art(bar: Bar, playing: std.json.Value, track: Track) needs { std.sys.
     // SketchyBar keeps showing the old picture of a name it knows, so each download gets a new one.
     let file = "${bar.cache}/art-${short_hash(key)}-$now.jpg"
     let big = browser && download_tab_art(bar, playing, track.title, file)
-    if !big && !is_new {
+    if !big && !is_new && state.quality == "small" {
         store_art_state(bar, key, state.quality, state.tries + 1)
         return
     }
@@ -138,7 +180,7 @@ fn refresh_art(bar: Bar, playing: std.json.Value, track: Track) needs { std.sys.
     }
     if stat_target(file).is_none() {
         bar.forget("art.path")
-        store_art_state(bar, key, "none", 1)
+        store_art_state(bar, key, "none", if is_new { 1 } else { state.tries + 1 })
         return
     }
     square_art(bar, file)

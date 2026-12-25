@@ -31,16 +31,22 @@ Apple Music is shown by its friendly name even when Spotlight cannot resolve the
 
 `dotbin` draws every icon as a grey engraving with one pigment, in the style of [blood-lang.org](https://blood-lang.org/). `PALETTE` in [config.sh](config.sh) picks the pigments, from one blood red to a colour for each icon. Gold for watch and red for act are the same in every palette; [bar_palette.blood](../../blood/dotbin/bar_palette.blood) holds the colours. It keeps the pictures in `~/.cache/sketchybar/icons` and one loop, `dotbin bar reels`, plays them. Reduce Motion shows them still. [ADR 0016](../../docs/adr/0016-blood-engraved-bar-icons.md) explains the spacing rule and the costs.
 
-An icon has three levels: fine, watch (a badge) and act (dark blood, and a badge that blinks for 3 seconds). CPU, battery and Wi-Fi must come back 5 past the threshold before their level drops.
+An icon has three levels: fine, watch (a badge) and act (dark blood, and a badge that blinks for 3 seconds). CPU, GPU, battery and Wi-Fi must come back 5 past the threshold before their level drops.
 
 | Icon | Shows | Watch | Act |
 | --- | --- | --- | --- |
-| Heart | Memory as blood, CPU as pulse | CPU 70 % for 15 s, or memory pressure "warning" | CPU 90 % for 15 s, or "critical" |
+| Heart | Memory as blood, CPU as pulse | CPU 70 % or GPU 90 % for 15 s, or memory pressure "warning" | CPU 90 % for 15 s, or "critical" |
 | Syringe | Battery; bubbles and a bolt while charging | 20 % on battery | 10 % on battery |
 | Claude, Codex, Grok | Usage of the plan | 80 %, or 50 % and ahead of the clock | 95 % |
 | Eye | Agents in Rex: looks around, stares or sleeps | Stalled | Waiting for you |
 | Whale | Running Docker containers; no number when none runs | Starting or restarting | Unhealthy |
 | Tower | Wi-Fi signal | -68 dBm | -76 dBm, or no network |
+
+CPU, GPU and memory are the numbers of Activity Monitor: the busy share of all cores since the last reading, the driver's "Device Utilization", and Memory Used without cached files. The popup also shows the swap in use.
+
+When the front app or the workspace changes, the cells after its name glide to their new places. A longer name shows once the divider has made room for it. A full GPU drops some of the frames.
+
+When Apple Music hangs on "AutoPlay", the bar shows what plays behind it. Its button then pauses Apple Music first, because macOS sends media commands only to the player it names.
 
 The anchor has a rope while a local server listens, and Tailscale's chain is closed while it is connected. The cassette turns while music plays, and the hourglass runs down over the day.
 

@@ -15,6 +15,10 @@ fn add_spacer(mut args: Vec<str>, name: str, side: str, width: i64) {
     add_item(mut args, name, side, ["width=$width", "icon.drawing=off", "label.drawing=off"])
 }
 
+fn add_name_gap(mut args: Vec<str>, item: str, text: str) {
+    add_item(mut args, "$item.gap", "left", ["icon.drawing=off", "label=", "label.width=1", gap_padding(name_space(item, text))])
+}
+
 fn runs(bar: Bar, words: str) -> str {
     "script=${bar.command(words)}"
 }
@@ -41,6 +45,7 @@ const TEXT_GAP: i64 = 6
 /// The divider's dots stand 1 pt inside its cell.
 const DIVIDER_GAP: i64 = GAP - 1
 const DIVIDER_WIDTH: i64 = 3
+const WORDMARK_LEFT: i64 = GAP - 1
 
 /// The picture of the icon in `frame`, `after` points before what follows.
 fn icon_picture(before: i64, frame: Frame, after: i64) -> Vec<str> {
@@ -102,9 +107,11 @@ fn add_left_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.s
         add_picture(mut args, "logo", "left", picture(0, logo.width, 0), ["label.drawing=off", "padding_left=$GAP", "popup.align=left", on_click(bar, "popup logo"), play_reel(bar, "logo", logo.reel)])
     }
     add_item(mut args, "wordmark", "left", [
-        "icon.drawing=off", "label=workspace", "label.font=$BAR_FONT:Regular:12.0", "label.padding_left=11", "label.padding_right=$TEXT_GAP",
+        "icon.drawing=off", "label=$FIRST_WORKSPACE", "label.font=$BAR_FONT:Regular:12.0", "label.padding_left=$WORDMARK_LEFT", "label.padding_right=$TEXT_GAP",
+        "label.width=$NAME_ROOM", "padding_right=${-NAME_ROOM}",
         "popup.align=left", on_click(bar, "popup wordmark"),
     ])
+    add_name_gap(mut args, "wordmark", FIRST_WORKSPACE)
     add_picture(mut args, "wordmark.cursor", "left", icon_picture(0, TAPE, 0), ["label.drawing=off", on_click(bar, "popup wordmark"), play_reel(bar, "wordmark.cursor", cursor_reel(bar))])
     // The log watcher reports a switch at once; the timer is the backstop.
     add_item(mut args, "spaces", "left", ["drawing=off", "updates=on", "update_freq=30", runs(bar, "spaces")])
@@ -112,9 +119,10 @@ fn add_left_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.s
     // The padding stands outside the cell, so the popup starts at the left end of the underline.
     add_spacer(mut args, "app.padl", "left", 12)
     add_picture(mut args, "front_app", "left", picture(0, APP_POINTS, TEXT_GAP), [
-        "label.color=${colors.text2}", "padding_left=0", "padding_right=$DIVIDER_GAP", "popup.align=left", runs(bar, "front-app"), on_click(bar, "menu open"),
+        "label.color=${colors.text2}", "label.width=$NAME_ROOM", "padding_left=0", "padding_right=${-NAME_ROOM}", "popup.align=left", runs(bar, "front-app"), on_click(bar, "menu open"),
     ])
     subscribe(mut args, "front_app", ["front_app_switched", "mouse.entered", "mouse.exited"])
+    add_name_gap(mut args, "front_app", "")
     add_item(mut args, "cwd", "left", ["drawing=off", "icon.drawing=off", "label.color=${colors.text3}", "label.padding_left=12", runs(bar, "cwd")])
     subscribe(mut args, "cwd", ["shell_cwd"])
     add_item(mut args, "git", "left", [

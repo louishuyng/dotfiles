@@ -3,7 +3,7 @@ namespace dotbin
 
 /// How far a reading must come back past a threshold before its level drops, so one that hovers does not flicker.
 const SLACK: i64 = 5
-/// Polls in a row, 5 s apart, before a busy CPU counts: a build that spikes for a moment is no news.
+/// Polls in a row, 5 s apart, before a busy CPU or GPU counts: a build that spikes for a moment is no news.
 const CPU_POLLS: i64 = 3
 
 fn step_level(value: i64, watch: i64, act: i64) -> i64 {
@@ -74,15 +74,15 @@ fn level_color(theme: Theme, level: i64) -> str {
     }
 }
 
-/// A CPU level that rises only when `CPU_POLLS` readings in a row are above it, to the lowest of them.
+/// A load level that rises only when `CPU_POLLS` readings in a row are above it, to the lowest of them.
 struct Rise {
     level: i64
     polls: i64 = 0
     lowest: i64 = 0
 }
 
-fn next_rise(before: Rise, value: i64) -> Rise {
-    let now = next_level(before.level, value, 70, 90)
+fn next_rise(before: Rise, value: i64, watch: i64, act: i64) -> Rise {
+    let now = next_level(before.level, value, watch, act)
     if now <= before.level {
         return Rise { level: now }
     }
@@ -95,10 +95,19 @@ fn nth_number(words: Vec<str>, i: u64) -> i64 {
 }
 
 fn cpu_level(bar: Bar, value: i64) -> i64 needs { std.sys.Fs } {
-    let saved = bar.cached("level.cpu").split(" ")
+    rise_level(bar, "cpu", value, 70, 90)
+}
+
+/// A full GPU makes every window stutter, with the CPU idle. Rendering is a job of its own, so it never asks to act.
+fn gpu_level(bar: Bar, value: i64) -> i64 needs { std.sys.Fs } {
+    rise_level(bar, "gpu", value, 90, 101)
+}
+
+fn rise_level(bar: Bar, name: str, value: i64, watch: i64, act: i64) -> i64 needs { std.sys.Fs } {
+    let saved = bar.cached("level.$name").split(" ")
     let before = Rise { level: nth_number(saved, 0), polls: nth_number(saved, 1), lowest: nth_number(saved, 2) }
-    let now = next_rise(before, value)
-    bar.store("level.cpu", "${now.level} ${now.polls} ${now.lowest}\n")
+    let now = next_rise(before, value, watch, act)
+    bar.store("level.$name", "${now.level} ${now.polls} ${now.lowest}\n")
     now.level
 }
 

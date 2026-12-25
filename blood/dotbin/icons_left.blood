@@ -244,8 +244,8 @@ const APP_MARGIN: u64 = 2
 const APP_POINTS: i64 = 20
 
 /// An app's own icon in the bar's paper, from `barkit appicon`: a line for each row, and for each pixel two
-/// hex digits of grey and two of alpha. `shown` of it is uncovered, from the top. An app without one gets a blank tile.
-fn app_icon(light: bool, pixels: str, shown: f64) -> Plate {
+/// hex digits of grey and two of alpha. An app without one gets a blank tile.
+fn app_icon(light: bool, pixels: str) -> Plate {
     let p = pixel_plate(APP_PIXELS - 2 * APP_MARGIN, (PICTURE_HEIGHT * 2).to_u64(), light)
     p.move_by(-APP_MARGIN.to_f64(), (p.height - APP_PIXELS).to_f64() / 2.0)
     let rows = pixels.trim_end().split("\n")
@@ -253,11 +253,6 @@ fn app_icon(light: bool, pixels: str, shown: f64) -> Plate {
         stamp_app(mut p, rows)
     } else {
         p.fill(round_box(4.0, 4.0, 36.0, 36.0, 8.0), .Slope(.Paper, (4.0, 4.0), (36.0, 40.0), [230.0, 110.0]))
-    }
-    let edge = shown * 44.0
-    if edge < 44.0 {
-        p.cut(bar_box(0.0, edge, 44.0, 44.0 - edge))
-        p.fill(bar_box(2.0, edge, 40.0, 1.4), .Flat(.Red, 200.0))
     }
     p
 }

@@ -145,6 +145,9 @@ fn tape_properties(bar: Bar, item: str, icon: str) -> Vec<str> needs { std.sys.F
     if first_member(shown, "bounding_rects") is .Some(found) {
         width = std.num.max((number_in(found.1, ["size", "0"]) ?? 24.0).to_i64(), 8)
     }
+    if item == "front_app" || item == "wordmark" {
+        width += text_width(bar.cached(if item == "wordmark" { "spaces.n" } else { "front_app.last" })) + name_margins(item) - NAME_ROOM
+    }
     let light = bar.theme.light
     let path = icon_frame(bar, "${icon}_tape_$width") { => tape_icon(light, width.to_u64()) }
     ["background.drawing=on", "background.image=$path", "background.image.scale=0.5", "background.image.drawing=on"]

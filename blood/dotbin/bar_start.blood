@@ -39,7 +39,7 @@ fn forget_last_run(bar: Bar) needs { std.sys.Fs } {
             bar.forget(entry.name)
         }
     }
-    for name in ["popup_open", "front_app.last", "spaces.n", "media_le", "appmenu/ready"] {
+    for name in ["popup_open", "front_app.last", "spaces.n", "media_le", "cpu.ticks", "appmenu/ready"] {
         bar.forget(name)
     }
 }

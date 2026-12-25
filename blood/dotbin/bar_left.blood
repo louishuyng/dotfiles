@@ -8,8 +8,30 @@ struct LeftChange {
     text: str
     /// The property with its new picture; empty leaves the old one.
     picture: str
-    old_width: i64
-    width: i64
+    /// The new room of the clear cell after it, and how much more that is.
+    space: i64
+    growth: i64
+}
+
+/// The width of a name's label, whatever the name. A cell that changes its width shows its old picture stretched for a
+/// frame, and one that is animated goes blank for two. So a name's cell takes no room and never moves: a clear cell after
+/// it, NAME.gap, is what grows and glides.
+const NAME_ROOM: i64 = 160
+const FIRST_WORKSPACE: str = "workspace"
+
+/// The label's own paddings, which its width includes.
+fn name_margins(item: str) -> i64 {
+    if item == "wordmark" { WORDMARK_LEFT + TEXT_GAP } else { 0 }
+}
+
+/// The room NAME.gap takes. Its padding grows, not its width, because a wider window can flash white.
+fn gap_padding(space: i64) -> str {
+    "padding_right=${space - 1}"
+}
+
+/// The room that puts the next cell where `text` ends.
+fn name_space(item: str, text: str) -> i64 {
+    text_width(text) + name_margins(item) + if item == "wordmark" { 0 } else { DIVIDER_GAP }
 }
 
 /// The lock ends with its process, so a holder killed half way never blocks the next one.
@@ -51,9 +73,11 @@ fn parse_app_name(text: str) -> str {
     parts.get_cloned(1) ?? ""
 }
 
-fn front_app_name() -> str needs { std.sys.Process } {
+/// Name and bundle path of the app in front.
+fn front_app() -> (str, str) needs { std.sys.Process } {
     let front = run("lsappinfo", ["front"]).trim().clone()
-    parse_app_name(run("lsappinfo", ["info", "-only", "name", front]))
+    let (name, bundle) = split_once(run("lsappinfo", ["info", "-only", "name", "-only", "bundlepath", front]), "\n")
+    (parse_app_name(name), bundle_path(bundle))
 }
 
 fn short_app_name(app: str) -> str {
@@ -68,11 +92,6 @@ fn short_app_name(app: str) -> str {
 fn bundle_path(text: str) -> str {
     let after = split_once(first_line(text), "\"LSBundlePath\"=\"").1
     split_once(after, "\"").0
-}
-
-fn front_app_reel(bar: Bar, app: str) -> Reel needs { std.sys.Fs, std.sys.Process } {
-    let front = run("lsappinfo", ["front"]).trim().clone()
-    app_reel(bar, app, bundle_path(run("lsappinfo", ["info", "-only", "bundlepath", front])))
 }
 
 fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -90,45 +109,40 @@ fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std
     }
     with_left_lock(bar) { =>
         // Read under the lock: a queued event must not bring back an earlier app.
-        let front = front_app_name()
+        let (front, bundle) = front_app()
         let app = if front.is_empty() { setting("INFO", "") } else { front }
-        let reel = front_app_reel(bar, app)
-        let picture = first_frame(bar, "front_app", reel)
-        resize_left(bar, "front_app", "front_app.last", short_app_name(app), picture)
-        if !picture.is_empty() {
-            // Only now: a slow resize would put the first frame over a reel that has already ended.
-            hand_reel(bar, "front_app", reel)
-        }
+        resize_left(bar, "front_app", "front_app.last", short_app_name(app), play_reel(bar, "front_app", app_reel(bar, app, bundle)))
     }
 }
 
 /// Changes a left cell's text and moves the media island along. The caller holds the lock.
-fn resize_left(bar: Bar, item: str, cache: str, text: str, picture: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    if text.is_empty() {
+fn resize_left(bar: Bar, item: str, cache: str, name: str, picture: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if name.is_empty() {
         return
     }
-    if text == bar.cached(cache) {
+    let text = fit(name, (NAME_ROOM - name_margins(item)).to_f64())
+    let before = bar.cached(cache)
+    if text == before {
         if !picture.is_empty() {
             let _ = sketchybar(["--set", item.clone(), picture.clone()])
         }
         return
     }
-    let .Some(found) = query_item(item) else { return }
-    let .Some(props) = label_props(found.encode()) else { return }
-    let (drawn, padding) = split_once(props, " ")
+    let old = if before.is_empty() && item == "wordmark" { FIRST_WORKSPACE.clone() } else { before }
     let change = LeftChange {
         item: item.clone()
         text: text.clone()
         picture: picture.clone()
-        old_width: parse_integer(drawn) ?? 0
-        width: text_width(text) + (parse_integer(padding) ?? 0)
+        space: name_space(item, text)
+        growth: text_width(text) - text_width(old)
     }
     if bar.booting {
         let args: Vec<str> = []
-        set(mut args, item, ["label=$text", "label.width=${change.width}"])
+        set(mut args, item, ["label=$text"])
         if !picture.is_empty() {
             args.push(picture.clone())
         }
+        set(mut args, "$item.gap", [gap_padding(change.space)])
         let _ = sketchybar(args)
     } else {
         let (app, title) = shown_track(bar)

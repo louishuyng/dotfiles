@@ -37,12 +37,12 @@ test "the worst container decides, and one without a health check is fine" {
 }
 
 test "a CPU spike is no news until it lasts three polls" {
-    let once = next_rise(Rise { level: 0 }, 95)
-    let twice = next_rise(once, 72)
+    let once = next_rise(Rise { level: 0 }, 95, 70, 90)
+    let twice = next_rise(once, 72, 70, 90)
     assert (once.level, twice.level) == (0, 0)
     // The lowest of the three counts.
-    assert next_rise(twice, 95).level == 1
-    let calm = next_rise(twice, 20)
+    assert next_rise(twice, 95, 70, 90).level == 1
+    let calm = next_rise(twice, 20, 70, 90)
     assert (calm.level, calm.polls) == (0, 0)
 }
 

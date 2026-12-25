@@ -48,10 +48,17 @@ fn or_text(text: Option<str>, fallback: str) -> str {
     }
 }
 
-/// Where the left island ends once its cells have reached their widths; the last known place when SketchyBar does not answer.
+/// How long the cells may still be gliding to their places after a change.
+const GLIDE_SECONDS: f64 = 1.0
+/// How close to its end the glide must be before a longer name shows.
+const NAME_CLEARANCE: i64 = 8
+
+/// Where the left island ends once its cells have reached their places; the last known place while they still move,
+/// or when SketchyBar does not answer.
 fn left_island_end(bar: Bar, growth: i64) -> i64 needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let origin = or_text(.Some(bar.cached("bar_x0")), "0")
-    let measured = left_edge(origin) ?? bar.cached("media_le")
+    let gliding = file_age("${bar.cache}/media_le") < GLIDE_SECONDS
+    let measured = if gliding { bar.cached("media_le") } else { left_edge(origin) ?? bar.cached("media_le") }
     let end = parse_integer(measured) ?? return 216
     bar.store("media_le", "${end + growth}\n")
     end + growth
@@ -61,7 +68,7 @@ fn left_island_end(bar: Bar, growth: i64) -> i64 needs { std.sys.Clock, std.sys.
 fn fill_media(bar: Bar, title: str, change: Option<LeftChange>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let growth: i64 = 0
     if change is .Some(left) {
-        growth = left.width - left.old_width
+        growth = left.growth
     }
     let playing = bar.cached("media_state") != "none"
     // Without frames the cells' own padding already keeps the islands apart.
@@ -72,29 +79,53 @@ fn fill_media(bar: Bar, title: str, change: Option<LeftChange>) needs { std.sys.
     let text = fit(title, room.to_f64())
     // A shortened title is narrower than its room, which would leave a hole before the control.
     let fit_now = fit_media(left_end, notch, text_width(text), between, playing)
-    let args: Vec<str> = []
+    let name: Vec<str> = []
     if change is .Some(left) {
-        set(mut args, left.item, ["label=${left.text}", "label.width=${left.old_width}"])
+        set(mut name, left.item, ["label=${left.text}"])
         if !left.picture.is_empty() {
-            args.push(left.picture.clone())
+            name.push(left.picture.clone())
         }
     }
+    let args: Vec<str> = []
     let shown = if playing { "drawing=on" } else { "drawing=off" }
     for item in ["media", "media.disc", "media.hit", "media.play", "vol.sep"] {
         set(mut args, item, [shown.clone()])
     }
     // The volume alone sits far from the notch, where a right-aligned popup would leave the screen.
     set(mut args, "vol.ul", [if playing { "popup.align=right" } else { "popup.align=left" }])
-    set(mut args, "media", ["label=$text"])
-    // A label changed inside --animate draws one blank frame, so a new name applies at once.
-    if change.is_none() && !bar.booting && bar.cached("media_iw") != "${fit_now.island}" {
-        append(mut args, ["--animate", "tanh", "12"])
+    set(mut args, "media", ["label=$text", "label.width=${fit_now.title}"])
+    // A title of another width moves at once, and what follows it has to keep up.
+    let glide = !bar.booting && moves(bar) && change.is_some() && bar.cached("media_iw") == "${fit_now.island}"
+    if glide {
+        // Opening fast makes room for the name; closing evenly keeps a long way from starting with a jump.
+        append(mut args, if growth > 0 { ["--animate", "circ", "16"] } else { ["--animate", "sin", "18"] })
     }
-    set(mut args, "media", ["label.width=${fit_now.title}"])
     set(mut args, "notch.gap", ["width=${fit_now.notch_gap}"])
     if change is .Some(left) {
-        set(mut args, left.item, ["label.width=${left.width}"])
+        set(mut args, "${left.item}.gap", [gap_padding(left.space)])
     }
     bar.store("media_iw", "${fit_now.island}\n")
+    // A name is redrawn later than a cell is moved, so the two never travel in one command.
+    if growth <= 0 && !name.is_empty() {
+        let _ = sketchybar(name)
+    }
     let _ = sketchybar(args)
+    if growth > 0 {
+        if glide && change is .Some(left) {
+            wait_for_room("${left.item}.gap", left.space - NAME_CLEARANCE)
+        }
+        let _ = sketchybar(name)
+    }
+}
+
+/// Waits until the gliding divider is past the end of a longer name, or it would cross the text.
+/// A busy GPU starts the glide late, so this reads where the gap is instead of trusting the clock.
+fn wait_for_room(gap: str, room: i64) needs { std.sys.Clock, std.sys.Process } {
+    for _ in 0..12u64 {
+        let item = parse_json(run("sketchybar", ["--query", gap.clone()])) ?? empty_object()
+        if (number_in(item, ["geometry", "padding_right"]) ?? 0.0).to_i64() >= room {
+            return
+        }
+        sleep_ms(12)
+    }
 }

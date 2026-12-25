@@ -34,49 +34,14 @@ fn popup_items(text: str) -> Option<str> {
     .Some(std.text.join(names, "\n"))
 }
 
-/// Right end of the left island once the front_app label reaches its target width, relative
-/// to the bar's left edge `x0`.
+/// Right end of the left island, relative to the bar's left edge `x0`.
 fn left_edge(x0: str) -> Option<str> needs { std.sys.Clock, std.sys.Process } {
-    let origin = parse_integer(x0)?
-    let edge = left_edge_from(query_item("island.left")?, query_item("front_app")?, origin)?
-    .Some("$edge")
+    .Some("${left_edge_from(query_item("island.left")?, parse_integer(x0)?)?}")
 }
 
-fn left_edge_from(island: std.json.Value, front: std.json.Value, origin: i64) -> Option<i64> {
-    let island_rect = first_member(island, "bounding_rects")?.1
-    let front_rect = first_member(front, "bounding_rects")?.1
-    let icon = front.get_view("icon")?.to_owned()
-    let icon_width: f64 = if string_at(icon, "drawing")? == "on" {
-        number_at(icon, "width")? + number_at(icon, "padding_left")? + number_at(icon, "padding_right")?
-    } else {
-        0.0
-    }
-    let island_end = number_in(island_rect, ["origin", "0"])? + number_in(island_rect, ["size", "0"])?
-    let growth = icon_width + number_in(front, ["label", "width"])? - number_in(front_rect, ["size", "0"])?
-    .Some((island_end + growth).to_i64() - origin)
-}
-
-/// "<drawn label width> <label padding>" of a bar item.
-fn label_props(text: str) -> Option<str> {
-    let item = parse_json(text)?
-    let label = item.get_view("label")?.to_owned()
-    let width = number_at(label, "width")?
-    if width <= 0.0 {
-        let rect = first_member(item, "bounding_rects")?.1
-        let paddings = number_in(item, ["geometry", "padding_left"])? + number_in(item, ["geometry", "padding_right"])?
-        width = number_in(rect, ["size", "0"])? - paddings
-    }
-    .Some("${width.round_ties_even().to_i64()} ${label_padding(label)?}")
-}
-
-/// An integer sum prints as an integer, any other as a float.
-fn label_padding(label: std.json.Value) -> Option<str> {
-    let left = label.get_view("padding_left")?.to_owned()
-    let right = label.get_view("padding_right")?.to_owned()
-    if left.as_i64() is .Some(a) && right.as_i64() is .Some(b) {
-        return .Some("${a + b}")
-    }
-    .Some(show_float(left.as_f64()? + right.as_f64()?))
+fn left_edge_from(island: std.json.Value, origin: i64) -> Option<i64> {
+    let rect = first_member(island, "bounding_rects")?.1
+    .Some((number_in(rect, ["origin", "0"])? + number_in(rect, ["size", "0"])?).to_i64() - origin)
 }
 
 /// Saved networks in range now, the current one first, then the strongest, at most 4.

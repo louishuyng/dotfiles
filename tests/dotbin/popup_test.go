@@ -152,3 +152,49 @@ func TestTheIconsKeepMovingAfterARefusedPicture(t *testing.T) {
 	m.write(".cache/sketchybar/reels.pid", "0\n")
 	equal(t, <-ended, 0)
 }
+
+func TestAStuckPlayerDoesNotHideTheOneThatPlays(t *testing.T) {
+	m := newMachine(t, "NAME=media", "SENDER=media_update")
+	m.write(".cache/sketchybar/appname.org.example.Browser", "browser\n")
+	m.answers("sketchybar --query", `{"popup":{"items":[]}}`)
+	m.answers("media-control get", `{"title":"AutoPlay","playing":true,"bundleIdentifier":"com.apple.Music","contentItemIdentifier":"PLACEHOLDER=431::432"}`)
+	m.answers("media-control get --bundle-id=org.example.Browser", `[{"title":"A video","playing":true,"bundleIdentifier":"org.example.Browser"}]`)
+	m.dotbin("bar", "media")
+	contains(t, m.calls(), "label=A video")
+	lacks(t, m.calls(), "AutoPlay")
+}
+
+func TestAPictureThatComesLateIsStillShown(t *testing.T) {
+	m := newMachine(t, "NAME=media", "SENDER=routine")
+	track := `{"title":"A video","playing":true,"bundleIdentifier":"org.example.Browser"`
+	m.answers("sketchybar --query", `{"popup":{"items":[]}}`)
+	m.answers("media-control get", track+"}")
+	m.dotbin("bar", "media")
+	contains(t, m.calls(), "label=ALBUM ART")
+	m.forget()
+	m.answers("media-control get", track+`,"artworkData":"/9j/4AAQ"}`)
+	m.dotbin("bar", "media")
+	contains(t, m.calls(), "background.image="+m.home+"/.cache/sketchybar/art-")
+}
+
+func TestAnAppSwitchGlidesWithoutTouchingTheName(t *testing.T) {
+	m := newMachine(t, "NAME=front_app", "SENDER=front_app_switched")
+	m.answers("lsappinfo front", "ASN:0x0-0x1:\n")
+	m.answers("lsappinfo info", "\"LSDisplayName\"=\"Rex\"\n")
+	switchFrom := func(name string) string {
+		m.write(".cache/sketchybar/front_app.last", name+"\n")
+		m.write(".cache/sketchybar/media_state", "none\n")
+		m.forget()
+		m.dotbin("bar", "front-app")
+		lacks(t, m.calls(), "front_app label.width", "front_app padding_right", "front_app.gap width")
+		contains(t, m.calls(), "--set front_app label=rex", "--set front_app.gap padding_right=")
+		return m.calls()
+	}
+	switchFrom("aside")
+	// The first switch knew no width of the title yet; from here on it stays the same.
+	shrinks := switchFrom("raycast agents")
+	contains(t, shrinks, "--animate")
+	equal(t, strings.Index(shrinks, "label=rex") < strings.Index(shrinks, "--animate"), true)
+	grows := switchFrom("x")
+	equal(t, strings.Index(grows, "label=rex") > strings.Index(grows, "--animate"), true)
+}

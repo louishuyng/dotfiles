@@ -19,7 +19,7 @@ import (
 var (
 	dotbin = cmp.Or(os.Getenv("DOTBIN"), os.Getenv("HOME")+"/.local/bin/dotbin")
 	fakes  = []string{
-		"backstage-regask", "defaults", "docker", "fzf", "gh", "gum", "killall", "lsappinfo", "open", "pgrep", "rex", "sesh",
+		"backstage-regask", "defaults", "docker", "fzf", "gh", "gum", "killall", "lsappinfo", "media-control", "open", "pgrep", "rex", "sesh",
 		"sketchybar", "spaceman", "tailscale", "timeout", "tmux", "zoxide",
 	}
 )
@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fake logs its call, then answers with the text a test left under "NAME ARG", or "NAME".
+// fake logs its call, then answers with the text a test left under the whole call, "NAME ARG", or "NAME".
 func fake(folder, name string, args []string) int {
 	call := name + " " + strings.Join(args, " ")
 	earlier, _ := os.ReadFile(folder + "/calls")
@@ -49,11 +49,12 @@ func fake(folder, name string, args []string) int {
 	if name == "fzf" {
 		return fakePicker(folder, strings.Count("\n"+string(earlier), "\nfzf "))
 	}
-	answer, err := os.ReadFile(folder + "/" + name + " " + strings.Join(args[:min(1, len(args))], ""))
-	if err != nil {
-		answer, _ = os.ReadFile(folder + "/" + name)
+	for _, key := range []string{strings.TrimSpace(call), name + " " + strings.Join(args[:min(1, len(args))], ""), name} {
+		if answer, err := os.ReadFile(folder + "/" + key); err == nil {
+			fmt.Print(string(answer))
+			break
+		}
 	}
-	fmt.Print(string(answer))
 	return 0
 }
 
@@ -104,7 +105,7 @@ func check(t *testing.T, err error) {
 	}
 }
 
-// answers sets what a stand-in prints, for its name or its name and first argument.
+// answers sets what a stand-in prints, for its name, its name and first argument, or its whole call.
 func (m *machine) answers(call, text string) {
 	m.t.Helper()
 	check(m.t, os.WriteFile(m.fakes+"/"+call, []byte(text), 0o600))

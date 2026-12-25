@@ -79,6 +79,37 @@ test "the front app is read from both shapes of lsappinfo" {
     assert bundle_path("") == ""
 }
 
+test "the spacer after a name ends where the text and its gap end" {
+    assert name_space("front_app", "aside") == text_width("aside") + DIVIDER_GAP
+    assert name_space("wordmark", "Dev") == WORDMARK_LEFT + text_width("Dev") + TEXT_GAP
+}
+
+test "the load is the busy share of the ticks since the last reading" {
+    assert busy_percent("100 100 1000 0", "400 200 1600 0") == .Some(40)
+    // A counter that wrapped went on from zero.
+    assert busy_percent("4294967196 0 0 0", "200 0 700 0") == .Some(30)
+    assert busy_percent("100 100 1000 0", "110 100 1010 0") == .None
+    assert busy_percent("100 100 1000 0", "") == .None
+}
+
+test "the GPU's load is read from its driver" {
+    assert parse_gpu("\"PerformanceStatistics\" = {\"Tiler Utilization %\"=12,\"Device Utilization %\"=97,\"x\"=1}") == .Some(97)
+    assert parse_gpu("{\"Device Utilization %\"=8}") == .Some(8)
+    assert parse_gpu("") == .None
+}
+
+test "a full GPU is worth watching once it lasts, and never more" {
+    let twice = next_rise(next_rise(Rise { level: 0 }, 99, 90, 101), 100, 90, 101)
+    assert (twice.level, next_rise(twice, 100, 90, 101).level) == (0, 1)
+}
+
+test "memory used leaves out cached files, and swap shows once there is some" {
+    let pages = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages wired down: 65536.\nPages purgeable: 65536.\nFile-backed pages: 900000.\nAnonymous pages: 131072.\nPages occupied by compressor: 65536.\n"
+    let memory = parse_memory(pages, "8589934592\n", "total = 2048.00M  used = 1536.00M  free = 512.00M  (encrypted)\n")
+    assert memory.text() == "37%  3.0/8G · swap 1.5G"
+    assert parse_memory(pages, "8589934592", "total = 0.00M  used = 0.00M").text() == "37%  3.0/8G"
+}
+
 test "a stream is read in whole lines, and only news passes" {
     assert whole_lines("a\nb\nc") == ("a\nb", "c")
     assert whole_lines("half") == ("", "half")

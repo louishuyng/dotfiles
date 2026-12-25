@@ -1,0 +1,21 @@
+/// How long the processors have worked, from the kernel's own counters. `ps` gives an average that lags and
+/// leaves out short-lived processes, so it reads about half of what Activity Monitor shows.
+namespace barkit
+
+const HOST_CPU_LOAD_INFO: i32 = 3
+
+extern service Kernel {
+    fn host() -> u32 = "mach_host_self"
+    fn statistics(host: u32, flavor: i32, @ptr mut out: [u32], mut count: u32) -> i32 = "host_statistics"
+}
+
+/// `load`: ticks spent in user, system, idle and nice since boot, over all cores. Each wraps at 2^32.
+fn cpu_ticks() -> u8 needs { Kernel, std.sys.Stdio } {
+    let ticks: Vec<u32> = [0, 0, 0, 0]
+    let count: u32 = 4
+    if Kernel.statistics(Kernel.host(), HOST_CPU_LOAD_INFO, mut ticks, mut count) != 0 {
+        return 1
+    }
+    print("${ticks[0]} ${ticks[1]} ${ticks[2]} ${ticks[3]}\n")
+    0
+}

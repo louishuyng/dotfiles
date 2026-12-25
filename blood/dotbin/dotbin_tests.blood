@@ -83,12 +83,7 @@ test "popup items and bar geometry" {
     assert popup_items("{}") == .Some("")
     assert popup_items("nope") == .None
     let island = json(r#"{"bounding_rects": {"display-1": {"origin": [10.0, 0.0], "size": [200.5, 30.0]}}}"#)
-    let front = json(r#"{"icon": {"drawing": "on", "width": 16, "padding_left": 0, "padding_right": 6}, "label": {"width": 50},
-        "bounding_rects": {"display-1": {"origin": [0, 0], "size": [40.0, 30.0]}}}"#)
-    assert left_edge_from(island, front, 3) == .Some(239)
-    // 42.5 - 2 - 3 = 37.5 rounds to the even 38.
-    assert label_props(r#"{"label": {"width": 0, "padding_left": 4, "padding_right": 8}, "geometry": {"padding_left": 2, "padding_right": 3},
-        "bounding_rects": {"d": {"size": [42.5, 1]}}}"#) == .Some("38 12")
+    assert left_edge_from(island, 3) == .Some(207)
 }
 
 test "wifi networks and the bar display" {

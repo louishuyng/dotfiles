@@ -122,7 +122,8 @@ fn add_brackets(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
             "background.border_color=${colors.line}", "background.drawing=on",
         ]
     }
-    add_bracket(mut args, "island.left", ["wordmark", "wordmark.cursor", "app.padl", "front_app", "cwd", "git", "cal", "sep.app"], island.clone())
+    // Without the names, whose cells take no room: a bracket adds up its members.
+    add_bracket(mut args, "island.left", ["wordmark.gap", "wordmark.cursor", "app.padl", "front_app.gap", "cwd", "git", "cal", "sep.app"], island.clone())
     add_bracket(mut args, "island.right", [
         "agent.gap", "agent", "agent.claude", "agent.codex", "agent.grok", "bat", "wifi", "clock",
     ], island.clone())

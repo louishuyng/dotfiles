@@ -104,7 +104,7 @@ fn gauge_reel(bar: Bar, level: i64, muted: bool) -> Reel needs { std.sys.Fs } {
     still(icon_frame(bar, "gauge_$lit") { => gauge_icon(light, lit) })
 }
 
-/// The app's own icon, uncovered from the top.
+/// The app's own icon.
 fn app_reel(bar: Bar, app: str, bundle: str) -> Reel needs { std.sys.Fs, std.sys.Process } {
     let light = bar.theme.light
     let name = "app_${short_hash("$app $bundle")}"
@@ -113,10 +113,7 @@ fn app_reel(bar: Bar, app: str, bundle: str) -> Reel needs { std.sys.Fs, std.sys
     } else {
         run_within(bar.barkit(), ["appicon", bundle.clone()], 3) ?? ""
     }
-    let partly = icon_frame(bar, "${name}_1") { => app_icon(light, pixels, 0.35) }
-    let mostly = icon_frame(bar, "${name}_2") { => app_icon(light, pixels, 0.75) }
-    let whole = icon_frame(bar, name) { => app_icon(light, pixels, 1.0) }
-    reel_after([Step { picture: partly, ms: GRID_MS / 2 }, Step { picture: mostly, ms: GRID_MS / 2 }], [Step { picture: whole, ms: GRID_MS }])
+    still(icon_frame(bar, name) { => app_icon(light, pixels) })
 }
 
 /// How long the heart rests between beats: the busier the machine, the shorter.

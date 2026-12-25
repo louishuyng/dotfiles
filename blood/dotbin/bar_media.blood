@@ -33,7 +33,7 @@ fn highlight_control(bar: Bar, item: str, lit: bool) needs { std.sys.Fs, std.sys
 
 fn refresh_media(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let track = now_playing(bar)
-    let signature = "${track.state}|${track.app}|${track.title}|${track.artist}|${track.duration}"
+    let signature = "${track.state}|${track.app}|${track.title}|${track.artist}|${track.duration}|${bar.cached("art.path")}"
     let is_open = bar.open_popup() == "media"
     if sender == "routine" && !is_open && signature == bar.cached("media_sig") {
         if stat_target("${bar.cache}/media_sig.fast").is_some() {
@@ -196,6 +196,19 @@ fn set_track_time(mut args: Vec<str>, theme: Theme, track: Track) {
     append(mut args, gauge_properties(theme, lit.to_u64(), TIME_CELLS.to_u64()))
 }
 
+/// Pauses Apple Music, the only player that hangs this way; whether macOS then names another one.
+fn release_stuck_player(program: str) -> bool needs { std.sys.Clock, std.sys.Process } {
+    let _ = run("osascript", ["-e", "tell application \"Music\" to pause"])
+    for _ in 0..10u64 {
+        sleep_ms(200)
+        let playing = parse_json(run(program, ["get"])) ?? empty_object()
+        if is_truthy(playing) && !is_stuck(playing) {
+            return true
+        }
+    }
+    false
+}
+
 /// `play prev|toggle|next`, for the last app that played.
 fn control_media(bar: Bar, action: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let source = bar.cached("media_last").split("\t").get_cloned(6) ?? ""
@@ -203,6 +216,10 @@ fn control_media(bar: Bar, action: str) needs { std.sys.Clock, std.sys.Env, std.
         return
     }
     let program = media_control()
+    // Commands go to the player macOS names, so a stuck one has to let go first.
+    if source == "behind" && !release_stuck_player(program) {
+        return
+    }
     let before = now_playing(bar)
     if !program.is_empty() && source != "music" {
         let _ = status_of(program, [match action {
