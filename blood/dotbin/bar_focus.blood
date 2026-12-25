@@ -1,0 +1,173 @@
+/// Focus sessions: a countdown in the clock cell, and its buttons above the calendar.
+namespace dotbin
+
+const FOCUS_WIDTH: i64 = 255
+/// The first rows of the clock's popup.
+const FOCUS_ROWS: u64 = 5
+const FOCUS_LENGTHS: [i64; 2] = [25, 50]
+
+/// A session that runs or is paused.
+struct Focus {
+    minutes: i64
+    left: i64
+    paused: bool
+}
+
+/// "END<TAB>MINUTES<TAB>SECONDS LEFT", the last one only while paused.
+fn parse_focus(text: str, now: i64) -> Option<Focus> {
+    let fields = text.trim().split("\t")
+    let end = parse_integer(fields.get_cloned(0) ?? "")?
+    let minutes = parse_integer(fields.get_cloned(1) ?? "")?
+    if minutes <= 0 {
+        return .None
+    }
+    let kept = parse_integer(fields.get_cloned(2) ?? "")
+    .Some(Focus { minutes: minutes, left: std.num.clamp(kept ?? end - now, 0, minutes * 60), paused: kept.is_some() })
+}
+
+fn read_focus(bar: Bar) -> Option<Focus> needs { std.sys.Clock, std.sys.Fs } {
+    parse_focus(bar.cached("focus"), wall_seconds().to_i64())
+}
+
+/// Minutes to go, the one that has begun included.
+fn Focus.minutes_left(f: Focus) -> i64 {
+    (f.left + 59) / 60
+}
+
+/// How much of the session has run, from 0 to 23: the hourglass has a picture for each hour of a day.
+fn Focus.hour(f: Focus) -> i64 {
+    (f.minutes * 60 - f.left) * 23 / (f.minutes * 60)
+}
+
+/// Sessions and minutes of `day` in the log's "DAY<TAB>MINUTES" lines.
+fn focus_total(log: str, day: str) -> (i64, i64) {
+    let (sessions, minutes) = (0i64, 0i64)
+    for line in log.split("\n") {
+        let (date, length) = split_once(line, "\t")
+        if date == day {
+            sessions += 1
+            minutes += parse_integer(length) ?? 0
+        }
+    }
+    (sessions, minutes)
+}
+
+fn long_minutes(minutes: i64) -> str {
+    if minutes < 60 { "${minutes}m" } else { "${minutes / 60}h ${two_digits(minutes % 60)}m" }
+}
+
+fn focus_panel(bar: Bar) -> Vec<PanelRow> needs { std.sys.Clock, std.sys.Fs } {
+    let colors = bar.theme
+    let (sessions, minutes) = focus_total(bar.cached("focus.log"), local_text("%Y-%m-%d"))
+    let line = PanelRow { height: 9 }
+    line.box(0, 4, FOCUS_WIDTH, 1, colors.line)
+    let title = panel_title(bar, FOCUS_WIDTH, "FOCUS", if sessions == 0 { "" } else { "today $sessions · ${long_minutes(minutes)}" })
+    let meter = PanelRow { height: 14 }
+    let row = PanelRow { height: 32 }
+    if read_focus(bar) is .Some(focus) {
+        let room = FOCUS_WIDTH - 2 * PANEL_EDGE
+        meter.box(PANEL_EDGE, 5, room, 3, colors.line)
+        meter.box(PANEL_EDGE, 5, room * (focus.minutes * 60 - focus.left) / (focus.minutes * 60), 3, pigment(colors.palette, "hourglass"))
+        row.write(PANEL_EDGE, "${focus.minutes_left()} min left", if focus.paused { colors.text2 } else { colors.text })
+        let first = if focus.paused { ("resume", colors.text.clone(), "focus resume") } else { ("pause", colors.text.clone(), "focus pause") }
+        let _ = row.two_buttons(colors, FOCUS_WIDTH, first, ("end", colors.text.clone(), "focus end"))
+    } else {
+        meter.height = 4
+        row.write(PANEL_EDGE, "start", colors.text2)
+        let x: i64 = 64
+        for length in FOCUS_LENGTHS {
+            x = row.button(colors, x, "$length min", colors.text, "focus start $length")
+        }
+    }
+    [PanelRow { height: 6 }, title, meter, row, line]
+}
+
+/// The rows as settings for the calendar popup, which has kept a place for them.
+fn focus_properties(bar: Bar) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let args: Vec<str> = []
+    let wanted = ""
+    let rows = focus_panel(bar)
+    for i in 0..rows.len() {
+        let item = "clock.p.$i"
+        set(mut args, item, panel_properties(bar, item, FOCUS_WIDTH, rows[i], mut wanted))
+    }
+    draw_pictures(bar, wanted)
+    args
+}
+
+fn show_focus(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let _ = draw_clock(bar)
+    draw_hourglass(bar)
+    if (items_in_popup("clock") ?? []).contains("clock.p.0") {
+        let _ = sketchybar(focus_properties(bar))
+    }
+}
+
+fn press_focus(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let now = wall_seconds().to_i64()
+    let focus = read_focus(bar)
+    match verb {
+        "start" => {
+            let minutes = parse_integer(about.get_cloned(0) ?? "") ?? 0
+            if focus.is_some() || !FOCUS_LENGTHS.to_vec().contains(minutes) {
+                return
+            }
+            bar.store("focus", "${now + minutes * 60}\t$minutes\n")
+        }
+        "pause" => if focus is .Some(f) && !f.paused {
+            bar.store("focus", "0\t${f.minutes}\t${f.left}\n")
+        }
+        "resume" => if focus is .Some(f) && f.paused {
+            bar.store("focus", "${now + f.left}\t${f.minutes}\n")
+        }
+        "end" => if focus is .Some(f) {
+            finish_focus(bar, f)
+        }
+        _ => return
+    }
+    show_focus(bar)
+    start_loop(bar, "focus-loop")
+}
+
+/// Forgets the session and counts what was done of it, unless that is under a minute.
+fn finish_focus(bar: Bar, focus: Focus) needs { std.sys.Clock, std.sys.Fs } {
+    bar.forget("focus")
+    let done = (focus.minutes * 60 - focus.left) / 60
+    if done == 0 {
+        return
+    }
+    let today = local_text("%Y-%m-%d")
+    // Only today is ever shown.
+    let kept = ""
+    for line in bar.cached("focus.log").split("\n") {
+        if split_once(line, "\t").0 == today {
+            kept.push("$line\n")
+        }
+    }
+    bar.store("focus.log", "$kept$today\t$done\n")
+}
+
+/// `focus-loop`: counts a running session down. It looks at the clock again and again, because a sleep
+/// does not count the time the Mac itself sleeps.
+fn focus_loop(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "focus-loop")
+    let shown: i64 = -1
+    while owns_loop(bar, "focus-loop") {
+        let .Some(focus) = read_focus(bar) else { return }
+        if focus.paused {
+            return
+        }
+        if focus.left == 0 {
+            finish_focus(bar, focus)
+            show_focus(bar)
+            let program = find_program("terminal-notifier", ["/opt/homebrew/bin/terminal-notifier"]) ?? "terminal-notifier"
+            spawn_detached(program, ["-title", "Focus", "-message", "${focus.minutes} min done. Take a break.", "-sound", "Glass"])
+            return
+        }
+        if focus.minutes_left() != shown {
+            shown = focus.minutes_left()
+            show_focus(bar)
+        }
+        sleep_ms(std.num.min(focus.left, 5) * 1000)
+    }
+}

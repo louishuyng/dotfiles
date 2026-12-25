@@ -43,6 +43,14 @@ fn audio_number(object: u32, selector: str) -> u32 needs { CoreAudio } {
     out
 }
 
+/// macOS refuses some devices as the default output, such as the one Microsoft Teams adds, and Sound settings
+/// leaves them out too.
+fn can_be_default(device: u32) -> bool needs { CoreAudio } {
+    let size: u32 = 4
+    let out: u32 = 0
+    CoreAudio.get_number(device, property("dflt", OUTPUT), 0, .None, mut size, mut out) == 0 && out != 0
+}
+
 fn default_output() -> u32 needs { CoreAudio } {
     audio_number(SYSTEM, DEFAULT_OUTPUT)
 }
@@ -108,7 +116,7 @@ fn output_kind(transport: u32) -> Option<str> {
 fn outputs() -> Vec<Output> needs { Foundation, CoreAudio } {
     let found: Vec<Output> = []
     for id in audio_words(SYSTEM, property("dev#", GLOBAL)) {
-        if channel_count(audio_words(id, property("slay", OUTPUT))) == 0 || audio_number(id, "hidn") != 0 {
+        if channel_count(audio_words(id, property("slay", OUTPUT))) == 0 || audio_number(id, "hidn") != 0 || !can_be_default(id) {
             continue
         }
         if output_kind(audio_number(id, "tran")) is .Some(kind) {

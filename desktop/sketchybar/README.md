@@ -1,6 +1,6 @@
 # SketchyBar Island with Spaceman
 
-![Left of the notch: the router spider, workspace, front app and volume](../../docs/images/bar-left.png)
+![Left of the notch: a smiling mask over a skull, workspace, front app and volume](../../docs/images/bar-left.png)
 
 ![Right of the notch: Docker, agents, CPU and memory, ports, Tailscale, plan usage, battery, Wi-Fi and the date](../../docs/images/bar-right.png)
 
@@ -39,14 +39,33 @@ An icon has three levels: fine, watch (a badge) and act (dark blood, and a badge
 | Syringe | Battery; bubbles and a bolt while charging | 20 % on battery | 10 % on battery |
 | Claude, Codex, Grok | Usage of the plan | 80 %, or 50 % and ahead of the clock | 95 % |
 | Eye | Agents in Rex: looks around, stares or sleeps | Stalled | Waiting for you |
-| Whale | Docker containers | Starting or restarting | Unhealthy |
+| Whale | Running Docker containers; no number when none runs | Starting or restarting | Unhealthy |
 | Tower | Wi-Fi signal | -68 dBm | -76 dBm, or no network |
 
 The anchor has a rope while a local server listens, and Tailscale's chain is closed while it is connected. The cassette turns while music plays, and the hourglass runs down over the day.
 
+## Popups with buttons
+
+A framed word in a popup is a button, and so are ▶ and ■. Whatever deletes something or ends a process asks first, in the popup.
+
+| Popup | Buttons |
+| --- | --- |
+| Docker | ▶ and ■ start and stop a container or a whole Compose project. A click on a name opens its image and ports, with `restart`, `logs`, `shell`, the port in the browser, and `remove` for a stopped one. Stopping a `--rm` container deletes it, so that asks. With OrbStack off, `start` starts it |
+| Ports | `open` shows the port in the browser. `kill` asks the process to end, and `stop` stops the container behind a port |
+| System | `clean` opens a new thread in Raycast Agents that asks for the [clean-disk](../../ai/skills/clean-disk/SKILL.md) skill. The prompt is only filled in: Return sends it, in the project the app picks |
+| Tailscale | `turn on` and `turn off` run `tailscale up` and `down` |
+| Logo | `new` opens a thread in Raycast Agents. `awake` keeps the Mac on, `looks` flips dark mode, and `palette` and `logo` write the choice to [config.sh](config.sh) and reload the bar |
+| Logo, Git | The repositories open in Rex, with their branch and changes. A click on one shows its pull requests and worktrees, with `lazygit` and `GitHub` |
+| Workspace name | The apps on each workspace. A click on a name goes there, and `move here` sends the front window there |
+| Eye | `go` shows the agent in Rex. `answer` shows the end of a waiting agent's screen, with Return and Esc as buttons. The key is sent only while that screen is unchanged. `interrupt all` sends Esc to every working agent |
+| Tower | The speed of the network, the three busiest apps, how fast the router, the internet and the name server answer, and `join` for the saved networks in range. It measures only while it is open |
+| Clock | `25 min` and `50 min` start a focus session. The bar counts it down in place of the date, the hourglass follows it, and a notification ends it. It does not silence other notifications: macOS has no command for that |
+
+`lazydocker`, logs, shells and the config editor open in `TERMINAL_APP`: in Rex as windows of a session named `bar`, else in Ghostty. SketchyBar only tells which row was clicked, so each row is one picture and [bar_panel.blood](../../blood/dotbin/bar_panel.blood) finds the button from where the mouse is.
+
 ## Agent eye and Claude usage
 
-The eye shows live coding agents running in Rex. `dotbin bar watch-rex` follows `rex events` and fires `agent_status_change` when an agent starts, ends, or changes status; `dotbin bar pilo` then lists them. A working agent shows as running, an approval prompt as waiting, and an ended turn as idle; an agent still working with no status change for 10 minutes shows as stalled. A 30-second poll is the backstop. Agents outside Rex, such as one in plain tmux, do not appear. Clicking a session row focuses that agent's terminal in Rex. Set `PILO_ISLAND=0` in `config.sh` to hide the eye.
+The eye shows live coding agents running in Rex. `dotbin bar watch-rex` follows `rex events` and fires `agent_status_change` when an agent starts, ends, or changes status; `dotbin bar pilo` then lists them. A working agent shows as running, an approval prompt as waiting, and an ended turn as idle; an agent still working with no status change for 10 minutes shows as stalled. A 30-second poll is the backstop. Agents outside Rex, such as one in plain tmux, do not appear. `go` focuses that agent's terminal in Rex. Set `PILO_ISLAND=0` in `config.sh` to hide the eye.
 
 The agent cell shows Claude and Codex 5-hour usage, plus the Grok weekly pool from the newest Grok Bot local reading (`percentUsed` / `nextResetMs`). A missing or past-reset reading shows —; the bar does not call xAI. The Claude usage cell reads the newest available local source: Claude Code's `/usage` cache, Claude desktop history, or reports written by Pilo's bundled `pilo-usage` plugin. The Fish configuration enables the plugin for new Claude sessions after Pilo has started. Restart Claude from a new Fish shell to load it; the first measurement writes a report after a turn. Alternatively, run `/usage` in Claude Code to populate its cache. While no source exists, the popup says `claude · run /usage`; a missing reading is not a measurement of zero usage. No account credentials are read by the bar.
 

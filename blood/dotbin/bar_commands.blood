@@ -1,0 +1,132 @@
+/// The panel under the logo: things the bar can do that belong to no other cell. Its Git view is in bar_git.blood.
+namespace dotbin
+
+const COMMANDS_WIDTH: i64 = 400
+const COMMAND_VALUE: i64 = 112
+const NEW_AGENT_LINK: str = "raycast-agents://chats/new"
+const PALETTES: [str; 11] = ["blood", "venom", "vein", "bruise", "bone", "crt", "tron", "cyber", "hacker", "organs", "dusk"]
+const LOGOS: [str; 9] = ["mask", "pi", "spider", "skull", "hoodie", "loop", "dolphin", "laravel", "golang"]
+
+fn show_commands(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let view = bar.cached("logo.open")
+    let rows = if view.starts_with("git") { git_rows(bar, split_once(view, " ").1) } else { command_rows(bar, view) }
+    draw_panel(bar, "logo", COMMANDS_WIDTH, rows)
+}
+
+/// A name, how it stands now, and the button that changes it.
+fn command_row(bar: Bar, name: str, value: str, button: str, words: str) -> PanelRow {
+    let colors = bar.theme
+    let row = PanelRow {}
+    let start = COMMANDS_WIDTH - PANEL_EDGE - button_width(button)
+    row.write(PANEL_EDGE, name, colors.text)
+    row.write(COMMAND_VALUE, fit(value, (start - 8 - COMMAND_VALUE).to_f64()), colors.text2)
+    let _ = row.button(colors, start, button, colors.text, words)
+    row
+}
+
+fn command_rows(bar: Bar, view: str) -> Vec<PanelRow> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let awake = awake_pid(bar).is_some()
+    let palette = bar.setting("PALETTE", "blood")
+    let logo = bar.setting("LOGO", "spider")
+    let free = after_last(disk_usage(bar), " · ")
+    let rows: Vec<PanelRow> = [
+        PanelRow { height: 6 }
+        panel_title(bar, COMMANDS_WIDTH, "COMMANDS", "")
+        command_row(bar, "agent", "Raycast Agents", "new ↗", "logo agent")
+        command_row(bar, "git", "repos open in Rex", "show ›", "logo open git")
+        command_row(bar, "disk", free, "clean ↗", "logo clean")
+        command_row(bar, "awake", if awake { "on, lid closed too" } else { "off" }, if awake { "turn off" } else { "turn on" }, "logo awake")
+        command_row(bar, "looks", if colors.light { "light" } else { "dark" }, if colors.light { "go dark" } else { "go light" }, "logo dark")
+        command_row(bar, "palette", palette, if view == "palette" { "close" } else { "change" }, "logo open palette")
+    ]
+    if view == "palette" {
+        append_choices(mut rows, bar, PALETTES.to_vec(), palette, "logo palette")
+    }
+    rows.push(command_row(bar, "logo", logo, if view == "logo" { "close" } else { "change" }, "logo open logo"))
+    if view == "logo" {
+        append_choices(mut rows, bar, LOGOS.to_vec(), logo, "logo logo")
+    }
+    rows.push(PanelRow { height: 6 })
+    let footer = PanelRow { height: 36 }
+    footer.box(0, 0, COMMANDS_WIDTH, 1, colors.line)
+    let next = footer.button(colors, PANEL_EDGE, "reload bar", colors.text, "logo reload")
+    let _ = footer.button(colors, next, "edit config ↗", colors.text, "logo config")
+    rows.push(footer)
+    rows
+}
+
+/// A button for each name, on as many rows as they need; the current one is green.
+fn append_choices(mut rows: Vec<PanelRow>, bar: Bar, names: Vec<str>, current: str, words: str) {
+    let colors = bar.theme
+    let row = PanelRow {}
+    let x: i64 = 27
+    for name in names {
+        if x + button_width(name) > COMMANDS_WIDTH - PANEL_EDGE {
+            rows.push(row)
+            row = PanelRow {}
+            x = 27
+        }
+        x = row.button(colors, x, name, if name == current { colors.good } else { colors.text }, "$words $name")
+    }
+    rows.push(row)
+}
+
+fn press_command(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let first = about.get_cloned(0) ?? ""
+    match verb {
+        "open" => {
+            let again = bar.cached("logo.open") == first
+            bar.store("logo.open", if again { "" } else { "$first\n" })
+            show_commands(bar)
+        }
+        "agent" => open_and_close(bar, [NEW_AGENT_LINK])
+        "clean" => open_and_close(bar, [CLEAN_LINK])
+        "awake" => {
+            toggle_lid(bar)
+            show_commands(bar)
+        }
+        "dark" => {
+            close_popups(bar, "", [])
+            let _ = toggle_appearance()
+        }
+        "palette" => if PALETTES.to_vec().contains(first) {
+            change_setting(bar, "PALETTE", first)
+        }
+        "logo" => if LOGOS.to_vec().contains(first) {
+            change_setting(bar, "LOGO", first)
+        }
+        "reload" => {
+            close_popups(bar, "", [])
+            let _ = sketchybar(["--reload"])
+        }
+        "config" => {
+            close_popups(bar, "", [])
+            edit_config(bar)
+        }
+        _ => press_git(bar, verb, first)
+    }
+}
+
+/// config.sh with another value on the line of `name`; what follows the value stays in its column.
+fn with_setting(text: str, name: str, value: str) -> str {
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        if lines[i].starts_with("$name=") {
+            let at = lines[i].find(" ") ?? lines[i].len()
+            let rest = lines[i][at..].trim().clone()
+            let column = lines[i].len() - rest.len()
+            let start = "$name=$value"
+            lines[i] = if rest.is_empty() { start } else { "$start${std.text.repeat(" ", std.num.max(column, start.len() + 1) - start.len())}$rest" }
+        }
+    }
+    std.text.join(lines, "\n")
+}
+
+fn change_setting(bar: Bar, name: str, value: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let path = "${bar.config_dir}/config.sh"
+    let .Some(text) = read_file(path) else { return }
+    let _ = try std.sys.Fs.write_atomic(path, with_setting(text, name, value))
+    close_popups(bar, "", [])
+    let _ = sketchybar(["--reload"])
+}

@@ -1,10 +1,10 @@
-/// Wi-Fi cell, its popup of saved networks, and joining one of them.
+/// Wi-Fi cell and its panel: the address, traffic, health and the saved networks in range, with a button to join one.
 ///
 /// macOS hides the network name from programs without Location access, so WifiScan.app reads it.
 namespace dotbin
 
 const WIFI_DEVICE: str = "en0"
-const WIFI_WIDTH: i64 = 261
+const WIFI_WIDTH: i64 = 340
 const WIFI_NETWORK_ROWS: u64 = 4
 const GLYPH_FONT: str = "JetBrainsMono Nerd Font Propo"
 
@@ -50,18 +50,6 @@ fn printable(text: str) -> str {
     out
 }
 
-fn signal_glyph(strength: i64) -> str {
-    if strength >= -55 {
-        "\u{F0928}"
-    } else if strength >= -65 {
-        "\u{F0925}"
-    } else if strength >= -75 {
-        "\u{F0922}"
-    } else {
-        "\u{F091F}"
-    }
-}
-
 fn saved_networks() -> str needs { std.sys.Process } {
     let names: Vec<str> = []
     let lines = run("networksetup", ["-listpreferredwirelessnetworks", WIFI_DEVICE]).split("\n")
@@ -71,60 +59,56 @@ fn saved_networks() -> str needs { std.sys.Process } {
     std.text.join(names, "\n")
 }
 
-/// The four network rows; always four, so the popup keeps its height while a scan runs.
-fn network_rows(bar: Bar, networks: str, current: str, scan: str, scanning: bool) -> Vec<PopupRow> {
+/// The networks in range with a button to join; always as many rows, so the panel keeps its height while a scan runs.
+fn network_rows(bar: Bar, networks: str, current: str, scan: str, scanning: bool) -> Vec<PanelRow> needs { std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
-    let rows: Vec<PopupRow> = []
+    let rows: Vec<PanelRow> = []
     if first_line(scan) == "denied" {
-        let settings = "open \"x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices\""
-        rows.push(popup_row("_", keep_spaces("Location access needed ↗"), colors.text3, settings))
+        let row = text_row("Location access needed", colors.warn)
+        let _ = row.button(colors, WIFI_WIDTH - PANEL_EDGE - button_width("allow ↗"), "allow ↗", colors.text, "wifi allow")
+        rows.push(row)
     } else if networks.is_empty() {
-        let note = if scanning { "Scanning …" } else { "No saved networks nearby" }
-        rows.push(popup_row("_", keep_spaces(note), colors.text3, ""))
-    } else {
-        for line in networks.split("\n") {
-            let (name, strength) = split_once(line, "\t")
-            if name.is_empty() {
-                continue
+        rows.push(text_row(if scanning { "looking…" } else { "no saved network in range" }, colors.text2))
+    }
+    for line in filled_lines(networks) {
+        let (name, strength) = split_once(line, "\t")
+        let row = PanelRow {}
+        let is_current = name == current
+        row.write(PANEL_EDGE, if is_current { "●" } else { "○" }, if is_current { colors.good } else { colors.text3 })
+        let end = WIFI_WIDTH - PANEL_EDGE
+        let id = short_hash(name)
+        let busy = busy_word(bar, "wifi.busy.$id")
+        if !busy.is_empty() {
+            end = row.write_before(end, busy, colors.warn) - 8
+        } else {
+            if !is_current {
+                end -= button_width("join")
+                let _ = row.button(colors, end, "join", colors.text, "wifi join $id")
+                end -= 8
             }
-            let glyph = signal_glyph(parse_integer(strength) ?? -100)
-            if name == current {
-                rows.push(popup_row(glyph, keep_spaces(name), colors.text, ""))
-            } else {
-                let click = "@${bar.command("join-wifi ${rows.len() + 4} ${shell_quote(name)}")}"
-                rows.push(popup_row(glyph, keep_spaces(name), colors.text2, click))
-            }
+            end = row.write_before(end, "$strength dBm", colors.text2) - 8
+        }
+        row.write(27, fit(name, (end - 27).to_f64()), colors.text)
+        rows.push(row)
+        let said = bar.cached("wifi.err.$id")
+        if !said.is_empty() {
+            rows.push(small_row(fit(said, (WIFI_WIDTH - 27 - PANEL_EDGE).to_f64()), colors.err))
         }
     }
     while rows.len() < WIFI_NETWORK_ROWS {
-        rows.push(popup_row("_", ".", CLEAR, ""))
+        rows.push(PanelRow {})
     }
     rows
 }
 
-fn show_wifi(bar: Bar, sender: str) needs { std.sys.Fs, std.sys.Process } {
+fn show_wifi(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
     let address = run("ipconfig", ["getifaddr", WIFI_DEVICE]).trim().clone()
     let name = network_name(bar, sender)
     if address.is_empty() {
         name = ""
     }
-    let scan = read_file("${bar.cache}/wifiscan.txt") ?? ""
-    let scanning = stat_target("${bar.cache}/wifiscan.busy").is_some()
-    let networks = wifi_networks(saved_networks(), name, scan) ?? ""
-    let router = run("ipconfig", ["getoption", WIFI_DEVICE, "router"]).trim().clone()
-    let rows: Vec<PopupRow> = [
-        popup_row("ssid", keep_spaces(or_dash(name)), colors.text, "")
-        popup_row("ip", or_dash(address), colors.text, "")
-        popup_row("router", or_dash(router), colors.text, "")
-        popup_row("_", "NETWORKS", colors.text3, "")
-    ]
-    for row in network_rows(bar, networks, name, scan, scanning) {
-        rows.push(row.clone())
-    }
-    rows.push(popup_row("open", keep_spaces("Wi-Fi Settings ↗"), colors.text2, "open 'x-apple.systempreferences:com.apple.wifi-settings-extension'"))
-    draw_popup(bar, "wifi", "WI-FI", rows, PopupLook { width: WIFI_WIDTH })
-    decorate_wifi(bar, current_row(networks, name), scanning && !networks.is_empty())
+    draw_network_panel(bar, address, name)
     draw_tower(bar, !address.is_empty())
     slide_labels(bar, [
         if address.is_empty() {
@@ -133,6 +117,35 @@ fn show_wifi(bar: Bar, sender: str) needs { std.sys.Fs, std.sys.Process } {
             CellLabel { item: "wifi", text: short_network(name), color: colors.text.clone() }
         },
     ])
+}
+
+fn draw_network_panel(bar: Bar, address: str, name: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let scan = read_file("${bar.cache}/wifiscan.txt") ?? ""
+    let scanning = stat_target("${bar.cache}/wifiscan.busy").is_some()
+    let networks = wifi_networks(saved_networks(), name, scan) ?? ""
+    let (total, apps) = traffic_rows(bar)
+    let rows: Vec<PanelRow> = [PanelRow { height: 6 }, panel_title(bar, WIFI_WIDTH, "NETWORK", total)]
+    let router = run("ipconfig", ["getoption", WIFI_DEVICE, "router"]).trim().clone()
+    for (key, value) in [("wi-fi", name.clone()), ("ip", address.clone()), ("router", router)] {
+        let row = PanelRow { height: 24 }
+        row.write(PANEL_EDGE, key, colors.text2)
+        row.write(ROW_LABEL_LEFT, fit(or_dash(value), (WIFI_WIDTH - ROW_LABEL_LEFT - PANEL_EDGE).to_f64()), colors.text)
+        rows.push(row)
+    }
+    for (title, group) in [("BUSIEST APPS", apps), ("ANSWERS IN", health_rows(bar)), ("SAVED NETWORKS", network_rows(bar, networks, name, scan, scanning))] {
+        rows.push(PanelRow { height: 6 })
+        rows.push(panel_title(bar, WIFI_WIDTH, title, if title == "SAVED NETWORKS" && scanning && !networks.is_empty() { "looking…" } else { "" }))
+        for row in group {
+            rows.push(row.clone())
+        }
+    }
+    rows.push(PanelRow { height: 6 })
+    let footer = PanelRow { height: 36 }
+    footer.box(0, 0, WIFI_WIDTH, 1, colors.line)
+    let _ = footer.button(colors, PANEL_EDGE, "Wi-Fi settings ↗", colors.text, "wifi settings")
+    rows.push(footer)
+    draw_panel(bar, "wifi", WIFI_WIDTH, rows)
 }
 
 /// The signal's level; a Mac without a network is one to act on.
@@ -156,39 +169,8 @@ fn short_network(name: str) -> str {
     }
 }
 
-/// Which network line, from 0, is the current one.
-fn current_row(networks: str, current: str) -> Option<u64> {
-    let lines = networks.split("\n")
-    for i in 0..lines.len() {
-        if !current.is_empty() && split_once(lines[i], "\t").0 == current {
-            return .Some(i)
-        }
-    }
-    .None
-}
-
-fn decorate_wifi(bar: Bar, current: Option<u64>, refreshing: bool) needs { std.sys.Fs, std.sys.Process } {
-    let colors = bar.theme
-    let args: Vec<str> = []
-    for i in [0u64, 1, 2, 8] {
-        set(mut args, "wifi.p.$i", ["icon.y_offset=-1"])
-    }
-    let title = if refreshing { keep_spaces("NETWORKS  …") } else { "NETWORKS" }
-    set(mut args, "wifi.p.3", ["label.font=$BAR_FONT:Regular:11.0", "background.height=32", "label.y_offset=-4", "label=$title"])
-    for i in 0..WIFI_NETWORK_ROWS {
-        let color = if current == .Some(i) { colors.text } else { colors.text3 }
-        // Glyphs have no left bearing, so they start 1 pt further in than text.
-        set(mut args, "wifi.p.${i + 4}", ["icon.font=$GLYPH_FONT:Regular:14.0", "icon.padding_left=13", "icon.color=$color", "background.image.drawing=off"])
-    }
-    if current is .Some(i) {
-        let check = text_image(bar, "✓", colors.text)
-        set(mut args, "wifi.p.${i + 4}", row_image(check, WIFI_WIDTH - 12 - image_points(check)))
-    }
-    let _ = sketchybar(args)
-}
-
 /// Opens or closes the popup, and looks for networks in range only on opening.
-fn open_wifi(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
+fn open_wifi(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     toggle_popup(bar, "wifi")
     if bar.open_popup() != "wifi" {
         return
@@ -203,20 +185,34 @@ fn open_wifi(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
     show_wifi(bar, "routine")
 }
 
+fn press_wifi(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match verb {
+        "join" => for name in saved_networks().split("\n") {
+            if !name.is_empty() && about.get_cloned(0) == .Some(short_hash(name)) {
+                join_wifi(bar, name)
+                return
+            }
+        }
+        "allow" => open_and_close(bar, ["x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices"])
+        "settings" => open_and_close(bar, ["x-apple.systempreferences:com.apple.wifi-settings-extension"])
+        _ => {}
+    }
+}
+
 /// Joins a saved network with its keychain password. networksetup exits 0 even when it fails and says why instead.
-fn join_wifi(bar: Bar, row: str, name: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let number = parse_integer(row) ?? return
+fn join_wifi(bar: Bar, name: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if !claim(bar, "wifi_out.lock") {
         return
     }
-    bar.store("wifi_out.st", "${std.sys.Process.pid()}\n")
-    let item = "wifi.p.$number"
-    let (status, complaint) = run_with_dots(bar, item, WIFI_WIDTH, "networksetup", ["-setairportnetwork", WIFI_DEVICE, name.clone()], 20)
+    let id = short_hash(name)
+    mark_busy(bar, "wifi.busy.$id", "joining…")
+    bar.forget("wifi.err.$id")
+    show_wifi(bar, "routine")
+    let (status, said) = capture_all("networksetup", ["-setairportnetwork", WIFI_DEVICE, name.clone()], 20)
+    bar.forget("wifi.busy.$id")
     bar.forget("wifi_out.lock")
-    if status == 0 && complaint.trim().is_empty() {
-        clear_row_status(item)
-        show_wifi(bar, "forced")
-    } else {
-        show_failure(bar, "wifi_out.st", item, WIFI_WIDTH)
+    if status != 0 || !said.trim().is_empty() {
+        bar.store("wifi.err.$id", "${or_dash(one_line(first_line(said.trim()), 200))}\n")
     }
+    show_wifi(bar, "forced")
 }

@@ -95,9 +95,9 @@ fn set_reel(mut args: Vec<str>, bar: Bar, item: str, reel: Reel) needs { std.sys
     }
 }
 
-/// Drawn frames and reels of the last run: a rebuilt `dotbin` may draw them differently.
+/// Drawn frames, panels and reels of the last run: a rebuilt `dotbin` may draw them differently.
 fn forget_reels(bar: Bar) needs { std.sys.Fs } {
-    for folder in ["reels", "icons/dark", "icons/light"] {
+    for folder in ["reels", "icons/dark", "icons/light", "panel"] {
         for entry in std.sys.Fs.list("${bar.cache}/$folder") ?? [] {
             bar.forget("$folder/${entry.name}")
         }

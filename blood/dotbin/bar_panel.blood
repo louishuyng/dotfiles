@@ -1,0 +1,239 @@
+/// Popups with buttons. SketchyBar only tells which row was clicked, so a row is one picture with a
+/// list of the places on it that act, and `tap` finds the one under the mouse.
+namespace dotbin
+
+const PANEL_ROW: i64 = 28
+/// Where a panel's text starts and ends, from its edges.
+const PANEL_EDGE: i64 = 12
+const BUTTON_HEIGHT: i64 = 20
+const BUTTON_GAP: i64 = 6
+
+struct PanelRow {
+    height: i64 = PANEL_ROW
+    /// Lines for `barkit panel`.
+    marks: Vec<str> = []
+    /// "FROM TO WORDS…": a click between the two runs `press` on the words.
+    zones: Vec<str> = []
+}
+
+fn PanelRow.write(mut row: PanelRow, x: i64, text: str, color: str) {
+    row.marks.push("text\t$x\t12\tregular\t$color\t$text")
+}
+
+fn PanelRow.write_bold(mut row: PanelRow, x: i64, points: i64, text: str, color: str) {
+    row.marks.push("text\t$x\t$points\tbold\t$color\t$text")
+}
+
+/// `text` that ends at `right`; where it starts.
+fn PanelRow.write_before(mut row: PanelRow, right: i64, text: str, color: str) -> i64 {
+    let x = right - text_width(text)
+    row.write(x, text, color)
+    x
+}
+
+fn PanelRow.box(mut row: PanelRow, x: i64, y: i64, width: i64, height: i64, color: str) {
+    row.marks.push("box\t$x\t$y\t$width\t$height\t$color")
+}
+
+fn PanelRow.on_click(mut row: PanelRow, from: i64, to: i64, words: str) {
+    row.zones.push("$from $to $words")
+}
+
+fn button_width(text: str) -> i64 {
+    text_width(text) + 16
+}
+
+/// A framed word that runs `words`, from `x`; where the next one starts.
+fn PanelRow.button(mut row: PanelRow, colors: Theme, x: i64, text: str, color: str, words: str) -> i64 {
+    let width = button_width(text)
+    let top = (row.height - BUTTON_HEIGHT) / 2
+    row.box(x, top, width, 1, colors.line)
+    row.box(x, top + BUTTON_HEIGHT - 1, width, 1, colors.line)
+    row.box(x, top, 1, BUTTON_HEIGHT, colors.line)
+    row.box(x + width - 1, top, 1, BUTTON_HEIGHT, colors.line)
+    row.write(x + 8, text, color)
+    // Half of each gap belongs to the button beside it.
+    row.on_click(x - BUTTON_GAP / 2, x + width + BUTTON_GAP / 2, words)
+    x + width + BUTTON_GAP
+}
+
+/// Two buttons at the right end of a row `width` wide; where they start.
+fn PanelRow.two_buttons(mut row: PanelRow, colors: Theme, width: i64, first: (str, str, str), second: (str, str, str)) -> i64 {
+    let start = width - PANEL_EDGE - button_width(second.0) - BUTTON_GAP - button_width(first.0)
+    let next = row.button(colors, start, first.0, first.1, first.2)
+    let _ = row.button(colors, next, second.0, second.1, second.2)
+    start
+}
+
+/// The first row of a panel, with a note at its right end.
+fn panel_title(bar: Bar, width: i64, title: str, note: str) -> PanelRow {
+    let row = PanelRow { height: 24 }
+    row.write_bold(PANEL_EDGE, 11, title, bar.theme.text2)
+    let _ = row.write_before(width - PANEL_EDGE, note, bar.theme.text2)
+    row
+}
+
+fn text_row(text: str, color: str) -> PanelRow {
+    let row = PanelRow {}
+    row.write(PANEL_EDGE, text, color)
+    row
+}
+
+/// A line under an open row.
+fn small_row(text: str, color: str) -> PanelRow {
+    let row = PanelRow { height: 24 }
+    row.write(27, text, color)
+    row
+}
+
+/// The path of a row's picture, and what `barkit panel` has to draw when there is none yet.
+fn panel_picture(bar: Bar, row: PanelRow, width: i64) -> (str, str) needs { std.sys.Fs } {
+    let marks = std.text.join(row.marks, "\n")
+    let path = "${bar.cache}/panel/${short_hash("$width ${row.height} $marks")}.png"
+    (path, if stat_target(path).is_some() { "" } else { "image\t$path\t$width\t${row.height}\n$marks\n" })
+}
+
+fn draw_pictures(bar: Bar, wanted: str) needs { std.sys.Fs, std.sys.Process } {
+    if !wanted.is_empty() {
+        let _ = ensure_folder("${bar.cache}/panel")
+        let _ = run_with_input(bar.barkit(), ["panel"], wanted, 5)
+    }
+}
+
+/// A framed word as a picture, for a row of an ordinary popup.
+fn button_image(bar: Bar, text: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let row = PanelRow { height: BUTTON_HEIGHT }
+    let _ = row.button(bar.theme, 0, text, bar.theme.text, "")
+    let (path, wanted) = panel_picture(bar, row, button_width(text))
+    draw_pictures(bar, wanted)
+    path
+}
+
+/// Shows `rows` in `parent`'s popup. Items are only ever added: rows that are not needed are hidden,
+/// so the popup never flickers while it is open.
+fn draw_panel(bar: Bar, parent: str, width: i64, rows: Vec<PanelRow>) needs { std.sys.Fs, std.sys.Process } {
+    if bar.booting {
+        return
+    }
+    let .Some(items) = items_in_popup(parent) else { return }
+    let wanted = ""
+    let lines: Vec<str> = []
+    let properties: Vec<Vec<str>> = []
+    for i in 0..rows.len() {
+        let look = panel_properties(bar, "$parent.p.$i", width, rows[i], mut wanted)
+        lines.push(std.text.join(look, "\t"))
+        properties.push(look)
+    }
+    let drawn = std.text.join(lines, "\n")
+    if items.len() >= rows.len() && bar.cached("popup.$parent") == drawn {
+        return
+    }
+    draw_pictures(bar, wanted)
+    let args: Vec<str> = []
+    for i in items.len()..std.num.max(rows.len(), items.len()) {
+        append(mut args, ["--add", "item", "$parent.p.$i", "popup.$parent"])
+    }
+    for i in 0..rows.len() {
+        set(mut args, "$parent.p.$i", properties[i])
+    }
+    for i in rows.len()..std.num.max(rows.len(), items.len()) {
+        set(mut args, "$parent.p.$i", ["drawing=off"])
+    }
+    let _ = sketchybar(args)
+    bar.store("popup.$parent", drawn)
+}
+
+fn panel_properties(bar: Bar, item: str, width: i64, row: PanelRow, mut wanted: str) -> Vec<str> needs { std.sys.Fs } {
+    let look: Vec<str> = [
+        "drawing=on", "width=$width", "icon.drawing=off", "label.drawing=off",
+        "background.drawing=on", "background.color=$CLEAR", "background.height=${row.height}",
+    ]
+    if row.marks.is_empty() {
+        look.push("background.image.drawing=off")
+    } else {
+        let (path, missing) = panel_picture(bar, row, width)
+        wanted.push(missing)
+        append(mut look, row_image(path, 0))
+    }
+    let click = ""
+    if !row.zones.is_empty() {
+        click = bar.command("tap $item")
+        for zone in row.zones {
+            click.push(" ${shell_quote(zone)}")
+        }
+    }
+    look.push("click_script=$click")
+    look
+}
+
+/// The words of the zone that holds `x`.
+fn zone_at(zones: Vec<str>, x: i64) -> Option<Vec<str>> {
+    for zone in zones {
+        let parts = zone.split(" ")
+        let from = parse_integer(parts.get_cloned(0) ?? "") ?? continue
+        let to = parse_integer(parts.get_cloned(1) ?? "") ?? continue
+        if x >= from && x < to {
+            return .Some(parts[2..].to_vec())
+        }
+    }
+    .None
+}
+
+/// `tap ITEM ZONE…`: a click on a panel's row.
+fn tap(bar: Bar, args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    // First of all: the mouse may be moving on.
+    let mouse = parse_integer(split_once(run(bar.barkit(), ["mouse"]), " ").0) ?? return
+    let shown = query_item(args.get_cloned(1) ?? "") ?? return
+    let .Some((_, rect)) = first_member(shown, "bounding_rects") else { return }
+    let left = (number_in(rect, ["origin", "0"]) ?? return).to_i64()
+    if zone_at(args[2..].to_vec(), mouse - left) is .Some(words) {
+        press(bar, words)
+    }
+}
+
+/// What a button does: the panel, a verb and what it is about.
+fn press(bar: Bar, words: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if words.len() < 2 {
+        return
+    }
+    match words[0] {
+        "docker" => press_docker(bar, words[1], words[2..].to_vec())
+        "ports" => press_port(bar, words[1], words[2..].to_vec())
+        "logo" => press_command(bar, words[1], words[2..].to_vec())
+        "spaces" => press_space(bar, words[1], words[2..].to_vec())
+        "pilo" => press_agent(bar, words[1], words[2..].to_vec())
+        "wifi" => press_wifi(bar, words[1], words[2..].to_vec())
+        "focus" => press_focus(bar, words[1], words[2..].to_vec())
+        _ => {}
+    }
+}
+
+/// The cell that draws `parent`'s panel; "" when its popup is not one.
+fn panel_cell(parent: str) -> str {
+    match parent {
+        "docker" | "ports" | "wifi" => parent.clone()
+        "logo" => "commands"
+        "wordmark" => "space-list"
+        "pilo.ul" => "pilo"
+        _ => ""
+    }
+}
+
+/// Forgets the open row, the question and the errors of a panel.
+fn reset_panel(bar: Bar, parent: str) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(bar.cache) ?? [] {
+        if entry.name == "$parent.open" || entry.name == "$parent.ask" || entry.name.starts_with("$parent.err.") {
+            bar.forget(entry.name)
+        }
+    }
+}
+
+/// The word a row shows while a command works on it; "" when none does.
+fn busy_word(bar: Bar, name: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let (word, pid) = split_once(bar.cached(name), "\t")
+    if is_alive(pid) { word } else { "" }
+}
+
+fn mark_busy(bar: Bar, name: str, word: str) needs { std.sys.Fs, std.sys.Process } {
+    bar.store(name, "$word\t${std.sys.Process.pid()}\n")
+}

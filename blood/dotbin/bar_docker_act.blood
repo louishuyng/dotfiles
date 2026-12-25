@@ -1,0 +1,179 @@
+/// What the buttons of the Docker panel do.
+namespace dotbin
+
+/// `docker stop` gives a container 10 s, and a project stops its containers in turn.
+const DOCKER_ACT_SECONDS: u64 = 120
+
+fn press_docker(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let first = about.get_cloned(0) ?? ""
+    match verb {
+        "open" => {
+            let again = bar.cached("docker.open") == first
+            bar.forget("docker.ask")
+            bar.store("docker.open", if again { "" } else { "$first\n" })
+            show_containers(bar)
+        }
+        "ask" => {
+            bar.store("docker.ask", "${std.text.join(about, " ")}\n")
+            show_containers(bar)
+        }
+        "keep" => {
+            bar.forget("docker.ask")
+            show_containers(bar)
+        }
+        "start" => work_on(bar, [first.clone()], first, "starting…", ["start"], [first.clone()])
+        "stop" => work_on(bar, about, first, "stopping…", ["stop"], about)
+        "restart" => work_on(bar, [first.clone()], first, "restarting…", ["restart"], [first.clone()])
+        // Without -f and -v: a running container is refused, and volumes stay.
+        "remove" => work_on(bar, [first.clone()], first, "removing…", ["rm"], [first.clone()])
+        "up" => work_on(bar, project_ids(bar, first), first, "starting…", ["compose", "-p", first.clone(), "start"], [])
+        "down" => work_on(bar, project_ids(bar, first), first, "stopping…", ["compose", "-p", first.clone(), "stop"], [])
+        "orbstack" => start_orbstack(bar)
+        "logs" | "shell" => open_docker_window(bar, ["docker-here", verb.clone(), first.clone()])
+        "lazydocker" => open_docker_window(bar, ["docker-here", "lazydocker"])
+        "app" => open_and_close(bar, ["-a", "OrbStack"])
+        "web" => open_and_close(bar, ["http://localhost:$first"])
+        _ => {}
+    }
+}
+
+fn open_and_close(bar: Bar, args: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
+    let _ = status_of("open", args)
+    close_popups(bar, "", [])
+}
+
+fn project_ids(bar: Bar, project: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let ids: Vec<str> = []
+    for c in read_containers(bar) ?? [] {
+        if c.project == project {
+            ids.push(c.id.clone())
+        }
+    }
+    ids
+}
+
+/// Runs a Docker command while the rows of `ids` say `word`; an error shows under `place`.
+fn work_on(bar: Bar, ids: Vec<str>, place: str, word: str, command: Vec<str>, more: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    for id in ids {
+        if !busy_word(bar, "docker.busy.$id").is_empty() {
+            return
+        }
+    }
+    for id in ids {
+        mark_busy(bar, "docker.busy.$id", word)
+    }
+    bar.forget("docker.ask")
+    bar.forget("docker.err.$place")
+    show_containers(bar)
+    let args = command.clone()
+    append(mut args, more)
+    let (status, said) = capture_all(docker_program(bar), args, DOCKER_ACT_SECONDS)
+    for id in ids {
+        bar.forget("docker.busy.$id")
+    }
+    if status != 0 {
+        bar.store("docker.err.$place", "${docker_complaint(said, read_containers(bar) ?? [])}\n")
+    }
+    // The ports panel names containers too.
+    bar.forget("ports.docker")
+    show_containers(bar)
+}
+
+/// The port in "Bind for 0.0.0.0:27018 failed: port is already allocated" and its like.
+fn taken_port(said: str) -> Option<str> {
+    if !said.contains("already allocated") && !said.contains("already in use") {
+        return .None
+    }
+    for word in words(said) {
+        let port = after_last(word.trim_matches(":").trim_matches(","), ":")
+        if word.contains(":") && !port.is_empty() && all_digits(port) {
+            return .Some(port)
+        }
+    }
+    .None
+}
+
+/// One line on why a command failed.
+fn docker_complaint(said: str, containers: Vec<Container>) -> str {
+    if taken_port(said) is .Some(port) {
+        for c in containers {
+            if c.is_up() && c.ports.contains(port) {
+                return "port $port is taken by ${if c.project.is_empty() { "" } else { "${c.project}/" }}${c.label}"
+            }
+        }
+        return "port $port is taken"
+    }
+    let lines = filled_lines(said)
+    if lines.is_empty() {
+        return "Docker did not answer"
+    }
+    let last = lines[lines.len() - 1].trim().clone()
+    for line in lines {
+        if line.contains("rror") {
+            last = line.trim().clone()
+            break
+        }
+    }
+    (std.text.strip_prefix(last, "Error response from daemon: ") ?? last).clone()
+}
+
+/// Starts OrbStack in the background and waits until Docker answers.
+fn start_orbstack(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !busy_word(bar, "docker.busy.orbstack").is_empty() {
+        return
+    }
+    mark_busy(bar, "docker.busy.orbstack", "starting…")
+    bar.forget("docker.err.orbstack")
+    show_containers(bar)
+    let program = find_program("orbctl", ["${bar.home}/.orbstack/bin/orbctl", "/opt/homebrew/bin/orbctl"]) ?? "orbctl"
+    let (status, _) = capture_all(program, ["start"], 60)
+    bar.forget("docker.busy.orbstack")
+    if status != 0 {
+        bar.store("docker.err.orbstack", "OrbStack did not start\n")
+    }
+    show_containers(bar)
+}
+
+fn open_docker_window(bar: Bar, words: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    close_popups(bar, "", [])
+    if !open_window(bar, 130, 36, words) {
+        let _ = status_of("open", ["-a", bar.setting("TERMINAL_APP", "Terminal")])
+    }
+}
+
+/// `docker-here logs|shell ID` and `docker-here lazydocker`, in the window that `open_docker_window` opened.
+fn docker_here(bar: Bar, what: str, id: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let docker = docker_program(bar)
+    let status = match what {
+        "logs" => run_here(docker, ["logs", "--follow", "--tail", "300", id.clone()])
+        "shell" => run_here(docker, ["exec", "-it", id.clone(), "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"])
+        "lazydocker" => run_tool_here("lazydocker", [])
+        _ => return
+    }
+    // Logs of a stopped container end at once, and a failed start has to be read.
+    if what == "logs" || status != 0 {
+        print("\n  press Return to close")
+        let _ = read_answer()
+    }
+    close_window("docker-here")
+}
+
+/// `docker-live`: reads the load of the containers again and again while the panel is open.
+fn follow_containers(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "docker-live")
+    show_containers(bar)
+    while owns_loop(bar, "docker-live") && bar.open_popup() == "docker" {
+        let table = ""
+        for line in (run_within(docker_program(bar), ["stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}"], 10) ?? "").split("\n") {
+            let f = line.split("\t")
+            if f.len() == 3 {
+                table.push("${f[0]}\t${f[1]} ${short_memory(f[2])}\n")
+            }
+        }
+        bar.store("docker.stats", table)
+        if bar.open_popup() == "docker" {
+            show_containers(bar)
+        }
+        sleep_ms(4000)
+    }
+}

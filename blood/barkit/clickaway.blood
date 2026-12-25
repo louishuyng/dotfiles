@@ -27,6 +27,13 @@ fn mouse_from_top() -> objc.CgPoint needs { Clicks, Foundation, Screens } {
     objc.CgPoint.new(mouse.x, height - mouse.y)
 }
 
+/// `mouse`: where the mouse is, as "X Y" in points from the top left of the main display.
+fn mouse() -> u8 needs { Clicks, Foundation, Screens, std.sys.Stdio } {
+    let spot = mouse_from_top()
+    print("${spot.x.to_i64()} ${spot.y.to_i64()}\n")
+    0
+}
+
 fn is_on_bar(point: objc.CgPoint) -> bool needs { Foundation, Windows } {
     for window in windows_on_screen(ON_SCREEN) {
         if window.owner == "sketchybar" && contains_point(window.frame, point) {

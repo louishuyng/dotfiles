@@ -1,0 +1,130 @@
+/// The panel under the workspace name: which apps each workspace holds, and buttons to go there or to
+/// move the front window.
+namespace dotbin
+
+const SPACES_WIDTH: i64 = 380
+/// The workspaces with a name of their own, in the order of the panel.
+const SPACE_LETTERS: [str; 9] = ["D", "T", "W", "C", "R", "P", "A", "I", "V"]
+
+struct Space {
+    letter: str
+    apps: Vec<str> = []
+}
+
+/// "Rex" of "/Applications/Rex.app/Contents/MacOS/Rex", by pid, from `ps -o pid=,comm=`.
+fn parse_app_names(text: str) -> Map<str, str> {
+    let names: Map<str, str> = Map.new()
+    for line in text.split("\n") {
+        let (pid, path) = split_once(line.trim(), " ")
+        if !path.is_empty() {
+            names.insert(pid, short_app_name(after_last(split_once(path, ".app/").0, "/")))
+        }
+    }
+    names
+}
+
+/// The windows of `spaceman ctl debug`, as (workspace, pid).
+fn space_windows(debug: std.json.Value) -> Vec<(str, str)> {
+    let found: Vec<(str, str)> = []
+    for list in ["tiles", "floating"] {
+        for item in items_at(debug, list) {
+            let window = object_at(item, "window")
+            let pid = shown_at(object_at(window, "app"), "pid", "")
+            let letter = text_at(item, "workspace")
+            if !pid.is_empty() && is_workspace(letter) {
+                found.push((letter, pid))
+            }
+        }
+    }
+    found
+}
+
+/// A letter or 1 to 10, which is all that Spaceman takes.
+fn is_workspace(name: str) -> bool {
+    !name.is_empty() && name.len() <= 2 && std.bytes.of_str(name).view_of().all { b => std.text.is_ascii_alnum(b) }
+}
+
+/// The named workspaces, and any other that has a window.
+fn list_spaces(windows: Vec<(str, str)>, names: Map<str, str>) -> Vec<Space> {
+    let spaces: Vec<Space> = []
+    for letter in SPACE_LETTERS {
+        spaces.push(Space { letter: letter.clone() })
+    }
+    for (letter, pid) in windows {
+        let at = spaces.len()
+        for i in 0..spaces.len() {
+            if spaces[i].letter == letter {
+                at = i
+            }
+        }
+        if at == spaces.len() {
+            spaces.push(Space { letter: letter.clone() })
+        }
+        let app = names.get_cloned(pid) ?? ""
+        if !app.is_empty() && !spaces[at].apps.contains(app) {
+            spaces[at].apps.push(app)
+        }
+    }
+    spaces
+}
+
+fn show_spaces(bar: Bar) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let rows: Vec<PanelRow> = [PanelRow { height: 6 }]
+    let said = run_within("spaceman", ["ctl", "debug"], 3) ?? ""
+    let debug = parse_json(said) ?? empty_object()
+    let windows = space_windows(debug)
+    let pids: Vec<str> = []
+    for (_, pid) in windows {
+        pids.push(pid.clone())
+    }
+    let names = parse_app_names(if pids.is_empty() { "" } else { run("ps", ["-o", "pid=,comm=", "-p", std.text.join(pids, ",")]) })
+    let active = ""
+    if items_at(debug, "active_workspaces").get_cloned(0) is .Some(letter) {
+        active = (letter.as_str() ?? "").clone()
+    }
+    rows.push(panel_title(bar, SPACES_WIDTH, "SPACES", "move here: the front window"))
+    if active.is_empty() {
+        rows.push(text_row("Spaceman does not answer", colors.text2))
+    }
+    for space in list_spaces(windows, names) {
+        rows.push(space_row(bar, space, space.letter == active))
+    }
+    rows.push(PanelRow { height: 6 })
+    draw_panel(bar, "wordmark", SPACES_WIDTH, rows)
+}
+
+fn space_row(bar: Bar, space: Space, is_active: bool) -> PanelRow {
+    let colors = bar.theme
+    let row = PanelRow {}
+    row.write(PANEL_EDGE, if is_active { "●" } else { "○" }, if is_active { colors.good } else { colors.text3 })
+    row.write(27, workspace_name(space.letter), if is_active || !space.apps.is_empty() { colors.text } else { colors.text2 })
+    let end = SPACES_WIDTH - PANEL_EDGE
+    if !is_active {
+        let start = end - button_width("move here")
+        row.on_click(0, start - BUTTON_GAP / 2, "spaces go ${space.letter}")
+        let _ = row.button(colors, start, "move here", colors.text, "spaces move ${space.letter}")
+        end = start - 8
+    }
+    row.write(98, fit(std.text.join(space.apps, " · "), (end - 98).to_f64()), colors.text2)
+    row
+}
+
+/// `go` switches to a workspace; `move` sends the front window there and stays.
+fn press_space(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let letter = about.get_cloned(0) ?? ""
+    if !is_workspace(letter) {
+        return
+    }
+    match verb {
+        "go" => {
+            close_popups(bar, "", [])
+            let _ = run_within("spaceman", ["ctl", "switch", letter], 5)
+        }
+        "move" => {
+            let _ = run_within("spaceman", ["ctl", "move", letter], 5)
+            show_spaces(bar)
+        }
+        _ => {}
+    }
+}

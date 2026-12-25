@@ -2,7 +2,7 @@
 /// one build and one set of permissions.
 namespace barkit
 
-const USAGE: str = "usage: barkit appicon | artfit | audio | axmenu | chromejs | clickaway | displays | events | newwin | notch | signal | textpng | textspans ..."
+const USAGE: str = "usage: barkit appicon | artfit | audio | axmenu | chromejs | clickaway | displays | events | mouse | newwin | notch | panel | signal | textpng | textspans ..."
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
@@ -20,6 +20,7 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
         Dates,
         EventKit,
         Foundation,
+        Painting,
         Screens,
         Scripting,
         TextDrawing,
@@ -41,8 +42,10 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
             }
             "displays" => displays()
             "events" => events(rest)
+            "mouse" => mouse()
             "newwin" => newwin(rest)
             "notch" => notch(rest)
+            "panel" => panel()
             "signal" => wifi_signal()
             "textpng" => textpng(rest)
             "textspans" => textspans(rest)

@@ -29,6 +29,35 @@ fn spider_reel(bar: Bar) -> Reel needs { std.sys.Fs } {
     Reel { steps: steps }
 }
 
+/// The skull shakes, and then only the power light blinks.
+fn pi_reel(bar: Bar) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let steps: Vec<Step> = []
+    for (name, tilt) in [("left", -1.0f64), ("right", 1.0), ("left", -1.0), ("right", 1.0), ("left", -1.0)] {
+        steps.push(Step { picture: icon_frame(bar, "pi_$name") { => pi_icon(light, tilt, true) }, ms: GRID_MS / 2 })
+    }
+    for _ in 0..5u64 {
+        steps.push(Step { picture: icon_frame(bar, "pi_on") { => pi_icon(light, 0.0, true) }, ms: 4 * GRID_MS })
+        steps.push(Step { picture: icon_frame(bar, "pi_off") { => pi_icon(light, 0.0, false) }, ms: 2 * GRID_MS })
+    }
+    Reel { steps: steps }
+}
+
+/// The mask winds up and tips off, the skull stares, and the mask falls back for a long rest.
+fn mask_reel(bar: Bar) -> Reel needs { std.sys.Fs } {
+    let light = bar.theme.light
+    let moves: Vec<(str, f64, f64, i64)> = [
+        ("wind", -0.07, 0.0, 1), ("tip", 0.3, 0.0, 1), ("lean", 0.75, 0.3, 1), ("off", 1.0, 0.3, 2), ("stare", 1.0, 1.0, 5),
+        ("off", 1.0, 0.3, 1), ("stare", 1.0, 1.0, 7), ("lean", 0.75, 0.3, 1), ("tip", 0.3, 0.0, 1), ("wind", -0.07, 0.0, 1),
+        ("rest", 0.0, 0.0, 50),
+    ]
+    let steps: Vec<Step> = []
+    for (name, swing, glow, ticks) in moves {
+        steps.push(Step { picture: icon_frame(bar, "mask_$name") { => mask_icon(light, swing, glow) }, ms: ticks * GRID_MS / 2 })
+    }
+    Reel { steps: steps }
+}
+
 fn cursor_reel(bar: Bar) -> Reel needs { std.sys.Fs } {
     let light = bar.theme.light
     let lit = icon_frame(bar, "cursor_on") { => cursor_icon(light, true) }

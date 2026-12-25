@@ -1,8 +1,10 @@
-/// Icons left of the notch: the spider, the cursor, the front app, the cassette and the speaker.
+/// Icons left of the notch: the logos, the cursor, the front app, the cassette and the speaker.
 /// Sizes are in units of the drawing; its frame says how many points it takes.
 namespace dotbin
 
 const SPIDER: Frame = Frame { left: 3.0, width: 94.0, middle: 29.0, points: 47 }
+const PI_BOARD: Frame = Frame { left: 3.0, width: 44.0, middle: 25.0, points: 34 }
+const MASK: Frame = Frame { left: 3.0, width: 42.0, middle: 26.8, points: 26 }
 const TAPE: Frame = Frame { left: 1.0, width: 12.0, middle: 14.0, points: 6 }
 const CASSETTE: Frame = Frame { left: 1.0, width: 46.0, middle: 24.0, points: 24 }
 const PLAY: Frame = Frame { left: 5.0, width: 20.0, middle: 14.0, points: 10 }
@@ -50,6 +52,87 @@ fn spider_icon(light: bool, step: f64) -> Plate {
         p.fill(oval(x, 44.6, 1.1, 1.1), .Flat(.Paper, 255.0))
         p.line([(x, 48.5), (x * 0.6, 52.5)], 1.6, .Red, 170.0)
     }
+    p
+}
+
+/// Half of a skull's outline, from the crown to the middle of the teeth; the other half mirrors it.
+fn skull_outline() -> Vec<(f64, f64)> {
+    let right = joined(curve((0.0, -11.0), (6.0, -11.0), (9.0, -7.5), (9.0, -2.0)), curve((9.0, -2.0), (9.0, 2.0), (6.0, 3.0), (5.0, 5.0)))
+    right.push((5.0, 9.0))
+    let left: Vec<(f64, f64)> = []
+    for i in 0..right.len() {
+        let spot = right[right.len() - 1 - i]
+        left.push((-spot.0, spot.1))
+    }
+    joined(right, left)
+}
+
+/// A Raspberry Pi with a skull for a chip. `tilt` of -1 to 1 shakes the skull; the power light is `lit` or not.
+fn pi_icon(light: bool, tilt: f64, lit: bool) -> Plate {
+    let p = icon_plate(PI_BOARD, light, 0)
+    p.fill(round_box(3.0, 9.0, 41.0, 32.0, 3.0), .Slope(.Paper, (3.0, 9.0), (44.0, 41.0), [150.0, 105.0, 70.0]))
+    for (y, height) in [(14.0f64, 7.0f64), (23.0, 7.0), (32.0, 6.0)] {
+        p.cut(bar_box(36.0, y - 1.2, 12.0, height + 2.4))
+        p.fill(bar_box(37.4, y, 9.6, height), .Slope(.Paper, (37.0, y), (47.0, y + height), [255.0, 215.0, 150.0]))
+    }
+    for i in 0..3u64 {
+        p.cut(oval(6.6, 14.0 + i.to_f64() * 4.6, 1.3, 1.3))
+    }
+    p.cut(round_box(9.6, 11.2, 25.0, 27.6, 2.0))
+    p.fill(oval(6.6, 35.6, 2.2, 2.2), .Flat(.Red, if lit { 250.0 } else { 40.0 }))
+    let board = p.place
+    p.move_by(22.1 + tilt * 0.8, 26.0)
+    p.turn_by(tilt * 0.12)
+    p.stretch(1.24, 1.24)
+    p.fill([skull_outline()], .Slope(.Paper, (-8.0, -10.0), (8.0, 9.0), [255.0, 240.0, 170.0]))
+    for side in [-1.0f64, 1.0] {
+        p.cut(oval(side * 4.0, -1.6, 2.6, 2.8))
+        p.cut(stroke([(side * 1.7, 6.2), (side * 1.7, 9.5)], 1.1))
+    }
+    p.cut([[(0.0, 1.4), (1.5, 4.2), (-1.5, 4.2)]])
+    p.place = board
+    p
+}
+
+/// The mirror image of an outline, across the middle of the mask.
+fn mirrored(points: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let other: Vec<(f64, f64)> = []
+    for spot in points {
+        other.push((48.0 - spot.0, spot.1))
+    }
+    other
+}
+
+/// A smiling mask over a skull. `swing` of 0 to 1 tips the mask off to the right; `glow` lights the skull's eyes.
+fn mask_icon(light: bool, swing: f64, glow: f64) -> Plate {
+    let p = icon_plate(MASK, light, 0)
+    let crown = joined(curve((14.0, 34.0), (12.0, 31.0), (7.0, 28.0), (7.0, 20.0)), curve((7.0, 20.0), (6.0, 1.0), (42.0, 1.0), (41.0, 20.0)))
+    let skull = joined(joined(crown, curve((41.0, 20.0), (41.0, 28.0), (36.0, 31.0), (34.0, 34.0))), [(34.0, 43.0), (14.0, 43.0)])
+    p.fill([skull], .Slope(.Paper, (9.0, 6.0), (39.0, 43.0), [225.0, 165.0, 95.0]))
+    for x in [16.4f64, 31.6] {
+        p.cut(oval(x, 21.0, 5.4, 5.4))
+        p.fill(oval(x, 21.0, 2.9, 2.9), .Flat(.Red, 90.0 + 165.0 * glow))
+    }
+    p.cut([[(24.0, 26.0), (27.0, 32.0), (21.0, 32.0)]])
+    for x in [19.0f64, 24.0, 29.0] {
+        p.cut(stroke([(x, 37.5), (x, 43.0)], 1.6))
+    }
+    p.move_by(46.0 + 9.0 * swing, 48.0 - swing)
+    p.turn_by(0.77 * swing)
+    p.move_by(-46.0, -48.0)
+    let half = joined(curve((24.0, 8.7), (31.0, 8.8), (38.0, 8.0), (44.0, 6.0)), curve((44.0, 6.0), (47.0, 24.0), (39.0, 41.0), (24.0, 48.0)))
+    let other = mirrored(half)
+    p.cut(rim([half.clone()], 3.0))
+    p.cut(rim([other.clone()], 3.0))
+    p.fill([other], .Slope(.Paper, (4.0, 6.0), (24.0, 44.0), [255.0, 240.0, 190.0]))
+    p.fill([half], .Slope(.Paper, (24.0, 8.0), (42.0, 40.0), [205.0, 140.0, 80.0]))
+    let patch: Vec<Vec<(f64, f64)>> = [[(34.4, 9.0), (39.6, 20.0), (34.4, 32.6), (29.2, 20.0)]]
+    p.cut(rim(patch, 1.6))
+    p.fill(patch, .Flat(.Red, 235.0))
+    let eye = joined(curve((8.4, 21.0), (12.0, 15.0), (18.0, 15.4), (21.0, 22.4)), curve((21.0, 22.4), (16.6, 25.0), (12.0, 25.0), (8.4, 21.0)))
+    p.cut([mirrored(eye)])
+    p.cut([eye])
+    p.cut([joined(curve((10.2, 29.0), (18.0, 35.0), (30.0, 35.0), (37.8, 29.0)), curve((37.8, 29.0), (35.0, 43.0), (13.0, 43.0), (10.2, 29.0)))])
     p
 }
 

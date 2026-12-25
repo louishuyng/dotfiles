@@ -38,6 +38,17 @@ fn capture(program: str, args: Vec<str>) -> (u8, str) needs { std.sys.Process } 
     (exit_code(out.status), out.stdout.clone())
 }
 
+/// Exit status and stdout with stderr of a command that is killed after `seconds`.
+fn capture_all(program: str, args: Vec<str>, seconds: u64) -> (u8, str) needs { std.sys.Process } {
+    let cmd = quiet_command(program, args)
+    cmd.stderr = std.sys.Stream.MergeStdout
+    cmd.timeout_ns = seconds * SECOND_NS
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return (NOT_STARTED, "")
+    }
+    (exit_code(out.status), out.stdout.clone())
+}
+
 fn status_of(program: str, args: Vec<str>) -> u8 needs { std.sys.Process } {
     capture(program, args).0
 }

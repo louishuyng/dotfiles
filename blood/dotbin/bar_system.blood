@@ -2,6 +2,8 @@
 namespace dotbin
 
 const DISK_CACHE_SECONDS: f64 = 60.0
+/// A new thread in Raycast Agents with the prompt written; Return sends it. The link takes no project.
+const CLEAN_LINK: str = "raycast-agents://chats/new?prompt=Use%20the%20clean-disk%20skill.%20List%20what%20can%20go%20with%20its%20size%2C%20and%20ask%20me%20before%20you%20delete%20anything."
 
 fn cpu_load() -> i64 needs { std.sys.Process } {
     let total: f64 = 0.0
@@ -87,7 +89,7 @@ fn draw_system_popup(bar: Bar, cpu: i64, memory: i64, busy: i64, pressure: i64) 
     let rows: Vec<PopupRow> = [
         popup_row("cpu", "$cpu%", level_color(colors, busy), "")
         popup_row("mem", "$memory%  $used/${total}G", level_color(colors, pressure), "")
-        popup_row("ssd", if disk.is_empty() { "-" } else { disk }, level_color(colors, disk_level(disk_percent(disk))), "")
+        popup_row("ssd", if disk.is_empty() { "-" } else { disk }, level_color(colors, disk_level(disk_percent(disk))), "open ${shell_quote(CLEAN_LINK)}")
         popup_row("open", "Activity Monitor ↗", colors.text2, "open -a \"Activity Monitor\"")
     ]
     append_legend_title(mut rows)
@@ -99,13 +101,16 @@ fn draw_system_popup(bar: Bar, cpu: i64, memory: i64, busy: i64, pressure: i64) 
         longest = std.num.max(longest, char_count(row.value))
         row.value = keep_spaces(row.value)
     }
+    let width = 84 + (longest.to_f64() * CELL_WIDTH).to_i64() + 13
     let extra: Vec<str> = []
+    let button = button_image(bar, "clean ↗")
+    set(mut extra, "cpu.ul.p.2", row_image(button, width - IMAGE_MARGIN - image_points(button)))
     set_legend_title(mut extra, bar, "cpu.ul.p", 4, (72.0 + longest.to_f64() * 6.9).to_i64())
     for level in 0..3i64 {
         let heart = heart_reel(bar, level, [5u64, 7, 9][level.to_u64()], 0, false)
         set(mut extra, "cpu.ul.p.${level + 8}", face_properties(bar, heart.steps[0].picture))
     }
-    draw_popup(bar, "cpu.ul", "SYSTEM", rows, PopupLook { key_width: 84, extra: extra })
+    draw_popup(bar, "cpu.ul", "SYSTEM", rows, PopupLook { width: width, key_width: 84, extra: extra })
     let args: Vec<str> = []
     for i in 0..4u64 {
         set(mut args, "cpu.ul.p.$i", ["icon.y_offset=-1"])

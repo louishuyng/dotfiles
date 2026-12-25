@@ -1,0 +1,145 @@
+/// What the network panel measures while it is open: the traffic of each app, and whether the router,
+/// the internet and the name server answer.
+namespace dotbin
+
+const TRAFFIC_SECONDS: i64 = 2
+const TRAFFIC_APPS: u64 = 3
+/// How long a measurement counts as current.
+const MEASURED_SECONDS: f64 = 30.0
+
+/// Bytes an app moved.
+struct Traffic {
+    app: str
+    down: i64
+    up: i64
+}
+
+/// The last sample of `nettop -P -d -L 2 -x -J bytes_in,bytes_out`, by app, the busiest first. The first
+/// sample holds the totals since each process started.
+fn parse_traffic(text: str) -> Vec<Traffic> {
+    let found: Vec<Traffic> = []
+    for line in text.split("\n") {
+        let f = line.split(",")
+        if f.len() < 3 {
+            continue
+        }
+        if f[1] == "bytes_in" {
+            found = []
+            continue
+        }
+        // "Aside Helper (A.8600"
+        let end = f[0].rfind(".") ?? f[0].len()
+        let program = f[0][..end].clone()
+        let name = split_once(split_once(program, " Helper").0, " (").0
+        let down = parse_integer(f[1]) ?? 0
+        let up = parse_integer(f[2]) ?? 0
+        let at = found.len()
+        for i in 0..found.len() {
+            if found[i].app == name {
+                at = i
+            }
+        }
+        if at == found.len() {
+            found.push(Traffic { app: one_line(name, 30), down: down, up: up })
+        } else {
+            found[at].down = found[at].down + down
+            found[at].up = found[at].up + up
+        }
+    }
+    found.sort_by { a, b => (b.down + b.up).cmp(a.down + a.up) }
+    found
+}
+
+/// "3.1 MB/s"
+fn speed(bytes: i64) -> str {
+    let each = bytes.to_f64() / TRAFFIC_SECONDS.to_f64()
+    if each >= 1e6 {
+        "${std.text.fmt_f64_fixed(each / 1e6, 1)} MB/s"
+    } else {
+        "${std.text.fmt_f64_fixed(each / 1e3, 0)} KB/s"
+    }
+}
+
+/// The milliseconds in "time=24.018 ms" and "Query time: 12 msec"; "" when there was no answer.
+fn answer_time(text: str) -> str {
+    for mark in ["time=", "Query time: "] {
+        let number = split_once(split_once(text, mark).1, " ").0
+        if (try std.num.parse_f64(number)).ok() is .Some(ms) {
+            return "${std.text.fmt_f64_fixed(ms, 0)} ms"
+        }
+    }
+    ""
+}
+
+fn measured(bar: Bar, name: str) -> Option<str> needs { std.sys.Clock, std.sys.Fs } {
+    if file_age("${bar.cache}/$name") < MEASURED_SECONDS { .Some(bar.cached(name)) } else { .None }
+}
+
+/// `net-live`: measures again and again while the panel is open.
+fn follow_network(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    own_loop(bar, "net-live")
+    while owns_loop(bar, "net-live") && bar.open_popup() == "wifi" {
+        let router = run("ipconfig", ["getoption", WIFI_DEVICE, "router"]).trim().clone()
+        let near = if router.is_empty() { "" } else { answer_time(run_within("ping", ["-c", "1", "-t", "1", router], 3) ?? "") }
+        let far = answer_time(run_within("ping", ["-c", "1", "-t", "1", "1.1.1.1"], 3) ?? "")
+        let names = answer_time(run_within("dig", ["+time=1", "+tries=1", "apple.com"], 3) ?? "")
+        bar.store("net.health", "$near\t$far\t$names\n")
+        if bar.open_popup() == "wifi" {
+            show_wifi(bar, "routine")
+        }
+        if run_within("nettop", ["-P", "-d", "-x", "-L", "2", "-s", "$TRAFFIC_SECONDS", "-t", "external", "-J", "bytes_in,bytes_out"], 15) is .Some(text) {
+            let lines = ""
+            for traffic in parse_traffic(text) {
+                lines.push("${traffic.app}\t${traffic.down}\t${traffic.up}\n")
+            }
+            bar.store("net.traffic", lines)
+        }
+        if bar.open_popup() == "wifi" {
+            show_wifi(bar, "routine")
+        }
+        sleep_ms(1000)
+    }
+}
+
+/// The title with the speed of the whole Mac, and the rows of the busiest apps.
+fn traffic_rows(bar: Bar) -> (str, Vec<PanelRow>) needs { std.sys.Clock, std.sys.Fs } {
+    let colors = bar.theme
+    let .Some(text) = measured(bar, "net.traffic") else {
+        return ("measuring…", [small_row("measuring…", colors.text2)])
+    }
+    let (down, up) = (0i64, 0i64)
+    let rows: Vec<PanelRow> = []
+    for line in filled_lines(text) {
+        let f = line.split("\t")
+        let (in_bytes, out_bytes) = (parse_integer(f.get_cloned(1) ?? "") ?? 0, parse_integer(f.get_cloned(2) ?? "") ?? 0)
+        down += in_bytes
+        up += out_bytes
+        if rows.len() < TRAFFIC_APPS && in_bytes + out_bytes > 0 {
+            let row = PanelRow { height: 24 }
+            let end = row.write_before(WIFI_WIDTH - PANEL_EDGE, speed(in_bytes + out_bytes), colors.text2) - 8
+            row.write(PANEL_EDGE, fit(f[0], (end - PANEL_EDGE).to_f64()), colors.text)
+            rows.push(row)
+        }
+    }
+    // Always as many rows, so the panel keeps its height.
+    while rows.len() < TRAFFIC_APPS {
+        rows.push(PanelRow { height: 24 })
+    }
+    ("↓ ${speed(down)}  ↑ ${speed(up)}", rows)
+}
+
+fn health_rows(bar: Bar) -> Vec<PanelRow> needs { std.sys.Clock, std.sys.Fs } {
+    let colors = bar.theme
+    let times = measured(bar, "net.health")
+    let f = (times ?? "").split("\t")
+    let rows: Vec<PanelRow> = []
+    for (i, name) in [(0u64, "router"), (1, "internet"), (2, "dns")] {
+        let row = PanelRow { height: 24 }
+        row.write(PANEL_EDGE, name, colors.text)
+        let time = f.get_cloned(i) ?? ""
+        let (note, color) = if times.is_none() { ("…", colors.text2.clone()) } else if time.is_empty() { ("no answer", colors.err.clone()) } else { (time, colors.good.clone()) }
+        let _ = row.write_before(WIFI_WIDTH - PANEL_EDGE, note, color)
+        rows.push(row)
+    }
+    rows
+}

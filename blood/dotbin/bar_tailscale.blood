@@ -1,4 +1,4 @@
-/// Tailscale cell and its popup of devices. Tailscale's own settings are never changed here.
+/// Tailscale cell and its popup: the switch, and the devices.
 namespace dotbin
 
 const TAILSCALE_WIDTH: i64 = 336
@@ -26,7 +26,8 @@ fn show_tailscale(bar: Bar) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
 
 fn tailscale_popup_rows(bar: Bar, status: std.json.Value, on: bool) -> Vec<PopupRow> {
     let colors = bar.theme
-    let rows: Vec<PopupRow> = [popup_row("status", if on { "connected" } else { "off" }, if on { colors.text } else { colors.text3 }, "")]
+    let click = "@${bar.command("switch-ts ${if on { "down" } else { "up" }}")}"
+    let rows: Vec<PopupRow> = [popup_row("status", if on { "connected" } else { "off" }, if on { colors.text } else { colors.text2 }, click)]
     if on {
         for line in tailscale_rows(status).split("\n") {
             let fields = line.split("\t")
@@ -70,8 +71,12 @@ fn decorate_tailscale(bar: Bar, status: std.json.Value, on: bool, network: str) 
     }
     // Row 1 is this Mac.
     set(mut args, "ts.p.1", ["label.font=$BAR_FONT:${if on { "Bold" } else { "Regular" }}:12.0"])
+    let button = button_image(bar, if on { "turn off" } else { "turn on" })
+    let left = TAILSCALE_WIDTH - IMAGE_MARGIN - image_points(button)
+    set(mut args, "ts.p.0", row_image(button, left))
     if on && !network.is_empty() {
-        set_right_text(mut args, bar, "ts.p.0", TAILSCALE_WIDTH, network, colors.text3)
+        let start = ROW_LABEL_LEFT + text_width("connected ")
+        args.push("label=connected ${fit(network, (left - 8 - start).to_f64())}")
     }
     for line in tailscale_vnc(status).split("\n") {
         let (row, name) = split_once(line, " ")
@@ -100,4 +105,24 @@ fn decorate_tailscale(bar: Bar, status: std.json.Value, on: bool, network: str) 
         i += 1
     }
     let _ = sketchybar(args)
+}
+
+/// The switch: brings Tailscale `up` or `down`, with dots on the row meanwhile.
+fn switch_tailscale(bar: Bar, way: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let .Some(program) = tailscale_program() else { return }
+    if (way != "up" && way != "down") || !claim(bar, "ts_switch.lock") {
+        return
+    }
+    let row = status_row("ts.p.0", TAILSCALE_WIDTH)
+    bar.store("ts_switch.st", "${std.sys.Process.pid()}\t${row.item}\n")
+    // `up` waits for a browser login when there is none yet.
+    let (status, said) = run_with_dots(bar, row, program, [way.clone()], 20)
+    bar.forget("ts_switch.lock")
+    if status != 0 {
+        if said.contains("https://login.tailscale.com") {
+            let _ = status_of("open", ["-a", "Tailscale"])
+        }
+        show_failure(bar, "ts_switch.st", row)
+    }
+    show_tailscale(bar)
 }

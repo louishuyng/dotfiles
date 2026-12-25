@@ -3,15 +3,56 @@ namespace dotbin
 
 const GHOSTTY: str = "/Applications/Ghostty.app"
 
-/// Runs `dotbin bar WORDS` in a Ghostty window of its own. Given a program's path, Ghostty would ask whether to run it.
-fn open_window(bar: Bar, width: i64, height: i64, words: str) needs { std.sys.Process } {
-    let _ = status_of("open", [
-        "-na", GHOSTTY, "--args", "--window-width=$width", "--window-height=$height", "-e", "/bin/sh", "-c", "exec ${bar.command(words)}",
-    ])
+/// The Rex session that holds the bar's windows.
+const REX_SESSION: str = "bar"
+
+/// Runs `dotbin bar WORDS` in a window of its own: in Rex when it is the terminal of config.sh, else in
+/// Ghostty at the given size. False without either.
+fn open_window(bar: Bar, width: i64, height: i64, words: Vec<str>) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let command: Vec<str> = [bar.program.clone(), "bar"]
+    append(mut command, words)
+    if bar.setting("TERMINAL_APP", "") == "Rex" && open_rex_window(words[0], command) {
+        return true
+    }
+    if stat_target(GHOSTTY).is_none() {
+        return false
+    }
+    let quoted: Vec<str> = []
+    for word in command {
+        quoted.push(shell_quote(word))
+    }
+    // Given a program's path, Ghostty would ask whether to run it.
+    status_of("open", [
+        "-na", GHOSTTY, "--args", "--window-width=$width", "--window-height=$height", "-e", "/bin/sh", "-c", "exec ${std.text.join(quoted, " ")}",
+    ]) == 0
 }
 
-fn has_ghostty() -> bool needs { std.sys.Fs } {
-    stat_target(GHOSTTY).is_some()
+/// A window goes when its command ends, and the session with its last window.
+fn open_rex_window(label: str, command: Vec<str>) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Process } {
+    let known = rex_session(REX_SESSION)
+    let args: Vec<str> = if known is .Some(session) { ["run", "-s", session.clone(), "--label", label.clone()] } else { ["new", REX_SESSION, "--window", label.clone()] }
+    append(mut args, ["--json", "--"])
+    append(mut args, command)
+    let made = rex_json(args)
+    let session = known ?? text_at(made, "session_id")
+    let window = text_at(made, "window_id")
+    if window.is_empty() && items_at(made, "initial_windows").get_cloned(0) is .Some(first) {
+        window = text_at(first, "window_id")
+    }
+    if session.is_empty() || window.is_empty() {
+        return false
+    }
+    let _ = status_of("open", ["-b", "com.superlogical.rex"])
+    // An app that has just started connects within a second or two.
+    for _ in 0..25u64 {
+        if has_rex_app() {
+            break
+        }
+        sleep_ms(200)
+    }
+    let _ = rex_focus(session, window)
+    rex_show(session, window)
+    true
 }
 
 /// Ends the Ghostty that `open_window` started; one the user opened has no `words` in its command.
@@ -27,10 +68,8 @@ fn close_window(words: str) needs { std.sys.Process } {
     }
 }
 
-fn edit_config(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
-    if has_ghostty() {
-        open_window(bar, 100, 36, "edit-config-here")
-    } else {
+fn edit_config(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !open_window(bar, 100, 36, ["edit-config-here"]) {
         let _ = status_of("open", ["-t", "${bar.config_dir}/config.sh"])
     }
 }
@@ -78,11 +117,9 @@ fn config_mistakes(text: str) -> Vec<str> {
     mistakes
 }
 
-/// `list NAME`: all of NAME.all in a window, or in the text editor without Ghostty.
-fn open_list(bar: Bar, name: str) needs { std.sys.Fs, std.sys.Process } {
-    if has_ghostty() {
-        open_window(bar, 80, 28, "list-here ${shell_quote(name)}")
-    } else {
+/// `list NAME`: all of NAME.all in a window, or in the text editor without a terminal.
+fn open_list(bar: Bar, name: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !open_window(bar, 80, 28, ["list-here", name.clone()]) {
         let _ = status_of("open", ["-t", "${bar.cache}/$name.all"])
     }
 }

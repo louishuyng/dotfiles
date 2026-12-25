@@ -18,11 +18,24 @@ fn rex_session(name: str) -> Option<str> needs { std.sys.Env, std.sys.Process } 
     find_text(items_at(rex_json(["ls", "--json"]), "sessions"), "label", name, "session_id")
 }
 
+fn is_rex_app(client: std.json.Value) -> bool {
+    text_at(object_at(client, "info"), "kind") == "app"
+}
+
+fn has_rex_app() -> bool needs { std.sys.Env, std.sys.Process } {
+    for client in items_at(rex_json(["client", "ls", "--json"]), "clients") {
+        if is_rex_app(client) {
+            return true
+        }
+    }
+    false
+}
+
 /// Moves the app's view to a session. A focus on the server alone does not, and the app takes
 /// session.select from the CLI only with Remote Control on (Settings > Rex Server).
 fn rex_show(session: str, window: str) needs { std.sys.Env, std.sys.Process } {
     for client in items_at(rex_json(["--autostart=false", "client", "ls", "--json"]), "clients") {
-        if text_at(object_at(client, "info"), "kind") != "app" {
+        if !is_rex_app(client) {
             continue
         }
         let args: Vec<str> = ["--autostart=false", "-C", text_at(client, "client_id"), "do", "session.select", "session_id=$session"]

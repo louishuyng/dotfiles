@@ -1,4 +1,4 @@
-/// Small cells: appearance, new windows, the shell's folder, CI, Docker and the next event.
+/// Small cells: appearance, new windows, the shell's folder, CI and the next event.
 namespace dotbin
 
 /// Reloads only when the appearance really changed; macOS sends the event more than once.
@@ -102,28 +102,6 @@ fn gh_list(folder: str, args: Vec<str>) -> Vec<std.json.Value> needs { std.sys.P
         std.sys.IoError { .. } => return []
     }
     list_items(parse_json(out.stdout) ?? empty_object())
-}
-
-fn show_containers(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
-    let rows: Vec<PopupRow> = []
-    let statuses: Vec<str> = []
-    for line in run("docker", ["ps", "--format", "{{.Names}}\t{{.Status}}"]).split("\n") {
-        let (name, status) = split_once(line, "\t")
-        if !name.is_empty() {
-            let word = status.split(" ")[0].clone()
-            statuses.push(status.clone())
-            rows.push(popup_row(word, name, level_color(bar.theme, container_level([status])), "open -a ${shell_quote(bar.setting("TERMINAL_APP", "Terminal"))}"))
-        }
-    }
-    let count = rows.len()
-    draw_popup(bar, "docker", "DOCKER", rows, PopupLook {})
-    let level = container_level(statuses)
-    let picture = play_reel(bar, "docker", whale_reel(bar, count, level, save_level(bar, "docker", level)))
-    let shown: Vec<str> = if count == 0 { [] } else { ["label=$count"] }
-    if count > 0 && !picture.is_empty() {
-        shown.push(picture)
-    }
-    show_with_gap("docker", shown)
 }
 
 /// `text` around the first `separator`; all of it on the left when there is none.

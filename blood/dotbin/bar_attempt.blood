@@ -2,6 +2,9 @@
 namespace dotbin
 
 const DOT_FRAME_NS: u64 = 400_000_000
+/// Where a popup row's label starts.
+const ROW_LABEL_LEFT: i64 = 64
+const STATUS_GAP: i64 = 7
 
 fn is_alive(pid: str) -> bool needs { std.sys.Process } {
     let id = parse_integer(pid) ?? 0
@@ -17,14 +20,35 @@ fn claim(bar: Bar, name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     true
 }
 
-fn show_row_status(bar: Bar, item: str, width: i64, text: str, color: str) needs { std.sys.Fs, std.sys.Process } {
+/// A popup row and the text it has while no status shows.
+struct StatusRow {
+    item: str
+    label: str
+    width: i64
+}
+
+fn status_row(item: str, width: i64) -> StatusRow needs { std.sys.Clock, std.sys.Process } {
+    let shown = query_item(item) ?? empty_object()
+    let label = if shown.get_view("label") is .Some(found) { text_at(found.to_owned(), "value") } else { "" }
+    StatusRow { item: item.clone(), label: label, width: width }
+}
+
+/// The points a label may take beside `status`, which is drawn over the row's right end.
+fn room_beside(status: str, width: i64) -> i64 {
+    width - ROW_LABEL_LEFT - STATUS_GAP - text_width(status) - IMAGE_MARGIN
+}
+
+fn show_row_status(bar: Bar, row: StatusRow, text: str, color: str) needs { std.sys.Fs, std.sys.Process } {
     let args: Vec<str> = []
-    set_right_text(mut args, bar, item, width, text, color)
+    set_right_text(mut args, bar, row.item, row.width, text, color)
+    if !row.label.is_empty() {
+        args.push("label=${fit(row.label, room_beside(text, row.width).to_f64())}")
+    }
     let _ = sketchybar(args)
 }
 
 /// Runs a command for at most `seconds` with dots on the row; its exit status and output.
-fn run_with_dots(bar: Bar, item: str, width: i64, program: str, args: Vec<str>, seconds: u64) -> (u8, str) needs { std.sys.Fs, std.sys.Process } {
+fn run_with_dots(bar: Bar, row: StatusRow, program: str, args: Vec<str>, seconds: u64) -> (u8, str) needs { std.sys.Fs, std.sys.Process } {
     let cmd = quiet_command(program, args)
     cmd.stderr = std.sys.Stream.MergeStdout
     cmd.timeout_ns = seconds * SECOND_NS
@@ -35,7 +59,7 @@ fn run_with_dots(bar: Bar, item: str, width: i64, program: str, args: Vec<str>, 
         let frame: u64 = 0
         let limit = seconds * SECOND_NS / DOT_FRAME_NS
         while frame < limit {
-            show_row_status(bar, item, width, frames[frame % 3], bar.theme.text3)
+            show_row_status(bar, row, frames[frame % 3], bar.theme.text3)
             match try child.wait_within(DOT_FRAME_NS) {
                 .Ok(.None) => frame += 1
                 _ => break
@@ -49,15 +73,20 @@ fn run_with_dots(bar: Bar, item: str, width: i64, program: str, args: Vec<str>, 
     }
 }
 
-fn clear_row_status(item: str) needs { std.sys.Process } {
-    let _ = sketchybar(["--set", item.clone(), "background.image.drawing=off"])
+fn clear_row_status(row: StatusRow) needs { std.sys.Process } {
+    let args: Vec<str> = ["--set", row.item.clone(), "background.image.drawing=off"]
+    if !row.label.is_empty() {
+        args.push("label=${row.label}")
+    }
+    let _ = sketchybar(args)
 }
 
 /// Shows "failed" for 3 s, unless another attempt has taken over the row by then.
-fn show_failure(bar: Bar, name: str, item: str, width: i64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    show_row_status(bar, item, width, "failed", bar.theme.err)
+fn show_failure(bar: Bar, name: str, row: StatusRow) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    show_row_status(bar, row, "failed", bar.theme.err)
     std.sys.Clock.sleep(std.time.seconds(3))
-    if bar.cached(name) == "${std.sys.Process.pid()}" {
-        clear_row_status(item)
+    let (latest, item) = split_once(bar.cached(name), "\t")
+    if latest == "${std.sys.Process.pid()}" || item != row.item {
+        clear_row_status(row)
     }
 }

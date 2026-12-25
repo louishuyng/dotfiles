@@ -129,7 +129,7 @@ fn add_brackets(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
     add_bracket(mut args, "island.media", [
         "media", "media.disc", "media.prev", "media.play", "media.next", "vol.sep", "vol", "vol.gauge", "vol.pad",
     ], island)
-    for item in ["clock", "wifi", "bat", "agent.claude", "agent.codex", "agent.grok", "docker", "ci", "media", "vol.ul", "cal", "front_app"] {
+    for item in ["logo", "wordmark", "clock", "wifi", "bat", "agent.claude", "agent.codex", "agent.grok", "docker", "ci", "media", "vol.ul", "cal", "front_app"] {
         set(mut args, item, underline(2 - layout.height / 2))
     }
     for (item, offset) in [("ports", -13i64), ("ts", -13), ("cpu.ul", -12), ("pilo.ul", -12)] {

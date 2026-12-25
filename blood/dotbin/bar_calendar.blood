@@ -4,9 +4,9 @@
 /// transparent row of the same text.
 namespace dotbin
 
-const CALENDAR_ROWS: u64 = 28
+const CALENDAR_ROWS: u64 = 28 + FOCUS_ROWS
 const CALENDAR_EVENTS: u64 = 16
-const WEEKDAY_ROW: u64 = 3
+const WEEKDAY_ROW: u64 = 3 + FOCUS_ROWS
 
 struct Month {
     year: i64
@@ -143,7 +143,13 @@ fn show_calendar(bar: Bar, sender: str, step: i64) needs { std.sys.Clock, std.sy
     }
     let holidays = if marked.is_empty() { "" } else { holiday_rows(marked, base) ?? "" }
     let grid = week_rows(colors, month, holiday_days(holidays, base).split("\n"))
-    let rows = calendar_header(bar, month)
+    let rows: Vec<PopupRow> = []
+    for _ in 0..FOCUS_ROWS {
+        rows.push(hidden_row())
+    }
+    for row in calendar_header(bar, month) {
+        rows.push(row.clone())
+    }
     for row in grid.rows {
         rows.push(row.clone())
     }
@@ -158,10 +164,12 @@ fn show_calendar(bar: Bar, sender: str, step: i64) needs { std.sys.Clock, std.sy
     while rows.len() < CALENDAR_ROWS {
         rows.push(hidden_row())
     }
-    let look = PopupLook { width: 255, key_width: 98, extra: calendar_extra(bar, month, offset, grid.spans), refresh_extra: true }
-    draw_popup(bar, "clock", "CALENDAR", rows, look)
+    let extra = calendar_extra(bar, month, offset, grid.spans)
+    append(mut extra, focus_properties(bar))
+    let look = PopupLook { width: FOCUS_WIDTH, key_width: 98, extra: extra, refresh_extra: true }
+    draw_popup(bar, "clock", "", rows, look)
     if sender != "month" {
-        let _ = draw_clock()
+        let _ = draw_clock(bar)
     }
 }
 
@@ -191,7 +199,7 @@ fn calendar_extra(bar: Bar, month: Month, offset: i64, weeks: Vec<(u64, str)>) -
         set_spans(mut args, bar, row, spans)
     }
     let title = keep_spaces("${std.text.repeat(" ", 13)}${month.year}.${two_digits(month.month)}")
-    set(mut args, "clock.p.0", [
+    set(mut args, "clock.p.$FOCUS_ROWS", [
         "icon.drawing=on", "icon=$title", "icon.color=${colors.text}", "icon.width=0", "icon.padding_left=5", "icon.padding_right=0",
         "label.padding_left=3", "label.color=${if offset == 0 { colors.text3 } else { colors.text }}",
     ])

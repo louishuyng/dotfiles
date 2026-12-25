@@ -45,7 +45,7 @@ fn watch_main(bar: Bar, name: str) needs { std.sys.Clock, std.sys.Env, std.sys.F
     match name {
         "watch-rex" => run_watch(bar, Watch {
             // A closed Rex stays closed.
-            name: name.clone(), program: REX_BIN, args: ["--autostart=false", "events", "--all", "--json"], event: "agent_status_change", retry_ms: 10_000
+            name: name.clone(), program: rex_program(), args: ["--autostart=false", "events", "--all", "--json"], event: "agent_status_change", retry_ms: 10_000
         })
         // Spaceman has no hook for a workspace change, but its log has every completed switch.
         "watch-spaces" => run_watch(bar, Watch {

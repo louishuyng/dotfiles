@@ -19,8 +19,8 @@ import (
 var (
 	dotbin = cmp.Or(os.Getenv("DOTBIN"), os.Getenv("HOME")+"/.local/bin/dotbin")
 	fakes  = []string{
-		"backstage-regask", "defaults", "fzf", "gh", "gum", "killall", "lsappinfo", "open", "sesh",
-		"sketchybar", "timeout", "tmux", "zoxide",
+		"backstage-regask", "defaults", "docker", "fzf", "gh", "gum", "killall", "lsappinfo", "open", "rex", "sesh",
+		"sketchybar", "spaceman", "tailscale", "timeout", "tmux", "zoxide",
 	}
 )
 

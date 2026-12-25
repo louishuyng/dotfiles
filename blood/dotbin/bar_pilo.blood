@@ -1,8 +1,10 @@
-/// Pilo: the coding agents alive in Rex as an eye, one popup row per session.
+/// Pilo: the coding agents alive in Rex as an eye, and a panel to go to them, answer one or interrupt them all.
 namespace dotbin
 
 const PILO_WIDTH: i64 = 500
-const PILO_NAME_WIDTH: i64 = 137
+const PILO_NOTE: i64 = 112
+/// Lines of a waiting agent's screen that the panel shows.
+const PILO_SCREEN: u64 = 12
 
 fn state_color(theme: Theme, state: str) -> str {
     match state {
@@ -38,62 +40,182 @@ fn show_pilo(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.
     set(mut args, "pilo", ["drawing=on"])
     set(mut args, "pilo.ul", ["drawing=on"])
     let _ = sketchybar(args)
-    draw_pilo_popup(bar, lines, summary.get_cloned(1) ?? "0", summary.get_cloned(2) ?? "0")
+    draw_pilo_panel(bar, lines, summary.get_cloned(1) ?? "0", summary.get_cloned(2) ?? "0")
 }
 
-/// A shell command that brings the agent's own pane to the front.
-fn agent_click(bar: Bar, address: str) -> str {
-    if address.starts_with("rex:") { "${shell_quote(bar.program)} rex focus ${shell_quote(address[4..])}" } else { "" }
-}
-
-fn draw_pilo_popup(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs { std.sys.Fs, std.sys.Process } {
+fn draw_pilo_panel(bar: Bar, lines: Vec<str>, working: str, waiting: str) needs { std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
-    let rows: Vec<PopupRow> = []
-    let extra: Vec<str> = []
-    for i in 1..lines.len() {
-        let fields = lines[i].split("\t")
-        let state = fields.get_cloned(2) ?? ""
-        rows.push(popup_row(fields[0], fields.get_cloned(1) ?? "", state_color(colors, state), agent_click(bar, fields.get_cloned(3) ?? "")))
-        set(mut extra, "pilo.ul.p.${rows.len() - 1}", face_properties(bar, eye_reel(bar, state, false).steps[0].picture))
-    }
-    let legend = rows.len()
-    append_legend_title(mut rows)
-    for (state, meaning) in [
-        ("running", "working"),
-        ("blocked", "waiting on you - approve in the pane"),
-        ("stalled", "looks stuck - no signal for 10+ min"),
-        ("idle", "idle - waiting for your prompt"),
-        ("unbound", "no session - no agent open in rex"),
-    ] {
-        set(mut extra, "pilo.ul.p.${rows.len()}", face_properties(bar, eye_reel(bar, state, false).steps[0].picture))
-        rows.push(popup_row(state, meaning, state_color(colors, state), ""))
-    }
-    let widest: u64 = 0
-    for row in mut rows {
-        widest = std.num.max(widest, column_count(row.value))
-        row.value = keep_spaces(row.value)
-    }
-    set_legend_title(mut extra, bar, "pilo.ul.p", legend, (PILO_NAME_WIDTH.to_f64() + widest.to_f64() * 6.9).to_i64())
-    if popup_alignment() is .Some(side) {
-        set(mut extra, "pilo.ul", ["popup.align=$side"])
-    }
-    let title = "AGENTS"
+    let title = ""
     if waiting != "0" {
-        title.push(" · $waiting waiting")
+        title.push("$waiting waiting")
     }
     if working != "0" {
-        title.push(" · $working working")
+        title.push("${if title.is_empty() { "" } else { " · " }}$working working")
     }
-    draw_popup(bar, "pilo.ul", title, rows, PopupLook { key_width: PILO_NAME_WIDTH, extra: extra })
+    let rows: Vec<PanelRow> = [PanelRow { height: 6 }, panel_title(bar, PILO_WIDTH, "AGENTS IN REX", title)]
+    let open = bar.cached("pilo.ul.open")
+    for i in 1..lines.len() {
+        let f = lines[i].split("\t")
+        while f.len() < 4 {
+            f.push("")
+        }
+        rows.push(agent_row(bar, f))
+        if !open.is_empty() && open == f[3] && f[2] == "blocked" {
+            append_agent_screen(mut rows, bar, open)
+        }
+    }
+    rows.push(PanelRow { height: 6 })
+    if bar.cached("pilo.ul.ask") == "all" && working != "0" {
+        let row = text_row("Interrupt $working working?", colors.warn)
+        let _ = row.two_buttons(colors, PILO_WIDTH, ("interrupt", colors.err.clone(), "pilo interrupt"), ("keep", colors.text.clone(), "pilo keep"))
+        rows.push(row)
+    }
+    let footer = PanelRow { height: 36 }
+    footer.box(0, 0, PILO_WIDTH, 1, colors.line)
+    let _ = footer.button(colors, PANEL_EDGE, "new agent ↗", colors.text, "pilo new")
+    if working != "0" {
+        let _ = footer.button(colors, PILO_WIDTH - PANEL_EDGE - button_width("interrupt all"), "interrupt all", colors.text, "pilo ask")
+    }
+    rows.push(footer)
+    if popup_alignment() is .Some(side) {
+        let _ = sketchybar(["--set", "pilo.ul", "popup.align=$side"])
+    }
+    draw_panel(bar, "pilo.ul", PILO_WIDTH, rows)
 }
 
-/// Terminal columns of `text`: CJK takes two.
-fn column_count(text: str) -> u64 {
-    let columns: u64 = 0
-    for c in text.chars() {
-        columns += if in_table(EAW_WIDE, c) { 2 } else { 1 }
+/// `f` is a row of `running_agents`: app, note, state and address.
+fn agent_row(bar: Bar, f: Vec<str>) -> PanelRow {
+    let colors = bar.theme
+    let row = PanelRow {}
+    if f[3].is_empty() {
+        row.write(PANEL_EDGE, "no agent runs in Rex", colors.text2)
+        return row
     }
-    columns
+    row.write(PANEL_EDGE, if f[2] == "idle" { "○" } else { "●" }, if f[2] == "running" { colors.good } else { state_color(colors, f[2]) })
+    let start = PILO_WIDTH - PANEL_EDGE - button_width("go ↗")
+    let _ = row.button(colors, start, "go ↗", colors.text, "pilo go ${f[3]}")
+    if f[2] == "blocked" {
+        start -= BUTTON_GAP + button_width("answer")
+        let _ = row.button(colors, start, "answer", colors.text, "pilo answer ${f[3]}")
+    }
+    row.write(27, fit(f[0], (PILO_NOTE - 8 - 27).to_f64()), colors.text)
+    row.write(PILO_NOTE, fit(f[1], (start - 8 - PILO_NOTE).to_f64()), if f[2] == "idle" { colors.text2 } else { state_color(colors, f[2]) })
+    row
+}
+
+/// The end of the agent's screen as it was read, and the two keys that answer it.
+fn append_agent_screen(mut rows: Vec<PanelRow>, bar: Bar, address: str) needs { std.sys.Fs } {
+    let colors = bar.theme
+    for line in bar.cached("pilo.ul.screen").split("\n") {
+        let row = PanelRow { height: 18 }
+        row.write(27, fit(line, (PILO_WIDTH - 27 - PANEL_EDGE).to_f64()), colors.text2)
+        rows.push(row)
+    }
+    let said = bar.cached("pilo.ul.err.screen")
+    if !said.is_empty() {
+        rows.push(small_row(said, colors.err))
+    }
+    let row = PanelRow { height: 32 }
+    let next = row.button(colors, 27, "Return: take the marked answer", colors.text, "pilo return $address")
+    let _ = row.button(colors, next, "Esc: refuse", colors.text, "pilo escape $address")
+    rows.push(row)
+}
+
+/// The last lines of a terminal that have text, without tabs.
+fn screen_end(text: str) -> str {
+    let lines: Vec<str> = []
+    for line in text.split("\n") {
+        let shown = line.replace("\t", "    ").trim_end().clone()
+        if !shown.is_empty() {
+            lines.push(shown)
+        }
+    }
+    std.text.join(lines.view_of()[lines.len() - std.num.min(lines.len(), PILO_SCREEN)..].to_vec(), "\n")
+}
+
+/// "rex:session:01a…:block:01b…" as the flags that name the terminal.
+fn agent_place(address: str) -> Option<Vec<str>> {
+    let at = address.find(":block:") ?? 0
+    if at == 0 || !address.starts_with("rex:session:") {
+        return .None
+    }
+    .Some(["-s", address[4..at].clone(), "-b", address[at + 1..].clone()])
+}
+
+fn agent_screen(address: str) -> str needs { std.sys.Env, std.sys.Process } {
+    let args: Vec<str> = ["--autostart=false", "capture"]
+    append(mut args, agent_place(address) ?? return "")
+    screen_end(run_within(rex_program(), args, 3) ?? "")
+}
+
+fn send_agent_key(address: str, key: str) needs { std.sys.Env, std.sys.Process } {
+    let args: Vec<str> = ["--autostart=false", "send-key"]
+    append(mut args, agent_place(address) ?? return)
+    args.push(key.clone())
+    let _ = status_of(rex_program(), args)
+}
+
+/// The addresses of the agents in `state` now.
+fn agents_in(state: str) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.sys.Process } {
+    let found: Vec<str> = []
+    for line in running_agents().split("\n") {
+        let f = line.split("\t")
+        if f.len() == 4 && f[2] == state && !f[3].is_empty() {
+            found.push(f[3].clone())
+        }
+    }
+    found
+}
+
+fn press_agent(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let address = about.get_cloned(0) ?? ""
+    match verb {
+        "new" => {
+            open_and_close(bar, [NEW_AGENT_LINK])
+            return
+        }
+        "go" => {
+            close_popups(bar, "", [])
+            if address.starts_with("rex:") {
+                spawn_detached(bar.program, ["rex", "focus", address[4..].clone()])
+            }
+            return
+        }
+        "answer" => {
+            let again = bar.cached("pilo.ul.open") == address
+            bar.forget("pilo.ul.err.screen")
+            bar.store("pilo.ul.open", if again { "" } else { "$address\n" })
+            bar.store("pilo.ul.screen", agent_screen(address))
+        }
+        "return" => answer_agent(bar, address, "enter")
+        "escape" => answer_agent(bar, address, "escape")
+        "ask" => bar.store("pilo.ul.ask", "all\n")
+        "keep" => bar.forget("pilo.ul.ask")
+        "interrupt" => {
+            bar.forget("pilo.ul.ask")
+            for working in agents_in("running") {
+                send_agent_key(working, "escape")
+            }
+        }
+        _ => return
+    }
+    show_pilo(bar, "routine")
+}
+
+/// Sends a key only while the agent still waits and its screen is the one the panel showed: the key would
+/// answer whatever question is there now.
+fn answer_agent(bar: Bar, address: str, key: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let now = agent_screen(address)
+    if now.is_empty() || now != bar.cached("pilo.ul.screen") || !agents_in("blocked").contains(address) {
+        bar.store("pilo.ul.screen", now)
+        bar.store("pilo.ul.err.screen", "The screen changed. Read it again.\n")
+        return
+    }
+    bar.forget("pilo.ul.open")
+    bar.forget("pilo.ul.screen")
+    send_agent_key(address, key)
+    // The agent reports its new state a moment later.
+    sleep_ms(400)
 }
 
 /// Which side the popup opens to, so it stays on its display.

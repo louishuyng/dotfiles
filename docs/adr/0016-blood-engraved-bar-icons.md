@@ -21,7 +21,7 @@ were loose and others tight. Most readings had two levels, normal and alarm, whi
 - **One loop.** A cell writes the frames its icon plays, a reel, to a file. `dotbin bar reels` plays all
   of them on a 200 ms grid, so frames that fall together go to SketchyBar in one command. It replaces
   the separate loops of the cat, the logo and the agents' face.
-- **Motion says something.** The spider, cursor, heart, eye and cassette loop. Every other icon moves
+- **Motion says something.** The logo, cursor, heart, eye and cassette loop. Every other icon moves
   only when its reading changes, or while the battery charges.
 
 ## Update, 2026-12-25: palettes
@@ -34,7 +34,7 @@ means act now. `blood` and `organs` also use red for fine readings, so there the
 
 - **CPU.** SketchyBar uses 5.9 % of one core instead of 5.0 %, and `dotbin` 0.9 % in both. Each is the
   mean of three 25-second runs, taken in turn, with no music and no agent at work. If that matters,
-  lengthen the spider's rest in `icon_reels.blood` first.
+  lengthen the logo's rest in `icon_reels.blood` first.
 - **Code instead of files.** Changing a picture needs a build, where a PNG could be swapped.
 - **The notch.** Wi-Fi names are cut to 12 characters and a failed CI run reads "✗ ci", with its number in
   the popup. With all three agents at 100 %, ten containers and a failed run, the "✗" is still hidden.

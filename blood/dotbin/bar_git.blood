@@ -1,0 +1,263 @@
+/// The Git view of the logo's panel: the repositories open in Rex, and one of them with its pull
+/// requests and worktrees.
+namespace dotbin
+
+const GIT_REPOS: u64 = 8
+const GIT_PULLS: u64 = 6
+const GIT_WORKTREES: u64 = 6
+
+struct Repo {
+    folder: str
+    branch: str = ""
+    ahead: str = "0"
+    behind: str = "0"
+    changed: u64 = 0
+}
+
+struct Pull {
+    number: str
+    title: str
+    url: str
+    note: str
+}
+
+/// `git status --porcelain=v2 --branch`.
+fn parse_status(folder: str, text: str) -> Repo {
+    let repo = Repo { folder: folder.clone() }
+    for line in text.split("\n") {
+        if line.starts_with("# branch.head ") {
+            repo.branch = one_line(line[14..], 60)
+        } else if line.starts_with("# branch.ab ") {
+            let counts = words(line[12..])
+            repo.ahead = (counts.get_cloned(0) ?? "+0")[1..].clone()
+            repo.behind = (counts.get_cloned(1) ?? "-0")[1..].clone()
+        } else if !line.is_empty() && !line.starts_with("#") {
+            repo.changed += 1
+        }
+    }
+    repo
+}
+
+/// Without a lock on the index: an agent may be committing.
+fn read_repo(folder: str) -> Repo needs { std.sys.Process } {
+    parse_status(folder, run("git", ["--no-optional-locks", "-C", folder.clone(), "status", "--porcelain=v2", "--branch"]))
+}
+
+/// The repositories of the folders open in Rex, and the dotfiles.
+fn open_repos(bar: Bar) -> Vec<str> needs { std.sys.Env, std.sys.Process } {
+    let data = parse_json(run_within(rex_program(), ["--autostart=false", "do", "${bar.home}/.dotfiles/terminals/rex/scripts/picker-data.lua"], 3) ?? "") ?? empty_object()
+    let folders: Vec<str> = ["${bar.home}/.dotfiles"]
+    for block in items_at(data, "blocks") {
+        let folder = text_at(block, "cwd")
+        if folder.starts_with("/") && !folders.contains(folder) {
+            folders.push(folder)
+        }
+    }
+    let roots: Vec<str> = []
+    for folder in folders {
+        let root = run("git", ["-C", folder.clone(), "rev-parse", "--show-toplevel"]).trim().clone()
+        if !root.is_empty() && !roots.contains(root) && roots.len() < GIT_REPOS {
+            roots.push(root)
+        }
+    }
+    roots
+}
+
+/// `chosen` is the short hash of the folder that is open.
+fn git_rows(bar: Bar, chosen: str) -> Vec<PanelRow> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let title = PanelRow {}
+    title.write_bold(PANEL_EDGE, 11, "GIT", colors.text2)
+    let _ = title.button(colors, COMMANDS_WIDTH - PANEL_EDGE - button_width("‹ back"), "‹ back", colors.text, "logo open")
+    let rows: Vec<PanelRow> = [PanelRow { height: 6 }, title]
+    for folder in open_repos(bar) {
+        let repo = read_repo(folder)
+        let is_open = short_hash(folder) == chosen
+        rows.push(repo_row(bar, repo, is_open))
+        if is_open {
+            append_pulls(mut rows, bar, folder)
+            append_worktrees(mut rows, bar, folder)
+            let row = PanelRow { height: 32 }
+            let next = row.button(colors, 27, "lazygit ↗", colors.text, "logo lazygit $chosen")
+            let _ = row.button(colors, next, "GitHub ↗", colors.text, "logo github $chosen")
+            rows.push(row)
+        }
+    }
+    rows.push(PanelRow { height: 6 })
+    rows
+}
+
+fn repo_row(bar: Bar, repo: Repo, is_open: bool) -> PanelRow {
+    let colors = bar.theme
+    let row = PanelRow {}
+    let note = if repo.changed == 0 { "no changes" } else { "${repo.changed} changed" }
+    if repo.ahead != "0" || repo.behind != "0" {
+        note = "↑${repo.ahead} ↓${repo.behind} · $note"
+    }
+    let end = row.write_before(COMMANDS_WIDTH - PANEL_EDGE, note, if repo.changed == 0 { colors.text2 } else { colors.warn }) - 8
+    let name = fit(one_line(base_name(repo.folder), 40), 150.0)
+    row.write(PANEL_EDGE, name, colors.text)
+    let x = PANEL_EDGE + text_width(name) + 8
+    row.write(x, fit("${repo.branch} ${if is_open { "⌄" } else { "›" }}", (end - x).to_f64()), colors.text2)
+    row.on_click(0, COMMANDS_WIDTH, if is_open { "logo open git" } else { "logo repo ${short_hash(repo.folder)}" })
+    row
+}
+
+/// What a pull request waits for, from the fields `gh pr list` gives.
+fn pull_note(pull: std.json.Value) -> str {
+    for check in items_at(pull, "statusCheckRollup") {
+        let ended = "${text_at(check, "conclusion")}${text_at(check, "state")}"
+        if ended == "FAILURE" || ended == "ERROR" || ended == "TIMED_OUT" {
+            return "CI failed"
+        }
+    }
+    if truthy(pull, "isDraft").is_some() {
+        return "draft"
+    }
+    match text_at(pull, "reviewDecision") {
+        "APPROVED" => "approved"
+        "CHANGES_REQUESTED" => "changes asked"
+        "REVIEW_REQUIRED" => "needs review"
+        _ => "open"
+    }
+}
+
+/// The pull requests last read, when they are those of `folder`: its hash, then one on each line.
+fn known_pulls(bar: Bar, folder: str) -> Option<Vec<Pull>> needs { std.sys.Fs } {
+    let lines = bar.cached("logo.pulls").split("\n")
+    if lines[0] != short_hash(folder) {
+        return .None
+    }
+    let pulls: Vec<Pull> = []
+    for i in 1..lines.len() {
+        let f = lines[i].split("\t")
+        if f.len() == 4 {
+            pulls.push(Pull { number: f[0].clone(), note: f[1].clone(), url: f[2].clone(), title: f[3].clone() })
+        }
+    }
+    .Some(pulls)
+}
+
+fn read_pulls(bar: Bar, folder: str) needs { std.sys.Fs, std.sys.Process } {
+    let text = "${short_hash(folder)}\n"
+    for pull in gh_list(folder, ["pr", "list", "-L", "$GIT_PULLS", "--json", "number,title,url,isDraft,reviewDecision,statusCheckRollup"]) {
+        text.push("${shown_at(pull, "number", "")}\t${pull_note(pull)}\t${one_line(text_at(pull, "url"), 300)}\t${one_line(text_at(pull, "title"), 200)}\n")
+    }
+    bar.store("logo.pulls", text)
+}
+
+fn append_pulls(mut rows: Vec<PanelRow>, bar: Bar, folder: str) needs { std.sys.Fs } {
+    let colors = bar.theme
+    rows.push(small_row("PULL REQUESTS", colors.text3))
+    let .Some(pulls) = known_pulls(bar, folder) else {
+        rows.push(small_row("reading…", colors.text2))
+        return
+    }
+    if pulls.is_empty() {
+        rows.push(small_row("none open", colors.text2))
+    }
+    for pull in pulls {
+        let row = PanelRow {}
+        let start = COMMANDS_WIDTH - PANEL_EDGE - button_width("open ↗")
+        let _ = row.button(colors, start, "open ↗", colors.text, "logo pull ${pull.number}")
+        let color = match pull.note {
+            "CI failed" => colors.err
+            "needs review" | "changes asked" => colors.warn
+            "approved" => colors.good
+            _ => colors.text2
+        }
+        let end = row.write_before(start - 8, pull.note, color) - 8
+        row.write(27, fit("#${pull.number} ${pull.title}", (end - 27).to_f64()), colors.text)
+        rows.push(row)
+    }
+}
+
+/// The other worktrees of a repository, from `git worktree list --porcelain`.
+fn parse_worktrees(text: str, folder: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in text.split("\n") {
+        if line.starts_with("worktree ") && line[9..] != folder {
+            found.push(line[9..].clone())
+        }
+    }
+    found
+}
+
+fn append_worktrees(mut rows: Vec<PanelRow>, bar: Bar, folder: str) needs { std.sys.Process } {
+    let colors = bar.theme
+    let trees = parse_worktrees(run("git", ["-C", folder.clone(), "worktree", "list", "--porcelain"]), folder)
+    if trees.is_empty() {
+        return
+    }
+    let title = small_row("WORKTREES", colors.text3)
+    title.height = PANEL_ROW
+    let _ = title.button(colors, COMMANDS_WIDTH - PANEL_EDGE - button_width("clean ↗"), "clean ↗", colors.text, "logo clean")
+    rows.push(title)
+    for i in 0..std.num.min(trees.len(), GIT_WORKTREES) {
+        let tree = read_repo(trees[i])
+        let row = PanelRow { height: 24 }
+        let end = row.write_before(COMMANDS_WIDTH - PANEL_EDGE, if tree.changed == 0 { "no changes" } else { "${tree.changed} changed" }, if tree.changed == 0 { colors.text2 } else { colors.warn })
+        row.write(27, fit(one_line(base_name(trees[i]), 80), (end - 8 - 27).to_f64()), colors.text)
+        rows.push(row)
+    }
+    if trees.len() > GIT_WORKTREES {
+        rows.push(small_row("+${trees.len() - GIT_WORKTREES} more", colors.text2))
+    }
+}
+
+fn press_git(bar: Bar, verb: str, about: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if verb == "pull" {
+        for line in bar.cached("logo.pulls").split("\n") {
+            let f = line.split("\t")
+            if f.len() == 4 && f[0] == about && f[2].starts_with("https://") {
+                open_and_close(bar, [f[2].clone()])
+            }
+        }
+        return
+    }
+    let folder = ""
+    for root in open_repos(bar) {
+        if short_hash(root) == about {
+            folder = root.clone()
+        }
+    }
+    if folder.is_empty() {
+        return
+    }
+    match verb {
+        "repo" => {
+            bar.store("logo.open", "git $about\n")
+            show_commands(bar)
+            read_pulls(bar, folder)
+            if bar.cached("logo.open") == "git $about" {
+                show_commands(bar)
+            }
+        }
+        "lazygit" => {
+            close_popups(bar, "", [])
+            let _ = open_window(bar, 130, 36, ["lazygit-here", folder])
+        }
+        "github" => {
+            close_popups(bar, "", [])
+            let _ = gh_list(folder, ["repo", "view", "--web"])
+        }
+        _ => {}
+    }
+}
+
+/// `lazygit-here FOLDER`, in the window that the panel opened.
+fn lazygit_here(folder: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if run_tool_here("lazygit", ["-p", folder.clone()]) != 0 {
+        print("\n  press Return to close")
+        let _ = read_answer()
+    }
+    close_window("lazygit-here")
+}
+
+/// Runs a tool of Homebrew on this terminal. SketchyBar's CONFIG_DIR would make lazygit and lazydocker
+/// keep their config in the bar's folder.
+fn run_tool_here(name: str, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let all: Vec<str> = ["-u", "CONFIG_DIR", find_program(name, ["/opt/homebrew/bin/$name"]) ?? name.clone()]
+    append(mut all, args)
+    run_here("/usr/bin/env", all)
+}

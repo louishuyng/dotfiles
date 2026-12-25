@@ -14,6 +14,8 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let first = args.get_cloned(1) ?? ""
     match args.get_cloned(0) ?? "" {
         "popup" => toggle_popup(bar, first)
+        "tap" => tap(bar, args)
+        "press" => press(bar, args[1..].to_vec())
         "close" => close_popups(bar, "", [])
         "rows" => draw_popup(bar, first, args.get_cloned(2) ?? "", parse_rows(stdin_text()), PopupLook {})
         "theme" => reload_for_theme(bar, sender)
@@ -21,15 +23,22 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         "cwd" => show_folder(bar)
         "ci" => show_ci(bar)
         "docker" => show_containers(bar)
+        "docker-live" => follow_containers(bar)
+        "docker-here" => docker_here(bar, first, args.get_cloned(2) ?? "")
+        "commands" => show_commands(bar)
+        "space-list" => show_spaces(bar)
+        "lazygit-here" => lazygit_here(first)
+        "focus" => show_focus(bar)
+        "focus-loop" => focus_loop(bar)
         "calendar" => show_next_event(bar)
         "bat" => show_battery(bar)
         "lid" => toggle_lid(bar)
         "ts" => show_tailscale(bar)
+        "switch-ts" => switch_tailscale(bar, first)
         "ports" => show_ports(bar)
-        "free-port" => free_port(bar, first)
         "wifi" => show_wifi(bar, sender)
         "open-wifi" => open_wifi(bar)
-        "join-wifi" => join_wifi(bar, first, args.get_cloned(2) ?? "")
+        "net-live" => follow_network(bar)
         "volume" => show_volume(bar, sender)
         "mute" => toggle_mute(bar)
         "slider" => move_slider(bar, sender)
@@ -52,9 +61,10 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         "clock" => show_calendar(bar, sender, 0)
         "month" => show_calendar(bar, "month", parse_integer(first) ?? 0)
         "clock-tick" => {
-            let _ = draw_clock()
+            let _ = draw_clock(bar)
             draw_hourglass(bar)
             start_loop(bar, "clock-loop")
+            start_loop(bar, "focus-loop")
         }
         "clock-loop" => clock_loop(bar)
         "reels" => reel_loop(bar)
@@ -69,7 +79,7 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     0
 }
 
-/// "key<TAB>value<TAB>color<TAB>click[<TAB>right click]" lines.
+/// "key<TAB>value<TAB>color<TAB>click" lines.
 fn parse_rows(text: str) -> Vec<PopupRow> {
     let rows: Vec<PopupRow> = []
     for line in text.split("\n") {
@@ -80,7 +90,6 @@ fn parse_rows(text: str) -> Vec<PopupRow> {
                 value: fields.get_cloned(1) ?? ""
                 color: fields.get_cloned(2) ?? ""
                 click: fields.get_cloned(3) ?? ""
-                right_click: fields.get_cloned(4) ?? ""
             })
         }
     }

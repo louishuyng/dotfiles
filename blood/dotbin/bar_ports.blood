@@ -3,6 +3,21 @@ namespace dotbin
 
 const PORT_ROWS: u64 = 30
 const PORT_CACHE_SECONDS: f64 = 60.0
+const PORTS_WIDTH: i64 = 420
+/// How long a server has to end after it is asked to.
+const QUIT_CHECKS: u64 = 15
+
+/// A server that listens.
+struct Server {
+    port: str
+    pid: str
+    name: str
+    detail: str = ""
+    /// The container behind the port, or "".
+    container: str = ""
+    /// OrbStack's own ports are neither opened nor stopped.
+    internal: bool = false
+}
 
 struct Listener {
     pid: str
@@ -113,8 +128,8 @@ fn server_detail(process: str, command: str) -> str {
     process.clone()
 }
 
-/// "port<TAB>name · detail" lines in port order.
-fn list_ports(bar: Bar) -> Vec<(i64, str)> needs { std.sys.Fs, std.sys.Process } {
+/// The servers of the user, by port.
+fn list_servers(bar: Bar) -> Vec<Server> needs { std.sys.Fs, std.sys.Process } {
     let listeners = parse_listeners(run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]))
     let pids: Vec<str> = []
     for listener in listeners {
@@ -124,86 +139,171 @@ fn list_ports(bar: Bar) -> Vec<(i64, str)> needs { std.sys.Fs, std.sys.Process }
     let containers = bar.cached("ports.docker")
     let models = bar.cached("ports.ollama")
     let work = bar.setting("WORK_DIR", "${bar.home}/workspace")
-    let rows: Vec<(i64, str)> = []
+    let servers: Vec<Server> = []
     let seen: Set<i64> = Set.new()
     for listener in listeners {
         let port = parse_integer(listener.port) ?? continue
-        let what = if listener.process.starts_with("OrbStack") {
-            let container = value_for(containers, listener.port)
-            if container.is_empty() { "OrbStack internal · ssh·api" } else { "$container · docker" }
-        } else if listener.process == "ollama" {
-            "ollama · ${if models.is_empty() { "no model" } else { models }}"
-        } else {
+        let server = Server { port: "$port", pid: listener.pid.clone(), name: "ollama", detail: if models.is_empty() { "no model" } else { models.clone() } }
+        if listener.process.starts_with("OrbStack") {
+            server.container = value_for(containers, listener.port)
+            server.internal = server.container.is_empty()
+            server.name = if server.internal { "OrbStack" } else { server.container.clone() }
+            server.detail = if server.internal { "internal" } else { "docker" }
+        } else if listener.process != "ollama" {
             let folder = folders.get_cloned(listener.pid) ?? ""
             if !folder.starts_with("$work/") {
                 continue
             }
             let top = run("git", ["-C", folder.clone(), "rev-parse", "--show-toplevel"]).trim().clone()
             let command = run("ps", ["-o", "command=", "-p", listener.pid.clone()])
-            "${base_name(if top.is_empty() { folder } else { top })} · ${server_detail(listener.process, command)}"
+            server.name = base_name(if top.is_empty() { folder } else { top })
+            server.detail = server_detail(listener.process, command)
         }
         if seen.insert(port) {
-            rows.push((port, what))
+            servers.push(server)
         }
     }
-    rows.sort_by { a, b => a.0.cmp(b.0) }
-    rows
+    servers.sort_by { a, b => (parse_integer(a.port) ?? 0).cmp(parse_integer(b.port) ?? 0) }
+    servers
 }
 
 fn show_ports(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     refresh_port_owners(bar)
-    let ports = list_ports(bar)
+    let servers = list_servers(bar)
     let all = ""
-    let rows: Vec<PopupRow> = []
-    for (port, what) in ports {
-        all.push("$port\t$what\n")
-        if rows.len() < PORT_ROWS {
-            let row = popup_row(":$port", fit("$what  ↗", 260.0), bar.theme.text, "open http://localhost:$port")
-            row.right_click = bar.command("free-port $port")
-            rows.push(row)
-        }
+    for server in servers {
+        all.push("${server.port}\t${server.name} · ${server.detail}\n")
     }
     bar.store("ports.all", all)
-    if ports.len() > PORT_ROWS {
-        rows.push(popup_row("…", "+${ports.len() - PORT_ROWS} more · show all ↗", bar.theme.text2, bar.command("list ports")))
-    }
-    if ports.is_empty() {
-        rows.push(popup_row("_", "Nothing listens", bar.theme.text3, ""))
-    }
-    draw_popup(bar, "ports", "PORTS", rows, PopupLook {})
+    draw_panel(bar, "ports", PORTS_WIDTH, port_rows(bar, servers))
     let args: Vec<str> = []
-    set_reel(mut args, bar, "ports", anchor_reel(bar, !ports.is_empty()))
+    set_reel(mut args, bar, "ports", anchor_reel(bar, !servers.is_empty()))
     let _ = sketchybar(args)
 }
 
-/// Confirms, then stops what listens on `port`. A container is stopped through Docker: its listening
-/// process is OrbStack itself.
-fn free_port(bar: Bar, port: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if parse_integer(port).is_none() {
-        return
-    }
-    let what = value_for(bar.cached("ports.all"), port)
-    if what.starts_with("OrbStack internal") {
-        return
-    }
-    let container = std.text.strip_suffix(what, " · docker") ?? ""
-    let action = if container.is_empty() { "Kill" } else { "Stop container" }
-    if !confirm("Port $port\n$what", action) {
-        return
-    }
-    if container.is_empty() {
-        for pid in words(run("lsof", ["-ti", "tcp:$port", "-sTCP:LISTEN"])) {
-            let _ = status_of("kill", [pid.clone()])
+fn port_rows(bar: Bar, servers: Vec<Server>) -> Vec<PanelRow> needs { std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let rows: Vec<PanelRow> = [PanelRow { height: 6 }, panel_title(bar, PORTS_WIDTH, "PORTS", "${servers.len()} open")]
+    let ask = bar.cached("ports.ask")
+    for i in 0..std.num.min(servers.len(), PORT_ROWS) {
+        let server = servers[i]
+        rows.push(port_row(bar, server, busy_word(bar, "ports.busy.${server.port}"), ask == "${server.port} ${server.pid}"))
+        let said = bar.cached("ports.err.${server.port}")
+        if !said.is_empty() {
+            let row = PanelRow { height: 22 }
+            row.write(ROW_LABEL_LEFT, fit(said, (PORTS_WIDTH - ROW_LABEL_LEFT - PANEL_EDGE).to_f64()), colors.err)
+            rows.push(row)
         }
-    } else {
-        let _ = status_of(docker_program(bar), ["stop", container])
-        bar.forget("ports.docker")
     }
-    std.sys.Clock.sleep(std.time.seconds(1))
-    let _ = sketchybar(["--update"])
+    if servers.is_empty() {
+        let row = PanelRow {}
+        row.write(PANEL_EDGE, "Nothing listens", colors.text2)
+        rows.push(row)
+    } else if servers.len() > PORT_ROWS {
+        let row = PanelRow {}
+        row.write(PANEL_EDGE, "+${servers.len() - PORT_ROWS} more", colors.text2)
+        let _ = row.button(colors, PORTS_WIDTH - PANEL_EDGE - button_width("show all ↗"), "show all ↗", colors.text, "ports list")
+        rows.push(row)
+    }
+    rows.push(PanelRow { height: 6 })
+    rows
 }
 
-fn confirm(question: str, action: str) -> bool needs { std.sys.Process } {
-    let script = "on run argv\nset act to item 2 of argv\nreturn button returned of (display dialog (item 1 of argv) with title \"Kill port\" buttons {\"Cancel\", act} default button act cancel button \"Cancel\" with icon caution)\nend run"
-    run("osascript", ["-e", script, question.clone(), action.clone()]).trim() == action
+fn port_row(bar: Bar, server: Server, busy: str, asks: bool) -> PanelRow {
+    let colors = bar.theme
+    let row = PanelRow {}
+    row.write(PANEL_EDGE, ":${server.port}", if server.internal { colors.text3 } else { colors.text })
+    let verb = if server.container.is_empty() { "kill" } else { "stop" }
+    let about = if server.container.is_empty() { "kill ${server.port} ${server.pid}" } else { "stop ${server.port} ${server.container}" }
+    let end = PORTS_WIDTH - PANEL_EDGE
+    if !busy.is_empty() {
+        end = row.write_before(end, busy, colors.warn)
+    } else if asks {
+        // Keep stands where kill was, so a double click changes nothing.
+        end = row.two_buttons(colors, PORTS_WIDTH, (verb.clone(), colors.err.clone(), "ports $about"), ("keep", colors.text.clone(), "ports keep"))
+        row.write(ROW_LABEL_LEFT, fit("$verb ${server.name}?", (end - 8 - ROW_LABEL_LEFT).to_f64()), colors.warn)
+        return row
+    } else if !server.internal {
+        end = row.two_buttons(colors, PORTS_WIDTH, ("open ↗", colors.text.clone(), "ports open ${server.port}"), (verb, colors.text.clone(), "ports ask ${server.port} ${server.pid}"))
+    }
+    let room = (end - 8 - ROW_LABEL_LEFT).to_f64()
+    let name = fit(server.name, room)
+    row.write(ROW_LABEL_LEFT, name, if server.internal { colors.text3 } else { colors.text })
+    let left = room - points(name) - CELL_WIDTH
+    if left > 3.0 * CELL_WIDTH {
+        row.write(ROW_LABEL_LEFT + text_width(name) + 7, fit("· ${server.detail}", left), if server.internal { colors.text3 } else { colors.text2 })
+    }
+    row
+}
+
+/// What the buttons of the ports panel do.
+fn press_port(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let port = about.get_cloned(0) ?? ""
+    let target = about.get_cloned(1) ?? ""
+    match verb {
+        "open" => open_and_close(bar, ["http://localhost:$port"])
+        "list" => {
+            open_list(bar, "ports")
+            close_popups(bar, "", [])
+        }
+        "ask" => {
+            bar.store("ports.ask", "$port $target\n")
+            show_ports(bar)
+        }
+        "keep" => {
+            bar.forget("ports.ask")
+            show_ports(bar)
+        }
+        "kill" | "stop" => free_port(bar, port, target, verb == "stop")
+        _ => {}
+    }
+}
+
+/// Who listens on `port`.
+fn listening_pids(port: str) -> Vec<str> needs { std.sys.Process } {
+    words(run("lsof", ["-nP", "-ti", "tcp:$port", "-sTCP:LISTEN"]))
+}
+
+/// Ends the process or the container that the row named. A container is stopped through Docker: its
+/// listening process is OrbStack itself.
+fn free_port(bar: Bar, port: str, target: str, is_container: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if parse_integer(port).is_none() || target.is_empty() || !busy_word(bar, "ports.busy.$port").is_empty() {
+        return
+    }
+    mark_busy(bar, "ports.busy.$port", "stopping…")
+    bar.forget("ports.ask")
+    bar.forget("ports.err.$port")
+    show_ports(bar)
+    let complaint = if is_container {
+        let (status, said) = capture_all(docker_program(bar), ["stop", target.clone()], DOCKER_ACT_SECONDS)
+        bar.forget("ports.docker")
+        if status == 0 { "" } else { docker_complaint(said, []) }
+    } else {
+        quit_server(port, target)
+    }
+    bar.forget("ports.busy.$port")
+    if !complaint.is_empty() {
+        bar.store("ports.err.$port", "$complaint\n")
+    }
+    show_ports(bar)
+    spawn_detached(bar.program, ["bar", "docker"])
+}
+
+/// Asks process `pid` to end if it is still the one on `port`; what went wrong, or "".
+fn quit_server(port: str, pid: str) -> str needs { std.sys.Clock, std.sys.Process } {
+    if !listening_pids(port).contains(pid) {
+        return ""
+    }
+    if status_of("kill", [pid.clone()]) != 0 {
+        return "not allowed to stop process $pid"
+    }
+    for _ in 0..QUIT_CHECKS {
+        sleep_ms(200)
+        if !listening_pids(port).contains(pid) {
+            // launchd and the like start a new one within a moment.
+            sleep_ms(1000)
+            return if listening_pids(port).is_empty() { "" } else { "stopped, but something started it again" }
+        }
+    }
+    "process $pid did not stop"
 }

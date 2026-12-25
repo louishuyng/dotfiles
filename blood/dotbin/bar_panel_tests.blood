@@ -1,0 +1,103 @@
+namespace dotbin
+
+const PS_ROWS: str = "aaa111aaa111\tshop-web-1\trunning\tUp 3 hours (healthy)\tshop-web\tshop\tweb\nbbb222bbb222\tamazing_albattani\trunning\tUp About a minute\tghcr.io/x/mcp-atlassian:latest\t\t\nccc333ccc333\tshop-db\texited\tExited (0) 2 days ago\tmongo:8\tshop\tdb\n"
+const INSPECT_ROWS: str = "aaa111aaa111\tfalse\t3000 3000 3000 \nbbb222bbb222\ttrue\t\nccc333ccc333\tfalse\t27018 \n"
+
+test "a click finds the button under it, and none between two" {
+    let zones: Vec<str> = ["0 340 docker open abc", "350 380 docker ask stop abc"]
+    assert zone_at(zones, 339) == .Some(["docker", "open", "abc"])
+    assert zone_at(zones, 350) == .Some(["docker", "ask", "stop", "abc"])
+    assert zone_at(zones, 345) is .None
+    assert zone_at(["x y docker keep"], 1) is .None
+}
+
+test "containers are grouped by project, with the ones without a project last" {
+    let found = parse_containers(PS_ROWS, INSPECT_ROWS)
+    let shown: Vec<str> = []
+    for c in found {
+        shown.push("${c.label} ${c.is_up()} ${c.temporary} ${std.text.join(c.ports, ",")}")
+    }
+    assert shown == ["db false false 27018", "web true false 3000", "mcp-atlassian true true "]
+}
+
+test "a project label that Compose would refuse is no project" {
+    assert is_project_name("shop-2_b")
+    assert !is_project_name("--file") && !is_project_name("../x") && !is_project_name("a b") && !is_project_name("")
+}
+
+test "Docker's times and sizes are short" {
+    assert (short_age("Up 3 hours (healthy)"), short_age("Exited (0) 2 days ago"), short_age("Up About a minute")) == ("3h", "2d", "1m")
+    assert short_age("Created") == ""
+    assert (short_memory("117.3MiB / 7.8GiB"), short_memory("1.26GiB / 7.8GiB")) == ("117M", "1.3G")
+}
+
+test "a taken port names the container that has it" {
+    let said = "Error response from daemon: driver failed programming external connectivity: Bind for 0.0.0.0:3000 failed: port is already allocated"
+    assert taken_port(said) == .Some("3000")
+    assert docker_complaint(said, parse_containers(PS_ROWS, INSPECT_ROWS)) == "port 3000 is taken by shop/web"
+    assert docker_complaint(said, []) == "port 3000 is taken"
+    assert docker_complaint("Error response from daemon: No such container: x\n", []) == "No such container: x"
+    assert docker_complaint("", []) == "Docker did not answer"
+}
+
+test "the workspaces show their apps once, and an unknown one with a window joins them" {
+    let debug = parse_json("{\"floating\":[{\"window\":{\"app\":{\"pid\":10}},\"workspace\":\"C\"},{\"window\":{\"app\":{\"pid\":10}},\"workspace\":\"C\"}],\"tiles\":[{\"window\":{\"app\":{\"pid\":11}},\"workspace\":\"3\"},{\"window\":{\"app\":{\"pid\":11}},\"workspace\":\"--x\"}]}") ?? empty_object()
+    let names = parse_app_names("   10 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n   11 /Applications/Rex.app/Contents/MacOS/Rex\n")
+    let spaces = list_spaces(space_windows(debug), names)
+    assert spaces.len() == SPACE_LETTERS.len() + 1
+    assert (spaces[3].letter.clone(), std.text.join(spaces[3].apps, ",")) == ("C", "chrome")
+    assert (spaces[9].letter.clone(), std.text.join(spaces[9].apps, ",")) == ("3", "rex")
+}
+
+test "a setting changes its value and nothing else" {
+    let text = "# LOGO=x\nLOGO=pi          # the logo, LOGO=pi\nPALETTE=hacker\n"
+    assert with_setting(text, "LOGO", "dolphin") == "# LOGO=x\nLOGO=dolphin     # the logo, LOGO=pi\nPALETTE=hacker\n"
+    assert with_setting("A=1 # x", "A", "123456") == "A=123456 # x"
+    assert with_setting(text, "PALETTE", "crt").ends_with("\nPALETTE=crt\n")
+}
+
+test "a repository's state comes from one git status" {
+    let repo = parse_status("/x/shop", "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n1 .M N... a\n? b\n")
+    assert (repo.branch, repo.ahead, repo.behind, repo.changed) == ("main", "2", "1", 2)
+    assert parse_worktrees("worktree /x/shop\nHEAD a\n\nworktree /x/other tree\nHEAD b\n", "/x/shop") == ["/x/other tree"]
+}
+
+test "a failed check matters more than the review" {
+    let failed = parse_json("{\"reviewDecision\":\"APPROVED\",\"statusCheckRollup\":[{\"conclusion\":\"SUCCESS\"},{\"state\":\"FAILURE\"}]}") ?? empty_object()
+    let waiting = parse_json("{\"reviewDecision\":\"REVIEW_REQUIRED\",\"statusCheckRollup\":[]}") ?? empty_object()
+    assert (pull_note(failed), pull_note(waiting)) == ("CI failed", "needs review")
+}
+
+test "traffic counts only the last sample, by app" {
+    let found = parse_traffic(",bytes_in,bytes_out,\nold.1,900000,1,\n,bytes_in,bytes_out,\nAside Helper (A.8600,1000,500,\nAside.8,1000,0,\nrex.9,9000,0,\n")
+    assert found.len() == 2
+    assert (found[0].app.clone(), found[1].app.clone(), found[1].down, found[1].up) == ("rex", "Aside", 2000, 500)
+    assert (speed(6_200_000), speed(2_000)) == ("3.1 MB/s", "1 KB/s")
+}
+
+test "an answer's time is read from ping and dig" {
+    assert answer_time("64 bytes from 1.1.1.1: icmp_seq=0 ttl=57 time=24.018 ms\n") == "24 ms"
+    assert answer_time(";; Query time: 12 msec\n") == "12 ms"
+    assert answer_time("Request timeout") == ""
+}
+
+test "a focus session counts down, and stands still while paused" {
+    let .Some(runs) = parse_focus("4000\t50", 1000) else {
+        assert false
+        return
+    }
+    assert (runs.left, runs.minutes_left(), runs.hour(), runs.paused) == (3000, 50, 0, false)
+    let .Some(paused) = parse_focus("0\t50\t61", 9000) else {
+        assert false
+        return
+    }
+    assert (paused.left, paused.minutes_left(), paused.hour(), paused.paused) == (61, 2, 22, true)
+    assert parse_focus("", 1).is_none()
+    assert focus_total("2026-12-24\t50\n2026-12-25\t25\n2026-12-25\t50", "2026-12-25") == (2, 75)
+}
+
+test "an agent's address becomes flags, and nothing else does" {
+    assert agent_place("rex:session:01a:block:02b") == .Some(["-s", "session:01a", "-b", "block:02b"])
+    assert agent_place("tmux:%1") is .None
+    assert screen_end("a\n\n  b\t\n\n") == "a\n  b"
+}

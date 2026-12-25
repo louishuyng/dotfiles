@@ -1,7 +1,6 @@
 /// Coding agents running in Rex, one popup row each.
 namespace dotbin
 
-const REX_BIN: str = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 const STALL_SECONDS: f64 = 600.0
 const RANK_BLOCKED: u64 = 0
 const RANK_STALLED: u64 = 1
@@ -40,7 +39,7 @@ fn app_name(name: str) -> str {
 
 fn rex_agents() -> std.json.Value needs { std.sys.Env, std.sys.Process } {
     let script = "${env_or("HOME", "")}/.dotfiles/terminals/rex/scripts/agents.lua"
-    parse_json(run_within(REX_BIN, ["--autostart=false", "do", script], 3) ?? "") ?? .Null
+    parse_json(run_within(rex_program(), ["--autostart=false", "do", script], 3) ?? "") ?? .Null
 }
 
 fn running_agents() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Process } {

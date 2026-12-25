@@ -39,9 +39,9 @@ fake terminals and a fake bar. Why Blood, and what it costs: [ADR 0013](../docs/
 | `audio [set ID \| bt \| connect ADDRESS \| watch COMMAND]` | Lists and switches sound outputs; runs a command when mute or the output changes |
 | `axmenu front \| menus PID \| settings PID \| press PID MENU ITEM` | The front app, and an app's menus through Accessibility |
 | `events YYYY-MM-01 [IDS] \| today \| calid NAME` | Apple Calendar's events |
-| `newwin EXCLUDED [INCLUDED]`, `clickaway COMMAND` | Says when a large window is new; runs a command on a click outside the bar |
+| `newwin EXCLUDED [INCLUDED]`, `clickaway COMMAND`, `mouse` | Says when a large window is new; runs a command on a click outside the bar; where the mouse is |
 | `notch [DISPLAY]`, `displays` | The notch's edges; the UUIDs of the displays |
-| `textpng`, `textspans`, `artfit` | Text and square album art as images |
+| `textpng`, `textspans`, `panel`, `artfit` | Text, the rows of a popup with buttons, and square album art as images |
 | `appicon PATH.app`, `signal` | An app's icon as pixels for `dotbin` to engrave; the Wi-Fi signal in dBm |
 | `chromejs PID URL-PART SCRIPT` | JavaScript in a tab of one Chrome |
 

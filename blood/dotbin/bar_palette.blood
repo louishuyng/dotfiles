@@ -39,7 +39,7 @@ fn organ_pigment(icon: str) -> str {
 /// A sunset from the left end of the bar to the right one.
 fn dusk_pigment(icon: str) -> str {
     match icon {
-        "spider" | "cursor" => "0xffe0862c"
+        "spider" | "pi" | "mask" | "cursor" => "0xffe0862c"
         "cassette" | "play" | "pause" => "0xffe46c34"
         "speaker" | "gauge" => "0xffe45440"
         "whale" => "0xffe04460"
@@ -66,10 +66,10 @@ fn cyber_pigment(icon: str) -> str {
     }
 }
 
-/// Terminal green leads, on the spider and all it runs; the rest are the other colours of a terminal.
+/// Terminal green leads, on the cursor and the agents; the rest are the other colours of a terminal.
 fn hacker_pigment(icon: str) -> str {
     match icon {
-        "cassette" | "play" | "pause" | "heart" => "0xffff4fa0"
+        "pi" | "mask" | "cassette" | "play" | "pause" | "heart" => "0xffff4fa0"
         "speaker" | "gauge" | "chain" | "tower" => "0xff22d4ee"
         "whale" => "0xff4a94ff"
         "anchor" | "claude" => "0xffff9a1f"

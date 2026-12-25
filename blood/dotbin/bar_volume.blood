@@ -207,14 +207,14 @@ fn switch_output(bar: Bar, args: Vec<str>) needs { std.sys.Clock, std.sys.Env, s
     if !claim(bar, "vol_out.lock") {
         return
     }
-    bar.store("vol_out.st", "${std.sys.Process.pid()}\n")
-    let item = "vol.ul.p.$row"
-    let (status, _) = run_with_dots(bar, item, VOLUME_WIDTH, bar.barkit(), ["audio", args[1].clone(), args[2].clone()], 10)
+    let shown = status_row("vol.ul.p.$row", VOLUME_WIDTH)
+    bar.store("vol_out.st", "${std.sys.Process.pid()}\t${shown.item}\n")
+    let (status, _) = run_with_dots(bar, shown, bar.barkit(), ["audio", args[1].clone(), args[2].clone()], 10)
     bar.forget("vol_out.lock")
     if status == 0 {
-        clear_row_status(item)
+        clear_row_status(shown)
         show_volume(bar, "routine")
     } else {
-        show_failure(bar, "vol_out.st", item, VOLUME_WIDTH)
+        show_failure(bar, "vol_out.st", shown)
     }
 }

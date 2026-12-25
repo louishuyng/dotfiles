@@ -3,7 +3,7 @@
 /// Row keys: "_" is one line of text, "=" a calendar cell row, "~" a hidden row that keeps the count fixed.
 namespace dotbin
 
-const POPUP_PARENTS: [str; 14] = ["cpu.ul", "pilo.ul", "bat", "agent", "ports", "ts", "docker", "ci", "media", "vol.ul", "cal", "wifi", "clock", "front_app"]
+const POPUP_PARENTS: [str; 16] = ["logo", "wordmark", "cpu.ul", "pilo.ul", "bat", "agent", "ports", "ts", "docker", "ci", "media", "vol.ul", "cal", "wifi", "clock", "front_app"]
 const NO_BREAK_SPACE: str = "\u{A0}"
 const CLEAR: str = "0x00000000"
 
@@ -13,7 +13,6 @@ struct PopupRow {
     color: str = ""
     /// Shell command for a click; it closes the popup first unless it starts with "@".
     click: str = ""
-    right_click: str = ""
 }
 
 struct PopupLook {
@@ -67,6 +66,8 @@ fn underlines_of(parent: str) -> Vec<(str, str)> {
         "vol.ul" => "speaker"
         "wifi" => "tower"
         "clock" => "hourglass"
+        "logo" => "mask"
+        "wordmark" => "cursor"
         _ => "spider"
     }
     [(parent.clone(), icon.clone())]
@@ -83,6 +84,11 @@ fn close_popups(bar: Bar, keep: str, more: Vec<str>) needs { std.sys.Fs, std.sys
         // The next open starts at this month again.
         bar.forget("popup_open")
         spawn_detached(bar.program, ["bar", "clock"])
+    }
+    if !panel_cell(was_open).is_empty() && keep != was_open {
+        bar.forget("popup_open")
+        reset_panel(bar, was_open)
+        spawn_detached(bar.program, ["bar", panel_cell(was_open)])
     }
     let args: Vec<str> = []
     for parent in POPUP_PARENTS {
@@ -123,6 +129,13 @@ fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
     close_popups(bar, parent, args)
     bar.store("popup_open", "$parent\n")
     spawn_detached(bar.barkit(), ["clickaway", bar.command("close")])
+    match parent {
+        "docker" => start_loop(bar, "docker-live")
+        "logo" | "wordmark" | "pilo.ul" | "ports" => spawn_detached(bar.program, ["bar", panel_cell(parent)])
+        "clock" => spawn_detached(bar.program, ["bar", "focus"])
+        "wifi" => start_loop(bar, "net-live")
+        _ => {}
+    }
 }
 
 /// The torn tape under an open cell, as wide as `item` and in the pigment of `icon`.
@@ -139,11 +152,7 @@ fn tape_properties(bar: Bar, item: str, icon: str) -> Vec<str> needs { std.sys.F
 
 /// The row fields as one line, which is also how the last drawn rows are remembered.
 fn row_line(row: PopupRow) -> str {
-    let line = "${row.key}\t${row.value}\t${row.color}\t${row.click}"
-    if !row.right_click.is_empty() {
-        line.push("\t${row.right_click}")
-    }
-    line
+    "${row.key}\t${row.value}\t${row.color}\t${row.click}"
 }
 
 /// Items SketchyBar has in `parent`'s popup now; none when the query fails.
@@ -248,19 +257,13 @@ fn row_properties(bar: Bar, row: PopupRow, look: PopupLook) -> Vec<str> {
 }
 
 fn click_script(bar: Bar, row: PopupRow) -> str {
-    let close = bar.command("close")
-    let left = if row.click.starts_with("@") {
+    if row.click.starts_with("@") {
         row.click[1..].clone()
     } else if row.click.is_empty() {
         ""
     } else {
-        "${row.click}; $close"
+        "${row.click}; ${bar.command("close")}"
     }
-    if row.right_click.is_empty() {
-        return left
-    }
-    let otherwise = if left.is_empty() { ":" } else { left }
-    "if [ \"$$BUTTON\" = right ]; then $close; ${row.right_click}; else $otherwise; fi"
 }
 
 /// A cell's new text; the colour is left alone when empty.

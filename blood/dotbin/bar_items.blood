@@ -99,12 +99,13 @@ fn add_left_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.s
     let colors = bar.theme
     if layout.flat {
         let logo = chosen_logo(bar)
-        add_picture(mut args, "logo", "left", picture(0, logo.width, 0), ["label.drawing=off", "padding_left=$GAP", play_reel(bar, "logo", logo.reel)])
+        add_picture(mut args, "logo", "left", picture(0, logo.width, 0), ["label.drawing=off", "padding_left=$GAP", "popup.align=left", on_click(bar, "popup logo"), play_reel(bar, "logo", logo.reel)])
     }
     add_item(mut args, "wordmark", "left", [
         "icon.drawing=off", "label=workspace", "label.font=$BAR_FONT:Regular:12.0", "label.padding_left=11", "label.padding_right=$TEXT_GAP",
+        "popup.align=left", on_click(bar, "popup wordmark"),
     ])
-    add_picture(mut args, "wordmark.cursor", "left", icon_picture(0, TAPE, 0), ["label.drawing=off", play_reel(bar, "wordmark.cursor", cursor_reel(bar))])
+    add_picture(mut args, "wordmark.cursor", "left", icon_picture(0, TAPE, 0), ["label.drawing=off", on_click(bar, "popup wordmark"), play_reel(bar, "wordmark.cursor", cursor_reel(bar))])
     // The log watcher reports a switch at once; the timer is the backstop.
     add_item(mut args, "spaces", "left", ["drawing=off", "updates=on", "update_freq=30", runs(bar, "spaces")])
     subscribe(mut args, "spaces", ["spaceman_workspace_change", "system_woke"])

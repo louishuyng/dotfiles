@@ -1,0 +1,376 @@
+/// Docker cell and its panel: every container by Compose project, with buttons to run and stop them.
+namespace dotbin
+
+const DOCKER_WIDTH: i64 = 380
+const DOCKER_ROWS: u64 = 24
+const DOCKER_SECONDS: u64 = 5
+/// How long the numbers of `docker stats` count as current.
+const STATS_SECONDS: f64 = 15.0
+const PS_FORMAT: str = "{{.ID}}\t{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}\t{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}"
+/// Ports that are open now, then those a start would open.
+const INSPECT_FORMAT: str = "{{printf \"%.12s\" .Id}}\t{{.HostConfig.AutoRemove}}\t{{range .NetworkSettings.Ports}}{{range .}}{{.HostPort}} {{end}}{{end}}{{range .HostConfig.PortBindings}}{{range .}}{{.HostPort}} {{end}}{{end}}"
+
+struct Container {
+    id: str
+    name: str
+    /// What the panel calls it.
+    label: str
+    /// The Compose project, or "".
+    project: str
+    state: str
+    status: str
+    image: str
+    ports: Vec<str> = []
+    /// Started with --rm: a stop deletes it.
+    temporary: bool = false
+}
+
+fn Container.is_up(c: Container) -> bool {
+    c.state == "running" || c.state == "restarting" || c.state == "paused"
+}
+
+/// Compose allows only these, but anyone can put another text in the label.
+fn is_project_name(text: str) -> bool {
+    let bytes = std.bytes.of_str(text)
+    if bytes.is_empty() || bytes[0] == '-' || bytes[0] == '_' {
+        return false
+    }
+    bytes.view_of().all { b => std.text.is_ascii_digit(b) || (b >= 'a' && b <= 'z') || b == '-' || b == '_' }
+}
+
+/// Docker's own "adjective_surname".
+fn is_made_up(name: str) -> bool {
+    let (first, second) = split_once(name, "_")
+    let letters = std.bytes.of_str("$first$second")
+    !first.is_empty() && !second.is_empty() && letters.view_of().all { b => b >= 'a' && b <= 'z' }
+}
+
+/// "ghcr.io/sooperset/mcp-atlassian:latest" without the registry and the tag.
+fn image_name(image: str) -> str {
+    split_once(split_once(after_last(image, "/"), "@").0, ":").0
+}
+
+fn container_label(name: str, project: str, service: str, image: str) -> str {
+    if !project.is_empty() {
+        if name.starts_with("$project-") {
+            let rest = name[project.len() + 1..].clone()
+            return if rest.ends_with("-1") { rest[..rest.len() - 2].clone() } else { rest }
+        }
+        return if service.is_empty() { name.clone() } else { service.clone() }
+    }
+    if is_made_up(name) { image_name(image) } else { name.clone() }
+}
+
+/// Rows of `docker ps` with `PS_FORMAT`, and of `docker inspect` with `INSPECT_FORMAT`; by project, the
+/// containers without one last.
+fn parse_containers(listed: str, inspected: str) -> Vec<Container> {
+    let found: Vec<Container> = []
+    for line in listed.split("\n") {
+        let f = line.split("\t")
+        if f.len() < 7 {
+            continue
+        }
+        let project = if is_project_name(f[5]) { f[5].clone() } else { "" }
+        let c = Container {
+            id: f[0].clone(), name: f[1].clone(), label: container_label(f[1], project, f[6], f[4]),
+            project: project, state: f[2].clone(), status: f[3].clone(), image: after_last(f[4], "/"),
+        }
+        for row in inspected.split("\n") {
+            let g = row.split("\t")
+            if g.len() == 3 && g[0] == c.id {
+                c.temporary = g[1] == "true"
+                for port in words(g[2]) {
+                    if port != "0" && !c.ports.contains(port) {
+                        c.ports.push(port.clone())
+                    }
+                }
+            }
+        }
+        found.push(c)
+    }
+    found.sort_by { a, b => container_order(a).cmp(container_order(b)) }
+    found
+}
+
+fn container_order(c: Container) -> str {
+    "${if c.project.is_empty() { "2" } else { "1" }}${c.project}\t${c.label}\t${c.name}"
+}
+
+/// None when Docker does not answer.
+fn read_containers(bar: Bar) -> Option<Vec<Container>> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let program = docker_program(bar)
+    let listed = run_within(program, ["ps", "-a", "--format", PS_FORMAT], DOCKER_SECONDS)?
+    let args: Vec<str> = ["container", "inspect", "--format", INSPECT_FORMAT]
+    let count: u64 = 0
+    for line in listed.split("\n") {
+        if !line.is_empty() {
+            args.push(split_once(line, "\t").0.clone())
+            count += 1
+        }
+    }
+    .Some(parse_containers(listed, if count == 0 { "" } else { run(program, args) }))
+}
+
+/// "3h" of "Up 3 hours (healthy)" or "Exited (0) 3 hours ago"; "" when it has no time.
+fn short_age(status: str) -> str {
+    let parts = words(status)
+    for i in 0..parts.len() {
+        let unit = match if parts[i].ends_with("s") { parts[i][..parts[i].len() - 1].clone() } else { parts[i].clone() } {
+            "second" => "s"
+            "minute" => "m"
+            "hour" => "h"
+            "day" => "d"
+            "week" => "w"
+            "month" => "mo"
+            "year" => "y"
+            _ => continue
+        }
+        let before = if i == 0 { "" } else { parts[i - 1].clone() }
+        // "About a minute", "Less than a second"
+        return "${parse_integer(before) ?? 1}$unit"
+    }
+    ""
+}
+
+/// "117M" of "117.3MiB / 7.8GiB".
+fn short_memory(usage: str) -> str {
+    let used = split_once(usage, " ").0
+    for (unit, sign, digits) in [("GiB", "G", 1u64), ("MiB", "M", 0), ("KiB", "K", 0)] {
+        if used.ends_with(unit) {
+            return "${std.text.fmt_f64_fixed(std.num.parse_f64(used[..used.len() - unit.len()]) ?? 0.0, digits)}$sign"
+        }
+    }
+    used
+}
+
+/// What stands at the right of a container's row, and its colour.
+fn container_note(bar: Bar, c: Container) -> (str, str) needs { std.sys.Clock, std.sys.Fs } {
+    let colors = bar.theme
+    if !c.is_up() {
+        let age = short_age(c.status)
+        return (if c.state == "exited" { "stopped $age" } else { c.state.clone() }, colors.text2.clone())
+    }
+    if c.status.contains("(unhealthy)") {
+        return ("unhealthy", colors.err.clone())
+    }
+    if c.state != "running" {
+        return (c.state.clone(), colors.warn.clone())
+    }
+    let load = if file_age("${bar.cache}/docker.stats") < STATS_SECONDS { value_for(bar.cached("docker.stats"), c.id) } else { "" }
+    (if load.is_empty() { "up ${short_age(c.status)}" } else { load }, colors.text2.clone())
+}
+
+fn show_containers(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let known = read_containers(bar)
+    let containers = known ?? []
+    let statuses: Vec<str> = []
+    for c in containers {
+        if c.is_up() {
+            statuses.push(c.status.clone())
+        }
+    }
+    let count = statuses.len()
+    draw_panel(bar, "docker", DOCKER_WIDTH, if known.is_some() { docker_rows(bar, containers, count) } else { docker_off_rows(bar) })
+    let level = container_level(statuses)
+    let shown: Vec<str> = if count == 0 {
+        // Nothing follows the whale, so neither does the room before a number.
+        ["label.drawing=off", "icon.width=${WHALE.points}"]
+    } else {
+        ["label.drawing=on", "label=$count", "icon.width=${WHALE.points + TEXT_GAP}"]
+    }
+    let picture = play_reel(bar, "docker", whale_reel(bar, count, level, save_level(bar, "docker", level)))
+    if !picture.is_empty() {
+        shown.push(picture)
+    }
+    show_with_gap("docker", shown)
+}
+
+fn docker_off_rows(bar: Bar) -> Vec<PanelRow> needs { std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let row = PanelRow {}
+    let busy = busy_word(bar, "docker.busy.orbstack")
+    if busy.is_empty() {
+        row.write(PANEL_EDGE, "OrbStack is not running", colors.text)
+        let _ = row.button(colors, DOCKER_WIDTH - PANEL_EDGE - button_width("start"), "start", colors.text, "docker orbstack")
+    } else {
+        row.write(PANEL_EDGE, "OrbStack is starting…", colors.warn)
+    }
+    let rows: Vec<PanelRow> = [PanelRow { height: 6 }, panel_title(bar, DOCKER_WIDTH, "DOCKER", "off"), row]
+    push_docker_error(mut rows, bar, "orbstack")
+    rows.push(PanelRow { height: 6 })
+    rows
+}
+
+/// A ▶ or ■ at the right end of a row.
+fn PanelRow.switch(mut row: PanelRow, bar: Bar, right: i64, sign: str, words: str) {
+    row.write(right - 10, sign, bar.theme.text)
+    row.on_click(right - 18, right + 8, words)
+}
+
+fn docker_rows(bar: Bar, containers: Vec<Container>, count: u64) -> Vec<PanelRow> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let colors = bar.theme
+    let rows: Vec<PanelRow> = [PanelRow { height: 6 }, panel_title(bar, DOCKER_WIDTH, "DOCKER", "$count up · ${containers.len() - count} stopped")]
+    let open = bar.cached("docker.open")
+    let ask = bar.cached("docker.ask")
+    let last: Option<str> = .None
+    for i in 0..std.num.min(containers.len(), DOCKER_ROWS) {
+        let c = containers[i]
+        if last != .Some(c.project.clone()) {
+            last = .Some(c.project.clone())
+            rows.push(PanelRow { height: 6 })
+            rows.push(group_row(bar, containers, c.project))
+            push_docker_error(mut rows, bar, c.project)
+        }
+        let busy = busy_word(bar, "docker.busy.${c.id}")
+        rows.push(container_row(bar, c, busy, open == c.id))
+        push_docker_error(mut rows, bar, c.id)
+        if ask == "stop ${c.id}" {
+            rows.push(question_row(bar, "Runs with --rm: stop deletes it", "stop", "docker stop ${c.id}"))
+        } else if ask == "remove ${c.id}" {
+            rows.push(question_row(bar, "Remove it? Volumes stay", "remove", "docker remove ${c.id}"))
+        }
+        if open == c.id && busy.is_empty() {
+            append_tray(mut rows, bar, c)
+        }
+    }
+    if containers.is_empty() {
+        let row = PanelRow {}
+        row.write(PANEL_EDGE, "No containers", colors.text2)
+        rows.push(row)
+    } else if containers.len() > DOCKER_ROWS {
+        let row = PanelRow {}
+        row.write(PANEL_EDGE, "+${containers.len() - DOCKER_ROWS} more in lazydocker", colors.text2)
+        rows.push(row)
+    }
+    rows.push(PanelRow { height: 6 })
+    if ask == "all" && count > 0 {
+        rows.push(stop_all_question(bar, containers, count))
+    }
+    rows.push(docker_footer(bar, count))
+    rows
+}
+
+fn group_row(bar: Bar, containers: Vec<Container>, project: str) -> PanelRow needs { std.sys.Fs, std.sys.Process } {
+    let (total, up, busy) = (0u64, 0u64, false)
+    for c in containers {
+        if c.project == project {
+            total += 1
+            up += if c.is_up() { 1 } else { 0 }
+            busy = busy || !busy_word(bar, "docker.busy.${c.id}").is_empty()
+        }
+    }
+    let name = if project.is_empty() { "no project" } else { fit(project, 220.0) }
+    let row = PanelRow {}
+    row.write_bold(PANEL_EDGE, 12, name, bar.theme.text2)
+    row.write(PANEL_EDGE + text_width(name) + 8, "$up/$total", bar.theme.text2)
+    if !project.is_empty() && !busy {
+        let right = DOCKER_WIDTH - PANEL_EDGE
+        if up > 0 {
+            row.switch(bar, right, "■", "docker down $project")
+        }
+        if up < total {
+            row.switch(bar, if up > 0 { right - 26 } else { right }, "▶", "docker up $project")
+        }
+    }
+    row
+}
+
+fn container_row(bar: Bar, c: Container, busy: str, is_open: bool) -> PanelRow needs { std.sys.Clock, std.sys.Fs } {
+    let colors = bar.theme
+    let up = c.is_up()
+    let row = PanelRow {}
+    let level = if up { container_level([c.status.clone()]) } else { 0 }
+    let (dot, tone) = if !busy.is_empty() {
+        ("●", colors.warn.clone())
+    } else if !up {
+        ("○", colors.text3.clone())
+    } else {
+        ("●", if level == 0 { colors.good.clone() } else { level_color(colors, level) })
+    }
+    row.write(PANEL_EDGE, dot, tone)
+    let (note, note_color) = if busy.is_empty() { container_note(bar, c) } else { (busy.clone(), colors.warn.clone()) }
+    let right = DOCKER_WIDTH - PANEL_EDGE
+    let note_left = row.write_before(right - 28, note, note_color)
+    let name = fit(c.label, (note_left - 27 - 24).to_f64())
+    row.write(27, name, if up { colors.text } else { colors.text2 })
+    row.write(27 + text_width(name) + 8, if is_open { "⌄" } else { "›" }, colors.text3)
+    row.on_click(0, right - 18, "docker open ${c.id}")
+    if busy.is_empty() {
+        if up {
+            row.switch(bar, right, "■", if c.temporary { "docker ask stop ${c.id}" } else { "docker stop ${c.id}" })
+        } else {
+            row.switch(bar, right, "▶", "docker start ${c.id}")
+        }
+    }
+    row
+}
+
+/// The rows under an open container.
+fn append_tray(mut rows: Vec<PanelRow>, bar: Bar, c: Container) {
+    let colors = bar.theme
+    let about = PanelRow { height: 24 }
+    let text = if c.label == c.name || !c.project.is_empty() { c.image.clone() } else { "${c.name} · ${c.image}" }
+    for port in c.ports {
+        text.push(" · :$port")
+    }
+    about.write(27, fit(text, (DOCKER_WIDTH - 27 - PANEL_EDGE).to_f64()), colors.text2)
+    rows.push(about)
+    let row = PanelRow { height: 32 }
+    let x: i64 = 27
+    if c.is_up() {
+        x = row.button(colors, x, "restart", colors.text, "docker restart ${c.id}")
+        x = row.button(colors, x, "logs ↗", colors.text, "docker logs ${c.id}")
+        x = row.button(colors, x, "shell ↗", colors.text, "docker shell ${c.id}")
+        if c.ports.get_cloned(0) is .Some(port) {
+            let _ = row.button(colors, x, ":$port ↗", colors.text, "docker web $port")
+        }
+    } else {
+        x = row.button(colors, x, "logs ↗", colors.text, "docker logs ${c.id}")
+        let _ = row.button(colors, x, "remove", colors.text, "docker ask remove ${c.id}")
+    }
+    rows.push(row)
+}
+
+/// Keep stands where the button that asked was, so a double click changes nothing.
+fn question_row(bar: Bar, question: str, yes: str, words: str) -> PanelRow {
+    let colors = bar.theme
+    let row = PanelRow {}
+    row.write(27, question, colors.warn)
+    let _ = row.two_buttons(colors, DOCKER_WIDTH, (yes.clone(), colors.err.clone(), words.clone()), ("keep", colors.text.clone(), "docker keep"))
+    row
+}
+
+fn stop_all_question(bar: Bar, containers: Vec<Container>, count: u64) -> PanelRow {
+    let ids = ""
+    let lost: u64 = 0
+    for c in containers {
+        if c.is_up() {
+            ids.push(" ${c.id}")
+            lost += if c.temporary { 1 } else { 0 }
+        }
+    }
+    let question = if lost == 0 { "Stop all $count?" } else { "Stop all $count? $lost will be deleted" }
+    question_row(bar, question, "stop", "docker stop$ids")
+}
+
+fn docker_footer(bar: Bar, count: u64) -> PanelRow {
+    let colors = bar.theme
+    let row = PanelRow { height: 36 }
+    row.box(0, 0, DOCKER_WIDTH, 1, colors.line)
+    let next = row.button(colors, PANEL_EDGE, "lazydocker ↗", colors.text, "docker lazydocker")
+    let _ = row.button(colors, next, "OrbStack ↗", colors.text, "docker app")
+    if count > 0 {
+        let _ = row.button(colors, DOCKER_WIDTH - PANEL_EDGE - button_width("stop all"), "stop all", colors.text, "docker ask all")
+    }
+    row
+}
+
+/// The error of the last command on `about`, a container or a project.
+fn push_docker_error(mut rows: Vec<PanelRow>, bar: Bar, about: str) needs { std.sys.Fs } {
+    let said = bar.cached("docker.err.$about")
+    if !about.is_empty() && !said.is_empty() {
+        let row = PanelRow { height: 22 }
+        row.write(27, fit(said, (DOCKER_WIDTH - 27 - PANEL_EDGE).to_f64()), bar.theme.err)
+        rows.push(row)
+    }
+}

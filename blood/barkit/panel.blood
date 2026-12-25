@@ -1,0 +1,65 @@
+/// The rows of a popup with buttons, as images at 2x: text of any colour and size, and filled boxes.
+namespace barkit
+
+extern service Painting {
+    @objc("set") fn use_color(color: Obj)
+    fn fill_rect(move area: objc.CgRect) = "NSRectFill"
+}
+
+/// An image being drawn, and the file it goes to.
+struct PanelImage {
+    bitmap: Obj
+    path: str
+    height: f64
+}
+
+fn panel_number(fields: Vec<str>, at: u64) -> f64 {
+    parse_f64(fields.get_cloned(at) ?? "") ?? 0.0
+}
+
+fn start_image(fields: Vec<str>) -> Option<PanelImage> needs { Foundation, Canvas } {
+    let height = panel_number(fields, 3)
+    let bitmap = new_bitmap(pixels(panel_number(fields, 2) * 2.0), pixels(height * 2.0))?
+    let _ = draw_on(bitmap)
+    .Some(PanelImage { bitmap: bitmap, path: fields.get_cloned(1) ?? "", height: height })
+}
+
+/// JetBrains Mono at `points`, drawn at 2x.
+fn panel_font(points: f64, bold: bool) -> Obj needs { Foundation, TextDrawing } {
+    if !bold {
+        return bar_font(points, false)
+    }
+    TextDrawing.font(TextDrawing.font_class(), string("JetBrainsMono-Bold"), points * 2.0) ?? bar_font(points, false)
+}
+
+/// `panel`: draws what stdin lists, in points from the top left and with tabs between the fields:
+/// `image PATH WIDTH HEIGHT` starts a file, `box X Y WIDTH HEIGHT COLOR` fills, and
+/// `text X POINTS regular|bold COLOR TEXT` puts a line of text in the middle of the height.
+fn panel() -> u8 needs { Foundation, Canvas, Painting, TextDrawing, std.sys.Stdio } {
+    let image: Option<PanelImage> = .None
+    for line in stdin_text().lines() {
+        let fields = line.split("\t")
+        if fields[0] == "image" {
+            if image is .Some(done) {
+                save_png(done.bitmap, done.path)
+            }
+            image = start_image(fields)
+            continue
+        }
+        let .Some(target) = image else { continue }
+        let .Some(color) = parse_color(fields.get_cloned(if fields[0] == "box" { 5 } else { 4 }) ?? "") else { continue }
+        if fields[0] == "box" {
+            let (x, y, width, height) = (panel_number(fields, 1), panel_number(fields, 2), panel_number(fields, 3), panel_number(fields, 4))
+            Painting.use_color(ns_color(color))
+            Painting.fill_rect(objc.CgRect.new(x * 2.0, (target.height - y - height) * 2.0, width * 2.0, height * 2.0))
+        } else {
+            let text = Foundation.new(TextDrawing.class())
+            append_span(text, fields.get_cloned(5) ?? "", panel_font(panel_number(fields, 2), fields[3] == "bold"), color)
+            let size = TextDrawing.size(text)
+            TextDrawing.draw(text, objc.CgPoint.new(panel_number(fields, 1) * 2.0, std.f64.floor((target.height * 2.0 - size.height) / 2.0)))
+        }
+    }
+    let .Some(last) = image else { return 1 }
+    save_png(last.bitmap, last.path)
+    0
+}

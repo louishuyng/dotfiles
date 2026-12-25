@@ -36,14 +36,21 @@ fn pause_motion(sender: str) needs { std.sys.Process } {
     let _ = status_of("pkill", [signal, "-f", "/dotbin bar reels$$"])
 }
 
-fn draw_clock() -> bool needs { std.sys.Clock, std.sys.Process } {
-    sketchybar(["--set", "clock", "icon=${local_text("%m.%d")}", "label=${local_text("%H:%M")}"])
+/// The date and the time; a focus session shows its minutes in place of the date.
+fn draw_clock(bar: Bar) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let (day, color) = if read_focus(bar) is .Some(focus) {
+        ("${focus.minutes_left()}m", if focus.paused { bar.theme.text2.clone() } else { pigment(bar.theme.palette, "hourglass") })
+    } else {
+        (local_text("%m.%d"), bar.theme.text3.clone())
+    }
+    sketchybar(["--set", "clock", "icon=$day", "icon.color=$color", "label=${local_text("%H:%M")}"])
 }
 
-/// The day beside the date: a new picture every hour.
+/// The day beside the date: a new picture every hour. During a focus session it is the session.
 fn draw_hourglass(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let args: Vec<str> = []
-    set_reel(mut args, bar, "clock", hourglass_reel(bar, parse_integer(local_text("%H")) ?? 0))
+    let hour = if read_focus(bar) is .Some(focus) { focus.hour() } else { parse_integer(local_text("%H")) ?? 0 }
+    set_reel(mut args, bar, "clock", hourglass_reel(bar, hour))
     if !args.is_empty() {
         let _ = sketchybar(args)
     }
@@ -56,7 +63,7 @@ fn clock_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let running = true
     while running {
         std.sys.Clock.sleep(std.time.nanos((minute - std.sys.Clock.wall().ns % minute).to_u64()))
-        running = owns_loop(bar, "clock-loop") && draw_clock()
+        running = owns_loop(bar, "clock-loop") && draw_clock(bar)
         draw_hourglass(bar)
     }
 }
@@ -74,6 +81,8 @@ fn chosen_logo(bar: Bar) -> Logo needs { std.sys.Fs } {
     let drawn = "${bar.cache}/px"
     draw_logo(bar)
     match bar.setting("LOGO", "") {
+        "pi" => Logo { reel: pi_reel(bar), width: PI_BOARD.points }
+        "mask" => Logo { reel: mask_reel(bar), width: MASK.points }
         "loop" => logo_of("$drawn/logo", 44, 100)
         "dolphin" => logo_of("$shipped/dolphin", 34, 80)
         "laravel" => logo_of("$shipped/laravel", 26, 60)
