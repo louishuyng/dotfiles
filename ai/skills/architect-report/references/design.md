@@ -202,6 +202,7 @@ the markup; a report adds none of its own.
 | --- | --- | --- |
 | The picked case's whole route, shared connectors included, inks in the case colour, one connector after another | The path of the case, in order | On a case switch |
 | A square packet rides that route once, fades where the next connector starts elsewhere, and kicks the node it reaches | Which way the request travels and what it hits | Once per pick, when the diagram is on screen and the tab is in front |
+| With two cases compared, one packet hurries along the shared steps, then divides | Where the cases part, and what each does from there | When a second case is picked, and on a replay |
 | The scene plays the picked case once from its start and rests on its result | The mechanism as cause and effect | On a case switch or Replay |
 | A ticking stat and its bar count to the case's number | How the number changes with the case | On a case switch |
 | Trace spans grow from their start to their end, long ones as comets; the failing one bursts, and the line above names what just happened | Where the time goes, and what each span ended in | Once, when the trace scrolls into view, and on Replay |

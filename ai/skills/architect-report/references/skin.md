@@ -67,7 +67,7 @@ Rules:
   diagrams of one report.
 - **Key it.** Node kinds go in the diagram legend, but only kinds that look
   different. Case colours go on the dot before each
-  case name in the case bar, the table head and the pane labels, on the underline
+  case name in the case bar, the table head and the compared lanes, on the underline
   of the pressed tab, and on the left rule of each `.case-note`.
 - **Do not colour for emphasis.** Something important is the focal node, not a
   new hue.

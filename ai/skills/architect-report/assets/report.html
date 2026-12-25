@@ -222,8 +222,24 @@
     }
     .diagram svg { width: 100%; min-width: 960px; display: block; }
     .diagram figcaption { margin-top: var(--space-4); max-width: 80ch; }
-    .pane-label { display: flex; align-items: center; margin-block: var(--space-6) var(--space-2); font-size: 14px; line-height: 1.5; font-weight: 500; color: var(--paper); }
-    .pane-label:first-child { margin-top: 0; }
+    /* Two cases on one diagram: the steps they share in one row, then a lane for each where they part. */
+    .fork { display: grid; gap: var(--space-5); margin-top: var(--space-6); }
+    .fork-shared { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-5); max-width: none; padding-block: var(--space-3); color: var(--text-2); border-block: 1px solid var(--rule); }
+    .fork-lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
+    .fork-lane { padding-top: var(--space-3); border-top: 2px solid var(--lane); }
+    .fork-lane > * + * { margin-top: var(--space-2); }
+    .fork-name { font-weight: 500; color: var(--white); }
+    .fork-name > :has(+ .badge) { margin-right: var(--space-3); }
+    .fork-name .badge { height: auto; white-space: normal; }
+    .fork-lane ol { display: grid; gap: var(--space-2); padding: 0; list-style: none; }
+    .fork-lane li { display: grid; grid-template-columns: 2ch minmax(0, 1fr); column-gap: var(--space-3); margin: 0; }
+    .fork-number { color: var(--text-3); font-variant-numeric: tabular-nums; }
+    .fork-ends { grid-column: 2; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+    .fork-none { color: var(--text-2); }
+    @media (max-width: 640px) {
+      .fork-shared { grid-template-columns: minmax(0, 1fr); }
+      .fork-lanes { gap: var(--space-4); }
+    }
     svg .is-fault > .node-outline { stroke: var(--pink); stroke-width: 2; }
     svg .fault-tag { visibility: hidden; }
     svg .is-fault > .fault-tag { visibility: visible; }
@@ -1632,8 +1648,8 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
       const root = document.documentElement;
       // What the page says by itself; every other word is in the body.
       const dictionary = {
-        en: { component: 'Component', close: 'Close', appearsIn: 'Appears in', copied: 'Copied', fails: 'fails', replay: 'Replay', sceneTime: 'Time in the scene', comparedWith: 'compared with', content: 'Content', scrolls: 'scrolls sideways' },
-        vi: { component: 'Thành phần', close: 'Đóng', appearsIn: 'Có trong', copied: 'Đã chép', fails: 'lỗi', replay: 'Phát lại', sceneTime: 'Thời điểm trong cảnh', comparedWith: 'so với', content: 'Nội dung', scrolls: 'cuộn ngang' },
+        en: { component: 'Component', close: 'Close', appearsIn: 'Appears in', copied: 'Copied', fails: 'fails', replay: 'Replay', sceneTime: 'Time in the scene', comparedWith: 'compared with', inCommon: count => (count === 1 ? '1 step in common' : `${count} steps in common`), straightOn: 'Goes straight on.', noMoreSteps: 'No further step in this diagram.', content: 'Content', scrolls: 'scrolls sideways' },
+        vi: { component: 'Thành phần', close: 'Đóng', appearsIn: 'Có trong', copied: 'Đã chép', fails: 'lỗi', replay: 'Phát lại', sceneTime: 'Thời điểm trong cảnh', comparedWith: 'so với', inCommon: count => `${count} bước giống nhau`, straightOn: 'Đi thẳng, không thêm bước.', noMoreSteps: 'Không còn bước nào trong sơ đồ này.', content: 'Nội dung', scrolls: 'cuộn ngang' },
       };
       const words = dictionary[root.lang.toLowerCase().split('-')[0]] ?? dictionary.en;
       for (const element of document.querySelectorAll('[data-word]')) element.textContent = words[element.dataset.word];
@@ -1801,8 +1817,8 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         tag.append(plate, label);
         group.append(tag);
       };
-      const markFaults = (svg, id) => {
-        for (const node of svg.querySelectorAll('[data-fault]')) node.classList.toggle('is-fault', listOf(node.dataset.fault).includes(id));
+      const markFaults = (svg, ids) => {
+        for (const node of svg.querySelectorAll('[data-fault]')) node.classList.toggle('is-fault', listOf(node.dataset.fault).some(id => ids.includes(id)));
       };
 
       // Redraw a connector by hand; the original stays for the geometry and is hidden.
@@ -1854,7 +1870,9 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         packet.setAttribute('width', 8);
         packet.setAttribute('height', 8);
         packet.style.visibility = 'hidden';
-        svg.append(packet);
+        // Rides the second case's way while two cases are compared.
+        const twin = packet.cloneNode();
+        svg.append(packet, twin);
         const drawn = shapes.map((shape, number) => scribbleConnector(shape, number + 1, nodes));
         for (const node of nodes) if (node.faults.length) addFaultTag(node);
         return {
@@ -1863,10 +1881,14 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
           scroller: svg.closest('.diagram-scroll'),
           connectors: drawn.filter((_, number) => !inLegend(shapes[number])),
           packet,
+          twin,
           visible: false,
           due: false,
+          cases: [],
+          segments: [],
           ink: `ink-${index}`,
           trip: `trip-${index}`,
+          twinTrip: `twin-trip-${index}`,
         };
       });
       // A case's route is every connector it uses in document order; an untagged one belongs to every case.
@@ -1874,8 +1896,29 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
       const routeOf = (diagram, id) => diagram.connectors.filter(connector => isOnRoute(connector, id));
       // A diagram that a case never enters stays as it is for All cases.
       const caseIn = (diagram, id) => (routeOf(diagram, id).length ? id : '');
-      const colourRoute = (diagram, id, colour) => {
-        for (const connector of diagram.connectors) connector.group.style.stroke = isOnRoute(connector, id) ? colour : '';
+      const ownStroke = 2.4;
+      // One case draws its whole route in its colour. Two cases draw what they share in grey and their own steps, heavier, in their own colour.
+      const colourRoutes = (diagram, colours) => {
+        const [a, b] = diagram.cases;
+        for (const connector of diagram.connectors) {
+          const users = diagram.cases.filter(id => isOnRoute(connector, id));
+          const own = Boolean(b) && users.length === 1;
+          connector.group.style.stroke = users.length === 2 ? cssValue('--text-3') : users.length ? colours[users[0] === a ? 0 : 1] : '';
+          connector.pen.style.strokeWidth = own ? ownStroke : '';
+        }
+      };
+      // Runs of connectors, in document order, that both cases use or that only one of them uses.
+      const segmentsOf = (diagram, [a, b]) => {
+        const segments = [];
+        for (const connector of diagram.connectors) {
+          const [inA, inB] = [isOnRoute(connector, a), isOnRoute(connector, b)];
+          if (!inA && !inB) continue;
+          const shared = inA && inB;
+          if (segments.at(-1)?.shared !== shared) segments.push({ shared, routes: [[], []] });
+          if (inA) segments.at(-1).routes[0].push(connector);
+          if (inB) segments.at(-1).routes[1].push(connector);
+        }
+        return segments;
       };
 
       // A dash pattern that draws the first `drawn` units of a stroke and keeps its own dashes.
@@ -1900,9 +1943,8 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         connector.pen.style.strokeDasharray = '';
         if (connector.head) connector.head.style.opacity = '';
       };
-      const inkIn = (diagram, id) => {
+      const inkIn = (diagram, route) => {
         diagram.connectors.forEach(clearInk);
-        const route = routeOf(diagram, id);
         if (!route.length || still() || !diagram.visible) {
           stop(diagram.ink);
           return Promise.resolve();
@@ -1924,8 +1966,8 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         node.group.animate([{ transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 600, easing: springEasing });
       };
       const parkPacket = diagram => {
-        stop(diagram.trip);
-        diagram.packet.style.visibility = 'hidden';
+        for (const channel of [diagram.trip, diagram.twinTrip]) stop(channel);
+        for (const packet of [diagram.packet, diagram.twin]) packet.style.visibility = 'hidden';
       };
 
       // Halftone after Blood's site/Halftone.ts and site/Comet.ts (MIT): the light at each point of a
@@ -2273,10 +2315,10 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
 
       // Scroll a diagram's box to what a case changes: where it fails, then the nodes and the connectors
       // that the fewest cases share, as many as fit together.
-      const revealCase = (box, id, behavior) => {
-        if (!id || box.scrollWidth <= box.clientWidth) return;
+      const revealCases = (box, ids, behavior) => {
+        if (!ids.length || box.scrollWidth <= box.clientWidth) return;
         const svg = box.querySelector('svg');
-        const own = [...svg.querySelectorAll('[data-case]')].filter(group => listOf(group.dataset.case).includes(id));
+        const own = [...svg.querySelectorAll('[data-case]')].filter(group => ids.filter(id => listOf(group.dataset.case).includes(id)).length === 1);
         const fewest = Math.min(...own.map(group => listOf(group.dataset.case).length));
         const special = own.filter(group => listOf(group.dataset.case).length === fewest);
         const isNode = group => Boolean(group.querySelector('.node-outline'));
@@ -2319,6 +2361,7 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
       let first = '';
       let second = '';
       let shown = null;
+      let compared = '';
 
       const caseColour = id => {
         const dot = picks.find(pick => pick.dataset.casePick === id)?.querySelector('.dot');
@@ -2334,26 +2377,24 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         const [startX, startY] = next.line[0];
         return Math.hypot(startX - endX, startY - endY) < 8;
       };
-      const travel = diagram => {
-        const route = routeOf(diagram, shown);
-        if (!diagram.due || !route.length || still() || !diagram.visible || document.hidden) return;
-        diagram.due = false;
-        diagram.packet.setAttribute('fill', caseColour(shown));
+      const ride = (channel, packet, route, colour, { speed = 5.5, rest = packetRest } = {}) => {
+        if (!route.length) return Promise.resolve();
+        packet.setAttribute('fill', colour);
         const joined = route.map((connector, index) => index > 0 && startsWhereEnded(route[index - 1], connector));
         let leg = 0;
         let legStart = 0;
         let arrived = null;
         const place = (connector, progress, opacity) => {
           const point = connector.pen.getPointAtLength(connector.length * progress);
-          diagram.packet.setAttribute('x', point.x - 4);
-          diagram.packet.setAttribute('y', point.y - 4);
-          diagram.packet.setAttribute('opacity', opacity);
-          diagram.packet.style.visibility = '';
+          packet.setAttribute('x', point.x - 4);
+          packet.setAttribute('y', point.y - 4);
+          packet.setAttribute('opacity', opacity);
+          packet.style.visibility = '';
         };
-        animate(diagram.trip, seconds => {
+        return animate(channel, seconds => {
           const connector = route[leg];
           if (arrived === null) {
-            const progress = settle(seconds - legStart, 5.5);
+            const progress = settle(seconds - legStart, speed);
             place(connector, progress, joined[leg] ? 1 : Math.min(1, (seconds - legStart) / packetFade));
             if (progress > 0.995) {
               kick(connector.target);
@@ -2363,35 +2404,115 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
           }
           const rested = seconds - arrived;
           place(connector, 1, joined[leg + 1] ? 1 : Math.max(0, 1 - rested / packetFade));
-          if (rested <= packetRest) return false;
+          if (rested <= rest) return false;
           leg += 1;
           legStart = seconds;
           arrived = null;
           return leg === route.length;
-        }).then(() => { diagram.packet.style.visibility = 'hidden'; });
+        }).then(() => { packet.style.visibility = 'hidden'; });
+      };
+      // Compared cases share one packet, which hurries to where they part; from there each has its own.
+      const hurry = { speed: 18, rest: 0.03 };
+      const travel = async diagram => {
+        if (!diagram.due || !diagram.cases.length || still() || !diagram.visible || document.hidden) return;
+        diagram.due = false;
+        const colours = diagram.cases.map(caseColour);
+        if (diagram.cases.length === 1) {
+          await ride(diagram.trip, diagram.packet, routeOf(diagram, diagram.cases[0]), colours[0]);
+          return;
+        }
+        for (const { shared, routes } of diagram.segments) {
+          if (shared) await ride(diagram.trip, diagram.packet, routes[0], cssValue('--paper'), hurry);
+          else await Promise.all([ride(diagram.trip, diagram.packet, routes[0], colours[0]), ride(diagram.twinTrip, diagram.twin, routes[1], colours[1])]);
+        }
+      };
+
+      const make = (tag, className, ...children) => {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        element.append(...children);
+        return element;
+      };
+      // A connector's label stands in its own group, or right after it in the drawing.
+      const labelOf = ({ group }) => {
+        const texts = [];
+        for (let next = group.nextElementSibling; next && !next.matches('g, line, path, polyline'); next = next.nextElementSibling) {
+          if (next.matches('text')) texts.push(next.textContent.trim());
+        }
+        return texts.join(' ');
+      };
+      const endsOf = ({ source, target }) => [source?.name, target?.name].filter(Boolean).join(' → ');
+      const stepRow = (connector, number) => {
+        const [label, ends] = [labelOf(connector), endsOf(connector)];
+        const row = make('li', '', make('span', 'fork-number', String(number)), make('span', '', label || ends));
+        if (label && ends) row.append(make('span', 'fork-ends', ends));
+        return row;
+      };
+      const laneOf = (diagram, id, route, number, { isFirst, isLast }) => {
+        const name = make('p', 'fork-name');
+        const dot = picks.find(pick => pick.dataset.casePick === id)?.querySelector('.dot');
+        if (dot) name.append(dot.cloneNode());
+        name.append(make('span', '', names.get(id)));
+        const broken = diagram.nodes.filter(node => node.faults.includes(id)).map(node => node.name).join(', ');
+        if (isFirst && broken) {
+          const badge = make('span', 'badge', `${words.fails}: ${broken}`);
+          badge.dataset.tone = 'pink';
+          name.append(badge);
+        }
+        const steps = route.length
+          ? make('ol', '', ...route.map((connector, index) => stepRow(connector, number + index)))
+          : make('p', 'fork-none', isLast ? words.noMoreSteps : words.straightOn);
+        const lane = make('div', 'fork-lane', name, steps);
+        lane.style.setProperty('--lane', caseColour(id));
+        return lane;
+      };
+      const forkOf = diagram => {
+        const list = make('div', 'fork');
+        const next = [1, 1];
+        const firstFork = diagram.segments.findIndex(({ shared }) => !shared);
+        diagram.segments.forEach(({ shared, routes }, index) => {
+          if (shared) {
+            const way = routes[0].map(connector => labelOf(connector) || endsOf(connector)).filter(Boolean).join(' → ');
+            list.append(make('p', 'fork-shared', make('strong', '', words.inCommon(routes[0].length)), make('span', '', way)));
+          } else {
+            const place = { isFirst: index === firstFork, isLast: index === diagram.segments.length - 1 };
+            list.append(make('div', 'fork-lanes', ...routes.map((route, side) => laneOf(diagram, diagram.cases[side], route, next[side], place))));
+          }
+          routes.forEach((route, side) => { next[side] += route.length; });
+        });
+        return list;
+      };
+
+      // A case the diagram does not hold is left out, so the other one stands alone.
+      const showDiagram = (diagram, behavior) => {
+        parkPacket(diagram);
+        diagram.due = false;
+        diagram.cases = [first, second].filter(id => caseIn(diagram, id));
+        diagram.segments = diagram.cases.length === 2 ? segmentsOf(diagram, diagram.cases) : [];
+        diagram.scroller.parentElement.querySelector('.fork')?.remove();
+        if (diagram.segments.length) diagram.scroller.after(forkOf(diagram));
+        paint(diagram.svg.querySelectorAll('[data-case]'), diagram.cases);
+        colourRoutes(diagram, diagram.cases.map(caseColour));
+        markFaults(diagram.svg, diagram.cases);
+        revealCases(diagram.scroller, diagram.cases, behavior);
+        const moves = !still();
+        const pair = [first, second].join();
+        inkIn(diagram, diagram.connectors.filter(connector => diagram.cases.some(id => isOnRoute(connector, id)))).then(() => {
+          if ([first, second].join() !== pair) return;
+          diagram.due = moves;
+          travel(diagram);
+        });
       };
 
       const showCase = id => {
-        const moves = !still();
-        const behavior = shown === null || !moves ? 'auto' : 'smooth';
+        const behavior = shown === null || still() ? 'auto' : 'smooth';
         shown = id;
-        const colour = caseColour(id);
-        root.style.setProperty('--case', colour);
+        root.style.setProperty('--case', caseColour(id));
         stage?.play(id);
         for (const tick of ticks) tickTo(tick, id);
         for (const [label, authored] of statCases) label.textContent = id ? names.get(id) : authored;
-        for (const diagram of diagrams) {
-          parkPacket(diagram);
-          diagram.due = false;
-          colourRoute(diagram, id, colour);
-          markFaults(diagram.svg, caseIn(diagram, id));
-          revealCase(diagram.scroller, caseIn(diagram, id), behavior);
-          inkIn(diagram, id).then(() => {
-            if (shown !== id) return;
-            diagram.due = moves;
-            travel(diagram);
-          });
-        }
+        for (const diagram of diagrams) showDiagram(diagram, behavior);
+        compared = second;
         // In a narrow window the picked column moves next to the row heads.
         for (const box of document.querySelectorAll('.table-wrap')) {
           const head = box.querySelector('thead .is-on');
@@ -2408,16 +2529,7 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         }
       };
 
-      const paneLabel = id => {
-        const label = document.createElement('p');
-        label.className = 'pane-label diagram-compare';
-        const dot = picks.find(pick => pick.dataset.casePick === id)?.querySelector('.dot');
-        if (dot) label.append(dot.cloneNode());
-        label.append(names.get(id));
-        return label;
-      };
-
-      // Notes stand in the order of the cases shown, so with two panes each note is level with its own.
+      // Notes stand in the order of the cases shown, as the lanes under a compared diagram do.
       const noteGroups = [...new Set([...document.querySelectorAll('.case-note')].map(note => note.parentElement))].map(parent => {
         const notes = [...parent.children].filter(child => child.matches('.case-note'));
         const slots = notes.map(note => {
@@ -2438,27 +2550,6 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         }
       };
 
-      // The second pane is a still copy of the diagram: fully inked in its own case, with no packet.
-      const comparePane = (diagram, id) => {
-        const copy = diagram.scroller.cloneNode(true);
-        copy.classList.add('diagram-compare');
-        // The copy keeps url(#…) references to the original's markers, so its own ids can go.
-        for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
-        for (const stroke of copy.querySelectorAll('.scribble-pen, .scribble-head')) stroke.removeAttribute('style');
-        copy.querySelector('.packet')?.remove();
-        const svg = copy.querySelector('svg');
-        svg.removeAttribute('aria-labelledby');
-        svg.setAttribute('aria-label', [diagram.svg.querySelector('title')?.textContent, names.get(id)].filter(Boolean).join(': '));
-        const route = new Set(routeOf(diagram, id).map(connector => connector.group));
-        const copies = copy.querySelectorAll('.scribble');
-        diagram.svg.querySelectorAll('.scribble').forEach((group, index) => {
-          copies[index].style.stroke = route.has(group) ? caseColour(id) : '';
-        });
-        paint(svg.querySelectorAll('[data-case]'), [id]);
-        markFaults(svg, id);
-        return copy;
-      };
-
       const render = () => {
         for (const pick of picks) {
           const pressed = pick.dataset.casePick === first;
@@ -2475,19 +2566,11 @@ sceneArt.define(({ TAU, clamp, gray, ink, lerp, move, randoms, ring, seg }) => {
         }
         orderNotes([first, second].filter(Boolean));
 
-        for (const stale of document.querySelectorAll('.diagram-compare')) stale.remove();
-        for (const diagram of diagrams) paint(diagram.svg.querySelectorAll('[data-case]'), [caseIn(diagram, first)]);
         paint(document.querySelectorAll('[data-case]:not(svg *)'), [first, second]);
         if (first !== shown) showCase(first);
-        if (!second) return;
-
-        for (const diagram of diagrams) {
-          const other = caseIn(diagram, second);
-          const copy = comparePane(diagram, other);
-          diagram.scroller.before(paneLabel(caseIn(diagram, first)));
-          diagram.scroller.after(paneLabel(other), copy);
-          watchOverflow(copy);
-          revealCase(copy, other, 'auto');
+        else if (second !== compared) {
+          compared = second;
+          for (const diagram of diagrams) showDiagram(diagram, still() ? 'auto' : 'smooth');
         }
       };
 

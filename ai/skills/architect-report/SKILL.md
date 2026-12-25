@@ -108,7 +108,7 @@ The runtime reads these attributes. Nothing else is needed to add a case.
 
 | Attribute | On | Meaning |
 | --- | --- | --- |
-| `data-case-pick="<id>"` | A button in the case bar | Declares a case. The button text is its name. Keep it to three words or 20 characters: it is also a tab, a column head and a pane label. Keep the first button, with an empty value, as "All cases". |
+| `data-case-pick="<id>"` | A button in the case bar | Declares a case. The button text is its name. Keep it to three words or 20 characters: it is also a tab, a column head and the name of a lane. Keep the first button, with an empty value, as "All cases". |
 | `data-case="<id> <id>"` | A `<g>` inside a diagram | This group belongs to these cases. When another case is active it dims. |
 | `data-case="<id> <id>"` | Evidence that compares cases: a `<th>` or `<td>`, or the `<figure>` around a trace | Always visible. The picked and the compared case are emphasised; the others step back to tertiary text. For a trace, tag the whole figure, never the list or a row. |
 | `data-case="<id> <id>"` | Any other element outside a diagram, such as a `.case-note` | Shown only when its case is active or compared. |
@@ -144,7 +144,7 @@ Rules:
   draws its whole route in the case colour.
 - **Key every case colour.** Put `<span class="dot" data-tone="…" aria-hidden="true">`
   before the case name in its button and its table column head, and give its
-  `.case-note` the same `data-tone`. The tab underline and the pane labels take
+  `.case-note` the same `data-tone`. The tab underline and the compared lanes take
   the tone from the button's dot. No two cases share a tone.
 - **A connector is a `line`, `path` or `polyline` with `marker-end`.** The
   runtime redraws each as a pen stroke in its own colour, width and dashes,
@@ -167,6 +167,13 @@ Rules:
 - **Details stay reachable without the diagram.** The inspector is a pointer
   shortcut that copies a `<details>` of the page, which a keyboard or
   screen-reader user opens directly.
+- **Compare splits only where two cases part.** The runtime draws both on the
+  one diagram: shared steps grey, each case's own steps heavier in its colour. The
+  packet divides where the ways part. Under the diagram, shared steps fold into one
+  row and each case gets a lane for the rest. All of it comes from the tags, the
+  connector labels and their document order, so label every connector that belongs
+  to fewer than all cases, and put its text right after the line. A case that is
+  not in the diagram is left out.
 - **The case lives in the query string** (`?case=timeout&vs=happy`), so a link
   reopens the same view.
 
@@ -204,7 +211,7 @@ script and embedded font, and read a file as one canvas. They also reject any
 remote link, so a report loads nothing from the network.
 
 Then, in a browser: switch to every case and watch it ink in and the packet
-travel, compare two, press Back, reload, replay a trace, click two nodes in a
+travel, compare two and watch the packet divide, press Back, reload, replay a trace, click two nodes in a
 row and press Escape, tab through every control, turn on reduced motion, and
 view the page at 320px wide. Take a full-page screenshot and compare it with a screenshot of `assets/report.html`;
 a block that looks unlike the template is a component used wrongly.
@@ -227,7 +234,7 @@ Headless windows are at least 500px wide; check 320px in a browser.
 
 - Anton and OpenMono hold no Vietnamese letters such as ơ, ệ or ở. Body text falls back well, but in the title those letters stand in a thinner system face.
 - Dark only. The diagrams carry literal colours, so the page has no light theme, and print keeps the dark ground.
-- Compare shows two cases stacked, not overlaid.
+- Compare holds two cases that share a diagram. For two different designs, use the price list in [diagram-design](../diagram-design/SKILL.md#compare-options).
 - Diagram Design's motion modes are not supported in a report; the report's own motion, tied to the case, replaces them.
 - The embedded fonts add about 128 KB to every report.
 - The inspector uses the Popover API. A browser without it opens the matching `<details>` instead.
