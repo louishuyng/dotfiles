@@ -1,7 +1,8 @@
 /// The ⌘, view: lists the shortcuts and records new ones.
 namespace muoi
 
-pub struct Settings { open: bool = false, sel: u64 = 0, recording: bool = false }
+/// `armed`: ⌫ was pressed once on a changed shortcut and needs a second press.
+pub struct Settings { open: bool = false, sel: u64 = 0, recording: bool = false, armed: bool = false }
 
 fn settings_id() -> ui.Id { ui.key("root").child("main").child("set") }
 
@@ -16,12 +17,14 @@ fn toggle_settings(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 fn move_setting(mut s: State, down: bool) {
     s.note = ""
+    s.settings.armed = false
     if down { s.settings.sel = std.num.min<u64>(s.settings.sel + 1, ACTION_COUNT - 1) } else if s.settings.sel > 0 { s.settings.sel -= 1 }
 }
 
 fn start_recording(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) {
     s.settings.sel = i
     s.settings.recording = true
+    s.settings.armed = false
     s.note = ""
     focus_view(s, mut cmds)
 }
@@ -47,6 +50,13 @@ fn record(mut s: State, chord: Chord) {
 fn reset_key(mut s: State) {
     let i = s.settings.sel
     s.note = ""
+    if s.keys[i] == default_chord(i) { return }
+    if !s.settings.armed {
+        s.settings.armed = true
+        s.note = "⌫ again to drop ${shown_chord(s.keys, i)}"
+        return
+    }
+    s.settings.armed = false
     if default_chord(i) is .Some(chord) {
         if refusal(s.keys, i, chord) is .Some(why) {
             s.note = "${chord_text(chord)} is $why"
