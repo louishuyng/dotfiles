@@ -86,6 +86,13 @@ test "a new reel starts over unless it leads to the same loop" {
     assert (other.at, other.due) == (0, 5200)
 }
 
+test "a reel that has ended shows its last frame again when it is handed over again" {
+    let reel = reel_after([step_of("a")], [step_of("b")])
+    let ended = Playing { item: "front_app", reel: reel.clone(), at: 1, due: NEVER }
+    let again = take_reel("front_app", reel, .Some(ended), true, 5000)
+    assert (again.at, again.due) == (1, 5000)
+}
+
 test "a frame's drawing takes its points, and its middle is the picture's" {
     let plate = icon_plate(Frame { left: 4.0, width: 40.0, middle: 10.0, points: 20 }, false, 2)
     assert (plate.width, plate.height, plate.alarm) == (44, 56, true)

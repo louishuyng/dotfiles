@@ -75,17 +75,28 @@ fn moves(bar: Bar) -> bool needs { std.sys.Fs } {
     bar.cached("motion") != "off"
 }
 
-/// Hands `item` its reel; the property that shows its first frame, or "" when it has this reel already.
-fn play_reel(bar: Bar, item: str, reel: Reel) -> str needs { std.sys.Fs } {
-    let text = reel_text(reel)
+/// The property that shows the first frame of `item`'s reel, or "" when it has this reel already.
+fn first_frame(bar: Bar, item: str, reel: Reel) -> str needs { std.sys.Fs } {
     // A bar that starts has no pictures yet, whatever a cell of the last one left in the file.
-    if !bar.booting && read_file("${bar.cache}/reels/$item") == .Some(text.clone()) {
+    if !bar.booting && read_file("${bar.cache}/reels/$item") == .Some(reel_text(reel)) {
         return ""
     }
-    let _ = ensure_folder("${bar.cache}/reels")
-    bar.store("reels/$item", text)
     let first = if bar.booting || !moves(bar) { reel.loop_from } else { 0 }
     "icon.background.image=${reel.steps[first].picture}"
+}
+
+fn hand_reel(bar: Bar, item: str, reel: Reel) needs { std.sys.Fs } {
+    let _ = ensure_folder("${bar.cache}/reels")
+    bar.store("reels/$item", reel_text(reel))
+}
+
+/// Hands `item` its reel, and answers its `first_frame`.
+fn play_reel(bar: Bar, item: str, reel: Reel) -> str needs { std.sys.Fs } {
+    let picture = first_frame(bar, item, reel)
+    if !picture.is_empty() {
+        hand_reel(bar, item, reel)
+    }
+    picture
 }
 
 fn set_reel(mut args: Vec<str>, bar: Bar, item: str, reel: Reel) needs { std.sys.Fs } {
@@ -128,7 +139,12 @@ fn take_reel(item: str, reel: Reel, old: Option<Playing>, booted: bool, now: i64
     let at: u64 = if booted { 0 } else { reel.loop_from }
     if old is .Some(known) {
         if same_loop(known.reel, reel) {
-            return known.clone()
+            let same = known.clone()
+            if same.due == NEVER {
+                // The cell may have shown the first frame again, and only another turn replaces it.
+                same.due = now
+            }
+            return same
         }
         if reel.loop_from == 0 && known.reel.loop_from == 0 && known.reel.steps.len() == reel.steps.len() {
             at = known.at
@@ -182,7 +198,8 @@ fn reel_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
             }
             next = std.num.min(next, playing.due)
         }
-        running = sketchybar(args)
+        // One refused picture must not stop the others for good.
+        running = sketchybar(args) || bar_is_running()
         sleep_ms(std.num.max(next - wall_ms(), 10))
     }
 }

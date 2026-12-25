@@ -136,3 +136,19 @@ func TestAFocusSessionPausesAndCounts(t *testing.T) {
 	check(t, err)
 	contains(t, string(log), "\t15\n")
 }
+
+func TestTheIconsKeepMovingAfterARefusedPicture(t *testing.T) {
+	m := newMachine(t)
+	m.failing = "bad.png"
+	m.write(".cache/sketchybar/reels/cpu", "0\t\n200\tbad.png\n200\tgood.png\n")
+	ended := make(chan int)
+	go func() {
+		_, status := m.run(dotbin, "bar", "reels")
+		ended <- status
+	}()
+	m.eventually("bad.png")
+	m.forget()
+	m.eventually("good.png")
+	m.write(".cache/sketchybar/reels.pid", "0\n")
+	equal(t, <-ended, 0)
+}

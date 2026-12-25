@@ -71,9 +71,9 @@ fn bundle_path(text: str) -> str {
     split_once(after, "\"").0
 }
 
-fn front_app_picture(bar: Bar, app: str) -> str needs { std.sys.Fs, std.sys.Process } {
+fn front_app_reel(bar: Bar, app: str) -> Reel needs { std.sys.Fs, std.sys.Process } {
     let front = run("lsappinfo", ["front"]).trim().clone()
-    play_reel(bar, "front_app", app_reel(bar, app, bundle_path(run("lsappinfo", ["info", "-only", "bundlepath", front]))))
+    app_reel(bar, app, bundle_path(run("lsappinfo", ["info", "-only", "bundlepath", front])))
 }
 
 fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -93,7 +93,13 @@ fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std
         // Read under the lock: a queued event must not bring back an earlier app.
         let front = front_app_name()
         let app = if front.is_empty() { setting("INFO", "") } else { front }
-        resize_left(bar, "front_app", "front_app.last", short_app_name(app), front_app_picture(bar, app))
+        let reel = front_app_reel(bar, app)
+        let picture = first_frame(bar, "front_app", reel)
+        resize_left(bar, "front_app", "front_app.last", short_app_name(app), picture)
+        if !picture.is_empty() {
+            // Only now: a slow resize would put the first frame over a reel that has already ended.
+            hand_reel(bar, "front_app", reel)
+        }
     }
 }
 

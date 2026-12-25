@@ -63,7 +63,7 @@ fn clock_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let running = true
     while running {
         std.sys.Clock.sleep(std.time.nanos((minute - std.sys.Clock.wall().ns % minute).to_u64()))
-        running = owns_loop(bar, "clock-loop") && draw_clock(bar)
+        running = owns_loop(bar, "clock-loop") && (draw_clock(bar) || bar_is_running())
         draw_hourglass(bar)
     }
 }
