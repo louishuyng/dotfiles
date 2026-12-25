@@ -129,7 +129,7 @@ fn add_brackets(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
     add_bracket(mut args, "island.media", [
         "media", "media.disc", "media.prev", "media.play", "media.next", "vol.sep", "vol", "vol.gauge", "vol.pad",
     ], island)
-    for item in ["clock", "wifi", "bat", "docker", "ci", "media", "vol.ul", "cal", "front_app"] {
+    for item in ["clock", "wifi", "bat", "agent.claude", "agent.codex", "agent.grok", "docker", "ci", "media", "vol.ul", "cal", "front_app"] {
         set(mut args, item, underline(2 - layout.height / 2))
     }
     for (item, offset) in [("ports", -13i64), ("ts", -13), ("cpu.ul", -12), ("pilo.ul", -12)] {
@@ -168,7 +168,7 @@ fn add_dividers(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.sys
     append(mut args, ["--move", "sep.clock", "after", "clock"])
 }
 
-/// Rounded frames of the small groups, and the underlines that span several items.
+/// Rounded frames of the small groups.
 fn add_capsules(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
     let capsule: Vec<str> = if layout.flat {
         ["background.drawing=off"]
@@ -181,8 +181,6 @@ fn add_capsules(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
     add_bracket(mut args, "apps.cap", ["apps.pad", "ports", "ts"], capsule.clone())
     add_bracket(mut args, "docker.cap", ["docker"], capsule.clone())
     add_bracket(mut args, "ci.cap", ["ci"], capsule)
-    let offset = 2 - layout.height / 2
-    add_bracket(mut args, "agent.u", ["agent", "agent.claude", "agent.codex", "agent.grok"], underline(offset))
 }
 
 fn add_popup_frames(mut args: Vec<str>, bar: Bar) {

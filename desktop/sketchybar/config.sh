@@ -2,6 +2,7 @@
 # This is the only file you need to edit.
 BAR_STYLE=omarchy                             # island (rounded islands) | omarchy (one flat full-width strip). Same items, popups and clicks either way. Run sketchybar --reload after changing
 THEME=auto                                    # dark | light | auto (follows the macOS appearance). Run sketchybar --reload after changing
+PALETTE=hacker                                # colour of the icons: blood | venom (green) | vein (blue) | bruise (violet) | bone (ivory) | crt (amber) | tron (cyan) | cyber (neon pink, cyan and lime) | hacker (terminal green spider, other icons in terminal colours) | organs (a colour for each icon) | dusk (orange to blue across the bar). Red still means act now. Run sketchybar --reload after changing
 NOTCH_H=28                                    # island (bar) height — one value with or without a notch. omarchy adds 4: 28 + 4 = 32 = this Mac's notch height (NSScreen safeAreaInsets.top)
 BAR_H=$NOTCH_H                                # same bar height on displays without a notch (formerly 24 = the pre-island menu bar height; unified 10-06)
 BAR_POSITION=top                              # top | bottom. At the bottom there is no notch, so the items run straight on. Spaceman's gaps.top / gaps.bottom (spaceman/config.toml) must follow. Run sketchybar --reload after changing

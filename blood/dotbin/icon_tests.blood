@@ -107,3 +107,18 @@ test "hairlines cut the shadows and leave the light whole" {
     plate.fill(bar_box(0.0, 0.0, 4.0, 4.0), .Flat(.Red, 250.0))
     assert plate.print().at(0, 1) >> 24 == 255
 }
+
+test "a palette changes the pigment, but never the red of an alarm" {
+    let plate = pixel_plate(1, 1, false)
+    plate.fill(bar_box(0.0, 0.0, 1.0, 1.0), .Flat(.Red, 153.0))
+    let blood = plate.print().at(0, 0)
+    plate.pigment = pigment("vein", "heart")
+    assert plate.print().at(0, 0) == color_of("0xff3f86dc")
+    plate.alarm = true
+    assert plate.print().at(0, 0) == blood
+}
+
+test "an unknown palette is blood" {
+    assert (pigment("", "heart"), pigment("vien", "tape")) == (BLOOD, BLOOD)
+    assert pigment("organs", "whale") != pigment("organs", "heart")
+}

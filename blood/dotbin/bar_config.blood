@@ -5,6 +5,8 @@ const BAR_FONT: str = "JetBrains Mono"
 
 /// Colour tokens as 0xAARRGGBB.
 struct Theme {
+    /// The name of the icons' palette.
+    palette: str = "blood"
     bg: str
     bg2: str
     surface: str
@@ -39,13 +41,16 @@ fn load_bar() -> Bar needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let cache = "$home/.cache/sketchybar"
     let settings = parse_settings(read_file("$config_dir/config.sh") ?? "", home)
     let light = uses_light_theme(settings.get_cloned("THEME") ?? "dark", cache)
+    let theme = if light { light_theme() } else { dark_theme() }
+    theme.palette = settings.get_cloned("PALETTE") ?? "blood"
+    theme.accent = pigment(theme.palette, "tape")
     Bar {
         home: home
         cache: cache
         config_dir: config_dir
         program: "$home/.local/bin/dotbin"
         settings: settings
-        theme: if light { light_theme() } else { dark_theme() }
+        theme: theme
         booting: setting("SB_BOOT", "") != ""
     }
 }
@@ -108,7 +113,7 @@ fn light_theme() -> Theme {
         warn: "0xff8a6410"
         info: "0xff2a5f7d"
         good: "0xff3a782e"
-        accent: "0xffdc1f3a"
+        accent: BLOOD
         light: true
     }
 }
@@ -126,7 +131,7 @@ fn dark_theme() -> Theme {
         warn: "0xffe0b64a"
         info: "0xff7fb8d9"
         good: "0xff7ab25a"
-        accent: "0xffdc1f3a"
+        accent: BLOOD
         light: false
     }
 }

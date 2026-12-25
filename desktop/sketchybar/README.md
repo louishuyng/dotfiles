@@ -29,7 +29,7 @@ Apple Music is shown by its friendly name even when Spotlight cannot resolve the
 
 ## Icons and levels
 
-`dotbin` draws every icon as a grey engraving with one blood red, in the style of [blood-lang.org](https://blood-lang.org/). It keeps the pictures in `~/.cache/sketchybar/icons` and one loop, `dotbin bar reels`, plays them. Reduce Motion shows them still. [ADR 0016](../../docs/adr/0016-blood-engraved-bar-icons.md) explains the spacing rule and the costs.
+`dotbin` draws every icon as a grey engraving with one pigment, in the style of [blood-lang.org](https://blood-lang.org/). `PALETTE` in [config.sh](config.sh) picks the pigments, from one blood red to a colour for each icon. Gold for watch and red for act are the same in every palette; [bar_palette.blood](../../blood/dotbin/bar_palette.blood) holds the colours. It keeps the pictures in `~/.cache/sketchybar/icons` and one loop, `dotbin bar reels`, plays them. Reduce Motion shows them still. [ADR 0016](../../docs/adr/0016-blood-engraved-bar-icons.md) explains the spacing rule and the costs.
 
 An icon has three levels: fine, watch (a badge) and act (dark blood, and a badge that blinks for 3 seconds). CPU, battery and Wi-Fi must come back 5 past the threshold before their level drops.
 

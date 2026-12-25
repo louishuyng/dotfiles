@@ -53,9 +53,23 @@ fn keep_spaces(text: str) -> str {
     text.replace(" ", NO_BREAK_SPACE)
 }
 
-/// The item whose background is the underline of `parent`'s popup.
-fn underline_of(parent: str) -> str {
-    if parent == "agent" { "agent.u" } else { parent.clone() }
+/// The items whose backgrounds are the underlines of `parent`'s popup, each with the icon it takes its pigment from.
+fn underlines_of(parent: str) -> Vec<(str, str)> {
+    let icon = match parent {
+        "agent" => return [("agent.claude", "claude"), ("agent.codex", "codex"), ("agent.grok", "grok")]
+        "cpu.ul" => "heart"
+        "pilo.ul" => "eye"
+        "bat" => "syringe"
+        "ports" => "anchor"
+        "ts" => "chain"
+        "docker" => "whale"
+        "media" => "cassette"
+        "vol.ul" => "speaker"
+        "wifi" => "tower"
+        "clock" => "hourglass"
+        _ => "spider"
+    }
+    [(parent.clone(), icon.clone())]
 }
 
 fn Bar.open_popup(bar: Bar) -> str needs { std.sys.Fs } {
@@ -74,7 +88,9 @@ fn close_popups(bar: Bar, keep: str, more: Vec<str>) needs { std.sys.Fs, std.sys
     for parent in POPUP_PARENTS {
         if parent != keep {
             set(mut args, parent, ["popup.drawing=off"])
-            set(mut args, underline_of(parent), ["background.drawing=off"])
+            for (item, _) in underlines_of(parent) {
+                set(mut args, item, ["background.drawing=off"])
+            }
         }
     }
     if keep.is_empty() {
@@ -82,7 +98,7 @@ fn close_popups(bar: Bar, keep: str, more: Vec<str>) needs { std.sys.Fs, std.sys
     }
     append(mut args, more)
     let _ = sketchybar(args)
-    let _ = status_of("pkill", ["-x", "clickaway"])
+    let _ = status_of("pkill", ["-f", "^/[^ ]*/helper/barkit clickaway"])
 }
 
 fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
@@ -101,21 +117,23 @@ fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
         set(mut args, "media", ["update_freq=2"])
     }
     set(mut args, parent, ["popup.drawing=on"])
-    set(mut args, underline_of(parent), tape_properties(bar, underline_of(parent)))
+    for (item, icon) in underlines_of(parent) {
+        set(mut args, item, tape_properties(bar, item, icon))
+    }
     close_popups(bar, parent, args)
     bar.store("popup_open", "$parent\n")
     spawn_detached(bar.barkit(), ["clickaway", bar.command("close")])
 }
 
-/// The torn red tape under an open cell, as wide as `item`.
-fn tape_properties(bar: Bar, item: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+/// The torn tape under an open cell, as wide as `item` and in the pigment of `icon`.
+fn tape_properties(bar: Bar, item: str, icon: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
     let shown = parse_json(run("sketchybar", ["--query", item.clone()])) ?? empty_object()
     let width: i64 = 24
     if first_member(shown, "bounding_rects") is .Some(found) {
         width = std.num.max((number_in(found.1, ["size", "0"]) ?? 24.0).to_i64(), 8)
     }
     let light = bar.theme.light
-    let path = icon_frame(bar, "tape_$width") { => tape_icon(light, width.to_u64()) }
+    let path = icon_frame(bar, "${icon}_tape_$width") { => tape_icon(light, width.to_u64()) }
     ["background.drawing=on", "background.image=$path", "background.image.scale=0.5", "background.image.drawing=on"]
 }
 

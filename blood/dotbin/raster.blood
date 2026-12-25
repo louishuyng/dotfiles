@@ -18,7 +18,7 @@ const SOLID: f64 = 0.15
 /// How much of the darkest shadow a hairline takes away.
 const HAIRLINE: f64 = 0.55
 
-/// Grey engraving, blood, and the gold of a warning. Paper turns over on a light bar.
+/// Grey engraving, blood or the pigment of a palette, and the gold of a warning. Paper turns over on a light bar.
 @derive(Copy, Eq)
 enum Ink {
     Paper
@@ -71,6 +71,8 @@ struct Plate {
     mask: Vec<f64>
     /// Paper is printed in dark blood: the whole icon says act now.
     alarm: bool = false
+    /// What prints in place of blood, except in an alarm.
+    pigment: str = BLOOD
 }
 
 /// What of a drawing shows on the bar, in its own units. Gaps are measured from this, not from the
@@ -367,14 +369,26 @@ fn ink_ramp(ink: Ink, light: bool, alarm: bool) -> (u32, u32, u32) {
     }
 }
 
+/// Shadow, middle and highlight made from one colour.
+fn pigment_ramp(color: u32, light: bool) -> (u32, u32, u32) {
+    let (black, white) = (rgb(0, 0, 0), rgb(255, 255, 255))
+    let middle = if light { mix_colors(black, color, 0.8) } else { color }
+    (mix_colors(black, color, 0.4), middle, mix_colors(middle, white, 0.22))
+}
+
 /// The plate as pixels: tones run smoothly, and every other row is thinned where they are in shadow.
 fn Plate.print(p: Plate) -> Picture {
     let picture = blank_picture(p.width, p.height)
+    let pigment_color = color_of(p.pigment)
     for y in 0..p.height {
         for x in 0..p.width {
             let dab = p.dabs[y * p.width + x]
             let value = unit(dab.value / 255.0)
-            let (shadow, middle, highlight) = ink_ramp(dab.ink, p.light, p.alarm)
+            let (shadow, middle, highlight) = if dab.ink == .Red && !p.alarm && p.pigment != BLOOD {
+                pigment_ramp(pigment_color, p.light)
+            } else {
+                ink_ramp(dab.ink, p.light, p.alarm)
+            }
             let color = if value < 0.6 { mix_colors(shadow, middle, value / 0.6) } else { mix_colors(middle, highlight, (value - 0.6) / 0.4) }
             let cut = if y % 2 == 1 && value > SOLID { HAIRLINE * unit((SHADE - value) / SHADE * 1.6) } else { 0.0 }
             let alpha = (unit(dab.alpha) * (1.0 - cut) * 255.0).round_ties_even().to_u32()

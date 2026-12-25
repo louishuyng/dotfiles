@@ -112,13 +112,13 @@ fn draw_agents_popup(bar: Bar, usage: Vec<str>) needs { std.sys.Fs, std.sys.Proc
         set(mut args, "agent.p.$i", ["icon.width=64", "icon.padding_left=12", "label.padding_left=0", "label.width=dynamic", "label.align=left"])
     }
     set_agent_mark(mut args, bar, 0, "claude")
-    set_usage_gauge(mut args, colors, 2, colors.accent, usage[0])
-    set_usage_gauge(mut args, colors, 4, colors.accent, usage[2])
+    set_usage_gauge(mut args, colors, 2, pigment(colors.palette, "claude"), usage[0])
+    set_usage_gauge(mut args, colors, 4, pigment(colors.palette, "claude"), usage[2])
     set_agent_mark(mut args, bar, 5, "codex")
-    set_usage_gauge(mut args, colors, 7, colors.accent, usage[4])
-    set_usage_gauge(mut args, colors, 9, colors.accent, usage[6])
+    set_usage_gauge(mut args, colors, 7, pigment(colors.palette, "codex"), usage[4])
+    set_usage_gauge(mut args, colors, 9, pigment(colors.palette, "codex"), usage[6])
     set_agent_mark(mut args, bar, 10, "grok")
-    set_usage_gauge(mut args, colors, 12, colors.accent, usage[12])
+    set_usage_gauge(mut args, colors, 12, pigment(colors.palette, "grok"), usage[12])
     for i in [5u64, 10] {
         // A taller row with lowered text puts the gap between agents on top only.
         set(mut args, "agent.p.$i", ["background.height=30", "icon.y_offset=-3", "label.y_offset=-3", "icon.background.image.y_offset=-3"])

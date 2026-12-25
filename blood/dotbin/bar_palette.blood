@@ -1,0 +1,79 @@
+/// The palettes of the bar's icons. A palette gives each icon the pigment printed where the engraving
+/// has blood. Gold for watch and red for act stay the same in all of them.
+namespace dotbin
+
+const BLOOD: str = "0xffdc1f3a"
+
+/// The pigment of `icon`, the first word of its frames' names. An unknown palette is blood.
+fn pigment(palette: str, icon: str) -> str {
+    match palette {
+        "venom" => "0xff74b83c"
+        "vein" => "0xff3f86dc"
+        "bruise" => "0xff9a5cdc"
+        "bone" => "0xffcdbf9c"
+        "crt" => "0xffff9a1f"
+        "tron" => "0xff22d4ee"
+        "organs" => organ_pigment(icon)
+        "dusk" => dusk_pigment(icon)
+        "cyber" => cyber_pigment(icon)
+        "hacker" => hacker_pigment(icon)
+        _ => BLOOD
+    }
+}
+
+/// Every icon has its own colour, near to what it shows.
+fn organ_pigment(icon: str) -> str {
+    match icon {
+        "cassette" | "play" | "pause" => "0xffa866dc"
+        "speaker" | "gauge" | "chain" => "0xff3fb8a4"
+        "whale" | "tower" => "0xff3f8edc"
+        "eye" | "syringe" => "0xff7ab83c"
+        "anchor" | "claude" => "0xffe07a3c"
+        "codex" => "0xff34b487"
+        "grok" => "0xff7c86ea"
+        "hourglass" => "0xffdca23c"
+        _ => BLOOD
+    }
+}
+
+/// A sunset from the left end of the bar to the right one.
+fn dusk_pigment(icon: str) -> str {
+    match icon {
+        "spider" | "cursor" => "0xffe0862c"
+        "cassette" | "play" | "pause" => "0xffe46c34"
+        "speaker" | "gauge" => "0xffe45440"
+        "whale" => "0xffe04460"
+        "eye" => "0xffdc4682"
+        "heart" => "0xffcc4c9e"
+        "anchor" => "0xffb854b6"
+        "chain" => "0xffa45ccc"
+        "claude" => "0xff9066dc"
+        "codex" => "0xff7a72e4"
+        "grok" => "0xff667ee6"
+        "syringe" => "0xff528ce4"
+        "tower" => "0xff409edc"
+        "hourglass" => "0xff38b0cc"
+        _ => "0xffdc4682"
+    }
+}
+
+/// Neon signs: pink, cyan and lime, never the same colour side by side.
+fn cyber_pigment(icon: str) -> str {
+    match icon {
+        "cursor" | "speaker" | "gauge" | "whale" | "anchor" | "codex" | "tower" => "0xff20d6ee"
+        "chain" | "grok" | "syringe" => "0xffc4f02c"
+        _ => "0xffff3d94"
+    }
+}
+
+/// Terminal green leads, on the spider and all it runs; the rest are the other colours of a terminal.
+fn hacker_pigment(icon: str) -> str {
+    match icon {
+        "cassette" | "play" | "pause" | "heart" => "0xffff4fa0"
+        "speaker" | "gauge" | "chain" | "tower" => "0xff22d4ee"
+        "whale" => "0xff4a94ff"
+        "anchor" | "claude" => "0xffff9a1f"
+        "grok" | "hourglass" => "0xffa674ff"
+        _ => "0xff35e070"
+    }
+}

@@ -64,7 +64,9 @@ fn icon_frame(bar: Bar, name: str, draw: () -> Plate) -> str needs { std.sys.Fs 
     let path = "$folder/$name.png"
     if stat_target(path).is_none() {
         let _ = ensure_folder(folder)
-        save_picture(path, draw().print(), 1)
+        let plate = draw()
+        plate.pigment = pigment(bar.theme.palette, split_once(name, "_").0)
+        save_picture(path, plate.print(), 1)
     }
     path
 }
@@ -76,7 +78,8 @@ fn moves(bar: Bar) -> bool needs { std.sys.Fs } {
 /// Hands `item` its reel; the property that shows its first frame, or "" when it has this reel already.
 fn play_reel(bar: Bar, item: str, reel: Reel) -> str needs { std.sys.Fs } {
     let text = reel_text(reel)
-    if read_file("${bar.cache}/reels/$item") == .Some(text.clone()) {
+    // A bar that starts has no pictures yet, whatever a cell of the last one left in the file.
+    if !bar.booting && read_file("${bar.cache}/reels/$item") == .Some(text.clone()) {
         return ""
     }
     let _ = ensure_folder("${bar.cache}/reels")

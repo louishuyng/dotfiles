@@ -24,6 +24,12 @@ were loose and others tight. Most readings had two levels, normal and alarm, whi
 - **Motion says something.** The spider, cursor, heart, eye and cassette loop. Every other icon moves
   only when its reading changes, or while the battery charges.
 
+## Update, 2026-12-25: palettes
+
+The owner found one red dull, so `PALETTE` picks the pigment that prints where blood did. Only the pigment
+changes: the engraving, the spacing and the levels stay. In a palette without red, red on the bar only
+means act now. `blood` and `organs` also use red for fine readings, so there the badge tells them apart.
+
 ## Trade-offs
 
 - **CPU.** SketchyBar uses 5.9 % of one core instead of 5.0 %, and `dotbin` 0.9 % in both. Each is the
