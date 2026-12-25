@@ -63,6 +63,7 @@ extern service Mac {
     fn add_method(class: Obj, name: Obj, code: std.ffi.CFn<fn(Obj, Obj, i64) -> bool>, types: std.ffi.CStr) -> bool = "class_addMethod"
     @c_symbol("muoi_keep_policy") fn keep_policy_fn() -> std.ffi.CFn<fn(Obj, Obj, i64) -> bool>
     @objc("terminate") fn quit_app(app: Obj) -> bool
+    @objc("forceTerminate") fn force_quit_app(app: Obj) -> bool
     @objc_class("NSUserDefaults") fn defaults_class() -> Obj
     @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj
     @objc("stringArrayForKey:") fn string_array(defaults: Obj, key: Obj) -> Option<Obj>
@@ -120,18 +121,22 @@ fn restore_input(before: Option<Obj>) needs { Mac } {
     Mac.release(source)
 }
 
-/// Asks every running copy of the bundle at `path` to quit.
-fn terminate(path: str) needs { Mac } {
+/// Asks every running copy of the bundle at `path` to quit, or ends it at once when `force`. True when
+/// macOS took the request.
+fn terminate(path: str, force: bool) -> bool needs { Mac } {
+    let taken = false
     let apps = Mac.running(Mac.workspace(Mac.workspace_class()))
     for i in 0..Mac.count(apps) {
         let app = Mac.at(apps, i)
         let .Some(url) = Mac.bundle_url(app) else { continue }
         let .Some(p) = Mac.path(url) else { continue }
-        if Mac.utf8(p) is .Some(text) && text == path { let _ = Mac.quit_app(app) }
+        if Mac.utf8(p) is .Some(text) && text == path && (if force { Mac.force_quit_app(app) } else { Mac.quit_app(app) }) { taken = true }
     }
+    taken
 }
 
-/// A list of strings from the app's own defaults: `pins` holds bundle paths, `keys` holds shortcuts.
+/// A list of strings from the app's own defaults: `pins` holds bundle paths, `keys` shortcuts,
+/// and `features` and `choices` what settings changed.
 fn read_list(name: str) -> Vec<str> needs { Mac } {
     let items: Vec<str> = []
     let .Some(key) = ns(name) else { return items }

@@ -10,7 +10,11 @@ const UP: u64 = 2
 const COMPLETE: u64 = 3
 const ACTIONS: u64 = 4
 const SETTINGS: u64 = 5
-const ACTION_COUNT: u64 = 6
+const MONITOR: u64 = 6
+const FILTER: u64 = 7
+const SORT: u64 = 8
+const FORCE: u64 = 9
+const ACTION_COUNT: u64 = 10
 
 fn action_label(i: u64) -> str {
     match i {
@@ -19,7 +23,11 @@ fn action_label(i: u64) -> str {
         2 => "move up"
         3 => "complete name"
         4 => "app actions"
-        _ => "settings"
+        5 => "settings"
+        6 => "monitor"
+        7 => "next filter"
+        8 => "next sort"
+        _ => "force quit"
     }
 }
 
@@ -31,7 +39,11 @@ fn action_id(i: u64) -> str {
         2 => "up"
         3 => "complete"
         4 => "actions"
-        _ => "settings"
+        5 => "settings"
+        6 => "monitor"
+        7 => "filter"
+        8 => "sort"
+        _ => "force-quit"
     }
 }
 
@@ -45,9 +57,38 @@ fn default_chord(i: u64) -> Option<Chord> {
         2 => .Some(Chord { key: char_key(107u32), mods: ui.Mods { ctrl: true } })
         3 => .Some(Chord { key: ui.KeyIn.Tab, mods: ui.Mods {} })
         4 => .Some(Chord { key: char_key(107u32), mods: ui.Mods { cmd: true } })
-        _ => .Some(Chord { key: char_key(44u32), mods: ui.Mods { cmd: true } })
+        5 => .Some(Chord { key: char_key(44u32), mods: ui.Mods { cmd: true } })
+        6 => .Some(Chord { key: char_key(109u32), mods: ui.Mods { opt: true } })
+        7 => .Some(Chord { key: ui.KeyIn.Tab, mods: ui.Mods {} })
+        8 => .Some(Chord { key: char_key(115u32), mods: ui.Mods { ctrl: true } })
+        _ => .None
     }
 }
+
+/// The feature that owns shortcut `i`; none for the switcher's own.
+fn key_feature(i: u64) -> Option<Feature> {
+    for f in all_features() { if feature_keys(f).contains(i) { return .Some(f) } }
+    .None
+}
+
+/// Works only in its feature's view, where it wins over `COMPLETE`.
+fn is_local(i: u64) -> bool { i == FILTER || i == SORT }
+
+/// A shortcut the switcher works without.
+fn is_optional(i: u64) -> bool { key_feature(i) is .Some(_) }
+
+/// Two actions may have one shortcut when a view's own key wins over completing a name.
+fn may_share(i: u64, other: u64) -> bool { is_local(i) && other == COMPLETE || is_local(other) && i == COMPLETE }
+
+/// `keys` without the shortcuts of features that are off.
+fn live_keys(keys: Vec<Option<Chord>>, on: Vec<Feature>) -> Vec<Option<Chord>> {
+    let out = keys.clone()
+    for i in 0..ACTION_COUNT { if key_feature(i) is .Some(f) && !on.contains(f) { out[i] = .None } }
+    out
+}
+
+/// A shortcut an input method turns into text before the panel sees it, as ⌥M into µ.
+fn types_text(chord: Chord) -> bool { chord.mods.opt && !chord.mods.cmd && !chord.mods.ctrl }
 
 fn default_chords() -> Vec<Option<Chord>> {
     let out: Vec<Option<Chord>> = []
@@ -102,7 +143,7 @@ fn chord_text(chord: Chord) -> str {
 fn shown_chord(keys: Vec<Option<Chord>>, i: u64) -> str {
     match keys[i] {
         .Some(chord) => chord_text(chord)
-        .None => "⌘ ⌘"
+        .None => if i == OPEN { "⌘ ⌘" } else { "no key" }
     }
 }
 
@@ -127,13 +168,23 @@ fn read_chord(text: str) -> Option<Chord> {
 /// The defaults, replaced by the `saved` lines that still hold a usable shortcut.
 fn chords_from(saved: Vec<str>) -> Vec<Option<Chord>> {
     let keys = default_chords()
+    let wanted: Vec<(u64, Chord)> = []
     for line in saved {
         for i in 0..ACTION_COUNT {
             let head = "${action_id(i)}="
             if !line.starts_with(head) { continue }
-            let .Some(chord) = read_chord(line[head.len()..line.len()]) else { continue }
-            if refusal(keys, i, chord) is .None { keys[i] = .Some(chord) }
+            let text = line[head.len()..line.len()].clone()
+            if text == "none" && is_optional(i) { keys[i] = .None }
+            if read_chord(text) is .Some(chord) {
+                // Gives up its default first, so that two actions can swap shortcuts.
+                keys[i] = .None
+                wanted.push((i, chord))
+            }
         }
+    }
+    for w in wanted {
+        if refusal(keys, w.0, w.1) is .None { keys[w.0] = .Some(w.1); continue }
+        if default_chord(w.0) is .Some(usual) && refusal(keys, w.0, usual) is .None { keys[w.0] = .Some(usual) }
     }
     keys
 }
@@ -142,9 +193,20 @@ fn changed_lines(keys: Vec<Option<Chord>>) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..ACTION_COUNT {
         if keys[i] == default_chord(i) { continue }
-        if keys[i] is .Some(chord) { out.push("${action_id(i)}=${write_chord(chord)}") }
+        out.push("${action_id(i)}=${if keys[i] is .Some(chord) { write_chord(chord) } else { "none" }}")
     }
     out
+}
+
+/// ⌘ keys that macOS or the list already uses.
+fn held_reason(chord: Chord) -> Option<str> {
+    let .Char { ch } = chord.key else { return .None }
+    if ch >= 49u32 && ch <= 57u32 { return .Some("⌘1–9 open a row") }
+    // Select all, copy, paste, cut, undo, close and quit.
+    for used in [97u32, 99u32, 118u32, 120u32, 122u32, 119u32, 113u32] {
+        if ch == used { return .Some("${chord_text(chord)} is a system key") }
+    }
+    .None
 }
 
 /// Why `chord` cannot be the shortcut of action `i`; none when it can.
@@ -155,21 +217,15 @@ fn refusal(keys: Vec<Option<Chord>>, i: u64, chord: Chord) -> Option<str> {
     if key_code(chord.key) is .None { return .Some("that key cannot be used") }
     let alone = match chord.key {
         .F { .. } => true
-        .Tab => i != OPEN
+        .Tab => i != OPEN && i != MONITOR && i != FORCE
         _ => false
     }
     if bare && !alone { return .Some("add ⌘, ⌥ or ⌃") }
     if m.cmd && !m.opt && !m.ctrl && i != OPEN || m.cmd && !m.opt && !m.ctrl && !m.shift {
-        if chord.key is .Char { ch } {
-            if ch >= 49u32 && ch <= 57u32 { return .Some("⌘1–9 open a row") }
-            // Select all, copy, paste, cut, undo, close and quit.
-            for used in [97u32, 99u32, 118u32, 120u32, 122u32, 119u32, 113u32] {
-                if ch == used { return .Some("${chord_text(chord)} is a system key") }
-            }
-        }
+        if held_reason(chord) is .Some(why) { return .Some(why) }
     }
     for other in 0..ACTION_COUNT {
-        if other != i && keys[other] == .Some(chord) { return .Some("used by ${action_label(other)}") }
+        if other != i && !may_share(i, other) && keys[other] == .Some(chord) { return .Some("used by ${action_label(other)}") }
     }
     .None
 }
@@ -240,4 +296,32 @@ test "only changed shortcuts are saved, and a broken line keeps the default" {
     assert lines.len() == 1
     assert chords_from(lines) == keys
     assert chords_from(["down=", "up=nonsense", "other=cmd+l"]) == default_chords()
+}
+
+test "two actions can swap shortcuts, and an optional one can have none" {
+    let keys = default_chords()
+    keys[DOWN] = default_chord(UP)
+    keys[UP] = default_chord(DOWN)
+    keys[MONITOR] = .None
+    assert chords_from(changed_lines(keys)) == keys
+}
+
+test "a feature that is off frees its shortcut" {
+    let keys = default_chords()
+    let opt_m = Chord { key: char_key(109u32), mods: ui.Mods { opt: true } }
+    assert refusal(keys, DOWN, opt_m) is .Some(_)
+    assert refusal(live_keys(keys, []), DOWN, opt_m) is .None
+}
+
+test "a view's own key may match the one that completes a name" {
+    let tab = Chord { key: ui.KeyIn.Tab, mods: ui.Mods {} }
+    assert refusal(default_chords(), FILTER, tab) is .None
+    assert refusal(default_chords(), MONITOR, tab) is .Some(_)
+}
+
+test "only an ⌥ shortcut without ⌘ or ⌃ types text" {
+    assert types_text(Chord { key: char_key(109u32), mods: ui.Mods { opt: true } })
+    assert types_text(Chord { key: char_key(109u32), mods: ui.Mods { opt: true, shift: true } })
+    assert !types_text(Chord { key: char_key(109u32), mods: ui.Mods { opt: true, cmd: true } })
+    assert !types_text(Chord { key: ui.KeyIn.Tab, mods: ui.Mods {} })
 }

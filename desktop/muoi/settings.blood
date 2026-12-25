@@ -1,127 +1,308 @@
-/// The ⌘, view: lists the shortcuts and records new ones.
+/// The settings view: pages on the left (general, then one for each feature), the page's rows on
+/// the right. The keyboard shows while a shortcut is being recorded.
 namespace muoi
 
-/// `armed`: ⌫ was pressed once on a changed shortcut and needs a second press.
-pub struct Settings { open: bool = false, sel: u64 = 0, recording: bool = false, armed: bool = false }
+const PAGE_W: f32 = 158.0
+/// Rows that fit above the keyboard.
+const ROWS_OVER_KEYS: u64 = 6
+
+/// `pane`: the right side has the selection. `armed`: ⌫ was pressed once on a changed shortcut and
+/// needs a second press. `held`: the modifier keys whose shortcuts the keyboard shows.
+pub struct Settings { page: u64 = 1, pane: bool = false, sel: u64 = 0, recording: bool = false, armed: bool = false, held: ui.Mods = ui.Mods { opt: true } }
+
+@derive(Copy, Eq)
+pub enum Page { General, Of(Feature) }
+
+@derive(Copy, Eq)
+pub enum Item { Toggle(Feature), Key(u64), Choice(u64) }
 
 fn settings_id() -> ui.Id { ui.key("root").child("main").child("set") }
 
-fn focus_view(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(if s.settings.open { settings_id() } else { field_id() }) }
+fn focus_view(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(if s.settings.recording { settings_id() } else { field_id() }) }
 
-fn toggle_settings(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    s.settings = Settings { open: !s.settings.open }
-    s.menu = Menu {}
+fn page_name(page: Page) -> str {
+    match page {
+        .General => "general"
+        .Of(f) => feature_name(f)
+    }
+}
+
+fn page_items(on: Vec<Feature>, page: Page) -> Vec<Item> {
+    let out: Vec<Item> = []
+    match page {
+        .General => for i in 0..ACTION_COUNT { if key_feature(i) is .None { out.push(Item.Key(i)) } }
+        .Of(f) => {
+            out.push(Item.Toggle(f))
+            if !on.contains(f) { return out }
+            let keys = feature_keys(f)
+            out.push(Item.Key(keys[0]))
+            for i in 1..keys.len() { out.push(Item.Key(keys[i])) }
+            for i in feature_choices(f) { out.push(Item.Choice(i)) }
+        }
+    }
+    out
+}
+
+fn item_label(item: Item) -> str {
+    match item {
+        .Toggle(_) => "feature"
+        .Key(i) => if i == MONITOR { "open with" } else if i == FORCE { "key" } else { action_label(i) }
+        .Choice(i) => choice_label(i)
+    }
+}
+
+/// The pages whose name, or a row of theirs, holds `query`.
+fn pages(on: Vec<Feature>, query: str) -> Vec<Page> {
+    let all: Vec<Page> = [Page.General]
+    for f in all_features() { all.push(Page.Of(f)) }
+    let typed = lower_text(query)
+    all.retain(|p| {
+        if std.text.contains(page_name(p), typed) { return true }
+        for item in page_items(on, p) { if std.text.contains(item_label(item), typed) { return true } }
+        false
+    })
+    all
+}
+
+fn open_page(s: State) -> Option<Page> {
+    let all = pages(s.features, s.query)
+    if s.settings.page < all.len() { .Some(all[s.settings.page]) } else { .None }
+}
+
+fn open_items(s: State) -> Vec<Item> { if open_page(s) is .Some(page) { page_items(s.features, page) } else { [] } }
+
+fn open_item(s: State) -> Option<Item> {
+    let items = open_items(s)
+    if s.settings.pane && s.settings.sel < items.len() { .Some(items[s.settings.sel]) } else { .None }
+}
+
+fn clear_note(mut s: State) {
     s.note = ""
-    focus_view(s, mut cmds)
+    s.settings.armed = false
+}
+
+fn step(at: u64, down: bool, n: u64) -> u64 {
+    if down { std.num.min<u64>(at + 1, std.num.max<u64>(n, 1) - 1) } else if at > 0 { at - 1 } else { 0 }
 }
 
 fn move_setting(mut s: State, down: bool) {
-    s.note = ""
-    s.settings.armed = false
-    if down { s.settings.sel = std.num.min<u64>(s.settings.sel + 1, ACTION_COUNT - 1) } else if s.settings.sel > 0 { s.settings.sel -= 1 }
+    clear_note(mut s)
+    if s.settings.pane {
+        s.settings.sel = step(s.settings.sel, down, open_items(s).len())
+    } else {
+        s.settings.page = step(s.settings.page, down, pages(s.features, s.query).len())
+    }
 }
 
-fn start_recording(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) {
-    s.settings.sel = i
-    s.settings.recording = true
-    s.settings.armed = false
+fn enter_page(mut s: State, inside: bool) {
+    clear_note(mut s)
+    s.settings.pane = inside && open_items(s).len() > 0
+    s.settings.sel = 0
+}
+
+/// ↵: changes the selected row, or on the left turns the feature on or off.
+fn change_setting(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    clear_note(mut s)
+    if open_item(s) is .Some(item) { change_item(mut s, item, mut cmds); return }
+    match open_page(s) {
+        .Some(.Of(f)) => toggle_feature(mut s, f)
+        .Some(.General) => enter_page(mut s, true)
+        .None => {}
+    }
+}
+
+fn change_item(mut s: State, item: Item, mut cmds: ui.Cmds<Msg>) {
+    match item {
+        .Toggle(f) => toggle_feature(mut s, f)
+        .Key(i) => {
+            s.settings.recording = true
+            if s.keys[i] is .Some(chord) && (chord.mods.ctrl || chord.mods.opt || chord.mods.cmd) { s.settings.held = chord.mods }
+            focus_view(s, mut cmds)
+        }
+        .Choice(i) => {
+            s.choices[i] = next_choice(i, s.choices[i])
+            s.prefs_changed = true
+        }
+    }
+}
+
+fn toggle_feature(mut s: State, f: Feature) {
+    let on = s.features.contains(f)
+    if on { s.features.retain(|x| x != f) } else { s.features.push(f) }
+    s.settings.sel = 0
+    s.prefs_changed = true
+    s.note = "${feature_name(f)} is ${if on { "off" } else { "on" }}"
+}
+
+fn record(mut s: State, chord: Chord, mut cmds: ui.Cmds<Msg>) {
+    if !s.settings.recording { return }
     s.note = ""
+    let .Some(.Key(i)) = open_item(s) else { return }
+    if chord != (Chord { key: ui.KeyIn.Escape, mods: ui.Mods {} }) {
+        if refusal(live_keys(s.keys, s.features), i, chord) is .Some(why) {
+            s.note = why
+            focus_view(s, mut cmds)
+            return
+        }
+        // A feature that is off gives its shortcut up for good.
+        for k in 0..ACTION_COUNT { if k != i && !may_share(i, k) && s.keys[k] == .Some(chord) { s.keys[k] = .None } }
+        s.keys[i] = .Some(chord)
+        s.keys_changed = true
+    }
+    s.settings.recording = false
     focus_view(s, mut cmds)
 }
 
-fn record(mut s: State, chord: Chord) {
-    if !s.settings.recording { return }
-    s.note = ""
-    if chord == (Chord { key: ui.KeyIn.Escape, mods: ui.Mods {} }) {
-        s.settings.recording = false
-        return
-    }
-    let i = s.settings.sel
-    if refusal(s.keys, i, chord) is .Some(why) {
-        s.note = why
-        return
-    }
-    s.keys[i] = .Some(chord)
-    s.keys_changed = true
-    s.settings.recording = false
-}
+/// Shows the shortcuts of the modifier keys being held; letting go keeps the last ones.
+fn hold(mut s: State, mods: ui.Mods) { if mods.ctrl || mods.opt || mods.cmd { s.settings.held = mods } }
 
-/// Puts back the default of the selected shortcut, unless another action uses it now.
+/// Puts back the default of the selected shortcut, unless another action uses it now. A shortcut
+/// that is not needed goes away when it is the default already.
 fn reset_key(mut s: State) {
-    let i = s.settings.sel
+    let .Some(.Key(i)) = open_item(s) else { return }
     s.note = ""
-    if s.keys[i] == default_chord(i) { return }
+    let to = if s.keys[i] != default_chord(i) { default_chord(i) } else if is_optional(i) { Option<Chord>.None } else { default_chord(i) }
+    if s.keys[i] == to { return }
     if !s.settings.armed {
         s.settings.armed = true
         s.note = "⌫ again to drop ${shown_chord(s.keys, i)}"
         return
     }
     s.settings.armed = false
-    if default_chord(i) is .Some(chord) {
-        if refusal(s.keys, i, chord) is .Some(why) {
+    if to is .Some(chord) {
+        if refusal(live_keys(s.keys, s.features), i, chord) is .Some(why) {
             s.note = "${chord_text(chord)} is $why"
             return
         }
     }
-    s.keys[i] = default_chord(i)
+    s.keys[i] = to
     s.keys_changed = true
 }
 
-fn settings_header(lk: Look, mut v: ui.View<Msg>) {
-    v.row("hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, gap: 10.0 }) { mut v =>
-        mark(mut v)
-        v.text("title", "settings ›", lk.accent)
-        v.text("what", "shortcuts", lk.text)
-    }
+/// Escape: stops recording, then leaves the page, then the search, then the view.
+fn leave_settings(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.settings.pane { enter_page(mut s, false) } else if s.query.len() > 0 { set_query(mut s, "", mut cmds) } else { go(mut s, View.Open, mut cmds) }
 }
 
-fn settings_list(s: State, lk: Look, mut v: ui.View<Msg>) {
-    let bar_st = v.style(ui.Style { bg: .Some(tint(INK, 0.07)), radius: 6.0 })
-    let bar_y = v.spring("set_bar", s.settings.sel.to_f32() * ROW_H, ui.motion.MORPH)
-    v.stack("set", ui.Box { w: .Fill, h: .Fixed(VIS.to_f32() * ROW_H) }) { mut v =>
-        v.col("barw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: bar_y } }) { mut v =>
-            v.rect("bar", ui.Box { style: bar_st, w: .Fill, h: .Fixed(ROW_H) })
-        }
-        v.col("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            for i in 0..ACTION_COUNT { setting_row(s, i, lk, mut v) }
-        }
+fn draw_settings(s: State, lk: Look, mut v: ui.View<Msg>) {
+    v.row("set", ui.Box { w: .Fill, h: .Fill, gap: 18.0 }) { mut v =>
+        page_list(s, lk, mut v)
+        v.rect("rule", ui.Box { style: v.style(ui.Style { bg: .Some(tint(INK, 0.08)) }), w: .Fixed(1.0), h: .Fill })
+        v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v => if open_page(s) is .Some(page) { draw_page(s, page, lk, mut v) } }
     }
     if s.settings.recording {
         v.on_input { move ev =>
             match ev.kind {
                 .Key { key, repeat } => if repeat { .Take } else { .Send(Msg.Record(Chord { key, mods: ev.mods })) }
                 .Text { text } => if text.len() == 1 { .Send(Msg.Record(Chord { key: char_key(std.text.byte(text, 0).to_u32()), mods: ev.mods })) } else { .Take }
+                .Mods => .Send(Msg.Hold(ev.mods))
                 _ => .Pass
             }
         }
     }
 }
 
-fn setting_row(s: State, i: u64, lk: Look, mut v: ui.View<Msg>) {
-    let recording = s.settings.recording && i == s.settings.sel
-    v.row("k$i", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center }) { mut v =>
-        v.on_click(.Rebind(i))
-        v.row("caret", ui.Box { w: .Fixed(18.0), h: .Fill, align: .Center, pad: ui.Insets { left: 4.0 } }) { mut v =>
-            if i == s.settings.sel { v.text("c", "▸", lk.accent) }
+fn page_list(s: State, lk: Look, mut v: ui.View<Msg>) {
+    let all = pages(s.features, s.query)
+    v.stack("pages", ui.Box { w: .Fixed(PAGE_W), h: .Fill }) { mut v =>
+        if all.len() > 0 { selection("page", s.settings.page, all.len(), 0.07, s.settings.pane, mut v) }
+        v.col("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if all.len() == 0 { v.row("none", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center, pad: ui.Insets { left: 18.0 } }) { mut v => v.text("t", "no match", lk.muted) } }
+            for i in 0..all.len() {
+                v.row("p$i", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center, pad: ui.Insets { right: 10.0 } }) { mut v =>
+                    v.on_click(.PickPage(i))
+                    v.spacer("gut", .Fixed(18.0), .Fixed(1.0))
+                    v.text("name", page_name(all[i]), lk.text)
+                    v.spacer("fill", .Fill, .Fixed(1.0))
+                    if all[i] is .Of(f) { on_off(s, f, lk, mut v) }
+                }
+            }
         }
-        v.text_box("ix", two_digits(i + 1), .Fixed(26.0), .Hug, lk.muted)
-        v.text("label", action_label(i), lk.text)
-        v.spacer("fill", .Fill, .Fixed(1.0))
-        if recording {
-            v.row("rec", ui.Box { style: lk.stamp, w: .Hug, h: .Hug, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.text("t", "press keys", lk.stamp_text) }
-        } else {
-            v.text("keys", shown_chord(s.keys, i), if s.keys[i] == default_chord(i) { lk.muted } else { lk.accent })
-        }
-        v.spacer("end", .Fixed(10.0), .Fixed(1.0))
     }
 }
 
-fn settings_footer(s: State, lk: Look, mut v: ui.View<Msg>) {
-    let help = if s.settings.recording { "esc cancel" } else { "↵ change · ⌫ default · esc back" }
-    let about = if s.note.len() > 0 { s.note.clone() } else if s.settings.sel == OPEN { "⌘ ⌘ always works too" } else { "" }
-    v.row("foot", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center }) { mut v =>
-        v.text("about", about, if s.note.len() > 0 { lk.accent } else { lk.muted })
-        v.spacer("sp", .Fill, .Fixed(1.0))
-        v.text("hint", help, lk.muted)
+fn on_off(s: State, f: Feature, lk: Look, mut v: ui.View<Msg>) {
+    let on = s.features.contains(f)
+    v.text("on", if on { "on" } else { "off" }, if on { lk.accent } else { lk.muted })
+}
+
+fn draw_page(s: State, page: Page, lk: Look, mut v: ui.View<Msg>) {
+    let items = page_items(s.features, page)
+    let first: u64 = 0
+    let end = items.len()
+    if s.settings.recording {
+        first = std.num.max<u64>(s.settings.sel + 1, ROWS_OVER_KEYS) - ROWS_OVER_KEYS
+        end = std.num.min<u64>(items.len(), first + ROWS_OVER_KEYS)
     }
+    if page is .Of(f) {
+        v.col("title", ui.Box { w: .Fill, h: .Fixed(48.0), pad: ui.Insets { left: 18.0, top: 6.0 }, gap: 2.0 }) { mut v =>
+            v.text("name", feature_name(f), lk.text)
+            v.text("about", feature_about(f), lk.muted)
+        }
+    }
+    v.stack("items", ui.Box { w: .Fill, h: .Fixed((end - first).to_f32() * ROW_H) }) { mut v =>
+        if s.settings.pane { selection("item", s.settings.sel - first, end - first, 0.07, false, mut v) }
+        v.col("rows", ui.Box { w: .Fill, h: .Fill }) { mut v => for i in first..end { item_row(s, i, items[i], lk, mut v) } }
+    }
+    if !s.settings.recording { page_note(s, page, lk, mut v) }
+}
+
+fn item_row(s: State, i: u64, item: Item, lk: Look, mut v: ui.View<Msg>) {
+    let mine = s.settings.pane && i == s.settings.sel
+    v.row("i$i", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center, pad: ui.Insets { right: 10.0 } }) { mut v =>
+        v.on_click(.PickItem(i))
+        v.spacer("gut", .Fixed(18.0), .Fixed(1.0))
+        v.text("label", item_label(item), lk.text)
+        v.spacer("fill", .Fill, .Fixed(1.0))
+        match item {
+            .Toggle(f) => on_off(s, f, lk, mut v)
+            .Key(k) => if mine && s.settings.recording {
+                v.row("rec", ui.Box { style: lk.stamp, w: .Hug, h: .Hug, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.text("t", "press keys", lk.stamp_text) }
+            } else {
+                v.text("keys", shown_chord(s.keys, k), if s.keys[k] == default_chord(k) { lk.muted } else { lk.accent })
+            }
+            .Choice(k) => v.text("choice", choice_text(k, s.choices[k]), lk.muted)
+        }
+    }
+}
+
+fn page_note(s: State, page: Page, lk: Look, mut v: ui.View<Msg>) {
+    let lines: Vec<str> = []
+    match page {
+        .General => { lines.push("⌘ ⌘ always opens Muỗi too.") }
+        .Of(f) => {
+            let key = feature_keys(f)[0]
+            let chord = if s.keys[key] is .Some(chord) { " or ${chord_text(chord)}" } else { "" }
+            if !s.features.contains(f) {
+                lines.push("Off: its keys are free, it is gone")
+                lines.push("from / and ⌘K, and it does no work.")
+            } else if feature_view(f) is .Some(view) {
+                if s.keys[key] is .Some(chord) { lines.push("${chord_text(chord)} opens it from any app.") }
+                lines.push("In Muỗi you can also type /${view_word(view)}.")
+            } else {
+                lines.push("In ⌘K on a running app$chord.")
+                lines.push("Always asks twice.")
+            }
+        }
+    }
+    v.col("say", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 18.0, top: 10.0 }, gap: 3.0 }) { mut v =>
+        for i in 0..lines.len() { v.text("l$i", lines[i], lk.muted) }
+    }
+}
+
+fn settings_hint(s: State) -> str {
+    if s.settings.recording { return "esc cancel" }
+    if !s.settings.pane { return if open_page(s) is .Some(.Of(_)) { "↵ on/off · → its page · esc back" } else { "↵ its page · esc back" } }
+    if open_item(s) is .Some(.Key(_)) { "↵ change · ⌫ default · ← back" } else { "↵ change · ← back" }
+}
+
+test "a feature's page holds its switch alone while it is off" {
+    assert page_items([], Page.Of(Feature.Monitor)) == [Item.Toggle(Feature.Monitor)]
+    assert page_items([Feature.Monitor], Page.Of(Feature.Monitor)).len() == 7
+}
+
+test "settings find a page by its name or by a row on it" {
+    assert pages(all_features(), "force") == [Page.Of(Feature.ForceQuit)]
+    assert pages(all_features(), "move") == [Page.General]
+    assert pages([], "heavy").len() == 0
 }

@@ -133,7 +133,7 @@ location:
 | Live links | `bash bootstrap/bootstrap.sh --tasks ID --links-only --dry-run` | `Conflicts: 0` means the machine matches the repo |
 | `dotbin` | `(cd blood/dotbin && blood check && blood test)` | Types, ownership, formatting and parsing |
 | `barkit` | `(cd blood/barkit && blood pkg fetch && blood check barkit barkit.wifiscan && blood test)` | Types, ownership and parsing |
-| Muỗi (app switcher) | `(cd desktop/muoi && blood pkg fetch && blood check muoi && blood test)` | Types, ownership, and the ⌘K and shortcut rules |
+| Muỗi (app switcher) | `(cd desktop/muoi && blood pkg fetch && blood check muoi && blood test)` | Types, ownership, and the ⌘K, shortcut, feature and monitor rules |
 | Agent Hub | `(cd ai/agent-hub/server && blood pkg fetch && blood check hub && blood test)`, then `go -C tests/agenthub test .` | Config edits, sync, usage, hooks, the HTTP API, and the pages with their forms, on temporary homes |
 | Pi and OpenCode extensions | `node --test tests/pi/*.test.mjs` | The shared-hook adapters |
 | `dotbin` commands | `(cd tests/dotbin && go test .)` | The installed binary: tmux agents and projects, playzones, popups, `scripts/`, `raycast/` |

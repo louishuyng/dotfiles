@@ -1,0 +1,91 @@
+/// The keyboard under the settings while a shortcut is recorded: which keys are taken with the held
+/// modifier keys, and by what.
+namespace muoi
+
+const KEY_W: f32 = 37.0
+const KEY_H: f32 = 24.0
+const KEY_GAP: f32 = 4.0
+const KEY_ROWS: [str; 4] = ["1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"]
+/// How far each row starts from the left, in keys.
+const KEY_SHIFT: [f32; 4] = [0.0, 0.5, 0.8, 1.3]
+/// Characters that fit beside the modifier keys.
+const OWNERS_LEN: u64 = 38
+
+@derive(Copy, Eq)
+enum Cap { Free, Held, Taken, Mine }
+
+fn owner_name(i: u64) -> str { if key_feature(i) is .Some(f) { feature_name(f) } else { action_label(i) } }
+
+fn cap_of(keys: Vec<Option<Chord>>, mine: u64, chord: Chord) -> Cap {
+    if keys[mine] == .Some(chord) { return .Mine }
+    for i in 0..ACTION_COUNT { if keys[i] == .Some(chord) { return .Taken } }
+    let m = chord.mods
+    if m.cmd && !m.opt && !m.ctrl && !m.shift && held_reason(chord) is .Some(_) { return .Held }
+    .Free
+}
+
+fn with_only(k: u8) -> ui.Mods { ui.Mods { ctrl: k == 0u8, opt: k == 1u8, cmd: k == 2u8 } }
+
+fn draw_keyboard(s: State, lk: Look, mut v: ui.View<Msg>) {
+    let .Some(.Key(mine)) = open_item(s) else { return }
+    let keys = live_keys(s.keys, s.features)
+    v.col("kb", ui.Box { w: .Fill, h: .Hug, gap: KEY_GAP, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
+        hairline(mut v, "rule")
+        v.row("held", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
+            for k in 0..3u64 {
+                let on = match k { 0 => s.settings.held.ctrl, 1 => s.settings.held.opt, _ => s.settings.held.cmd }
+                v.row("m$k", ui.Box { style: if on { lk.stamp } else { ui.StyleId.none() }, w: .Hug, h: .Hug, pad: ui.Insets.xy(4.0, 1.0) }) { mut v =>
+                    v.on_click(.Hold(with_only(k.to_u8())))
+                    v.text("t", match k { 0 => "hold ⌃", 1 => "hold ⌥", _ => "hold ⌘" }, if on { lk.stamp_text } else { lk.muted })
+                }
+            }
+            v.spacer("sp", .Fill, .Fixed(1.0))
+            draw_owners(s, keys, mine, lk, mut v)
+        }
+        for r in 0..KEY_ROWS.len() {
+            v.row("r$r", ui.Box { w: .Fill, h: .Fixed(KEY_H), gap: KEY_GAP, pad: ui.Insets { left: KEY_SHIFT[r] * (KEY_W + KEY_GAP) } }) { mut v =>
+                for i in 0..KEY_ROWS[r].len() { draw_cap(s, keys, mine, char_key(std.text.byte(KEY_ROWS[r], i).to_u32()), KEY_W, lk, mut v) }
+            }
+        }
+        v.row("r4", ui.Box { w: .Fill, h: .Fixed(KEY_H), pad: ui.Insets { left: 3.5 * (KEY_W + KEY_GAP) } }) { mut v => draw_cap(s, keys, mine, ui.KeyIn.Space, 6.0 * KEY_W, lk, mut v) }
+    }
+}
+
+fn draw_cap(s: State, keys: Vec<Option<Chord>>, mine: u64, key: ui.KeyIn, w: f32, lk: Look, mut v: ui.View<Msg>) {
+    let chord = Chord { key, mods: s.settings.held }
+    let cap = cap_of(keys, mine, chord)
+    let bg = match cap { .Free => tint(INK, 0.06), .Held => c(BG), .Taken => c(ACCENT), .Mine => c(INK) }
+    let ink = match cap { .Free => lk.muted, .Held => lk.faint, _ => lk.stamp_text }
+    let st = v.style(ui.Style { bg: .Some(bg), radius: 4.0 })
+    let bare = chord_text(Chord { key, mods: ui.Mods {} })
+    v.row("k$bare", ui.Box { style: st, w: .Fixed(w), h: .Fixed(KEY_H), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(.Record(chord))
+        v.text("t", bare, ink)
+    }
+}
+
+/// "M monitor  V clipboard": the taken keys by name, as many as fit.
+fn draw_owners(s: State, keys: Vec<Option<Chord>>, mine: u64, lk: Look, mut v: ui.View<Msg>) {
+    let used: u64 = 0
+    for i in 0..ACTION_COUNT {
+        let .Some(chord) = keys[i] else { continue }
+        if chord.mods != s.settings.held { continue }
+        let bare = chord_text(Chord { key: chord.key, mods: ui.Mods {} })
+        let name = owner_name(i)
+        used += name.len() + 4
+        if used > OWNERS_LEN { return }
+        v.row("o$i", ui.Box { w: .Hug, h: .Hug, gap: 7.0, pad: ui.Insets { left: 8.0 } }) { mut v =>
+            v.text("k", bare, if i == mine { lk.text } else { lk.accent })
+            v.text("n", name, lk.muted)
+        }
+    }
+    if used == 0 { v.text("free", "all free", lk.muted) }
+}
+
+test "the keyboard tells taken, reserved and free keys apart" {
+    let keys = default_chords()
+    assert cap_of(keys, MONITOR, Chord { key: char_key(109u32), mods: ui.Mods { opt: true } }) == Cap.Mine
+    assert cap_of(keys, MONITOR, Chord { key: char_key(106u32), mods: ui.Mods { ctrl: true } }) == Cap.Taken
+    assert cap_of(keys, MONITOR, Chord { key: char_key(99u32), mods: ui.Mods { cmd: true } }) == Cap.Held
+    assert cap_of(keys, MONITOR, Chord { key: char_key(98u32), mods: ui.Mods { opt: true } }) == Cap.Free
+}

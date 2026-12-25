@@ -1,0 +1,167 @@
+/// CPU, memory and disk use by app, read from the kernel.
+namespace muoi
+
+extern service Proc {
+    fn pids(@ptr mut out: [i32], bytes: i32) -> i32 = "proc_listallpids"
+    fn usage(pid: i32, flavor: i32, @ptr mut out: [u64]) -> i32 = "proc_pid_rusage"
+    /// The app a helper process works for.
+    fn owner(pid: i32) -> i32 = "responsibility_get_pid_responsible_for_pid"
+    fn path(pid: i32, @ptr mut out: [u8], size: u32) -> i32 = "proc_pidpath"
+    fn host() -> u32 = "mach_host_self"
+    fn host_stats(host: u32, flavor: i32, @ptr mut out: [u32], @ptr mut count: [u32]) -> i32 = "host_statistics64"
+    fn timebase(@ptr mut out: [u32]) -> i32 = "mach_timebase_info"
+    fn sysctl(name: std.ffi.CStr, @ptr mut out: [u64], @ptr mut size: [u64], value: u64, value_size: u64) -> i32 = "sysctlbyname"
+    fn page_size() -> i32 = "getpagesize"
+}
+
+const MAX_PIDS: u64 = 8192
+const PATH_BYTES: u64 = 4096
+/// Words of `rusage_info_v4`.
+const R_USER: u64 = 2
+const R_SYSTEM: u64 = 3
+const R_FOOTPRINT: u64 = 9
+const R_READ: u64 = 18
+const R_WRITTEN: u64 = 19
+const CPU_LOAD: i32 = 3
+const VM_INFO: i32 = 4
+
+/// `cpu` is percent of one core, as Activity Monitor shows it; `disk` is bytes a second.
+pub struct Usage { app: u64, cpu: f32 = 0.0, mem: u64 = 0, disk: f32 = 0.0, procs: u64 = 0 }
+
+@derive(Copy)
+pub struct Totals { cpu: f32 = 0.0, mem: u64 = 0, mem_max: u64 = 0, pressure: u64 = 1 }
+
+@derive(Copy)
+struct Past { time: u64, bytes: u64 }
+
+/// What one reading needs from the one before it.
+pub struct Meter {
+    past: std.Map<i32, Past>
+    /// The app index each owner belongs to, or `NOT_LISTED`.
+    owners: std.Map<i32, u64>
+    at: u64 = 0
+    busy: u64 = 0
+    ticks: u64 = 0
+    host: u32 = 0u32
+}
+
+const NOT_LISTED: u64 = 0xffff_ffff
+
+fn new_meter() -> Meter { Meter { past: std.Map.new<i32, Past>(), owners: std.Map.new<i32, u64>() } }
+
+fn zeros32(n: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for _ in 0..n { out.push(0u32) }
+    out
+}
+
+fn zeros64(n: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for _ in 0..n { out.push(0) }
+    out
+}
+
+/// The outermost bundle that holds the program at `path`.
+fn bundle_of(path: str) -> Option<str> {
+    let at = std.text.find(path, ".app/") catch { std.NotFound { .. } => return .None }
+    .Some(path[0..at + 4].clone())
+}
+
+/// Safari runs from a sealed copy, so there only the bundle's name matches the listed app.
+fn app_at(apps: Vec<App>, bundle: str) -> u64 {
+    for i in 0..apps.len() { if !apps[i].gone && apps[i].path == bundle { return i } }
+    if bundle.starts_with("/System/Volumes/") { for i in 0..apps.len() { if !apps[i].gone && same_app(apps[i].path, bundle) { return i } } }
+    NOT_LISTED
+}
+
+fn owner_app(mut m: Meter, owner: i32, apps: Vec<App>) -> u64 needs { Proc } {
+    if m.owners.get_cloned(owner) is .Some(known) { return known }
+    let bytes: Vec<u8> = []
+    for _ in 0..PATH_BYTES { bytes.push(0u8) }
+    let n = Proc.path(owner, mut bytes, PATH_BYTES.to_u32())
+    let found = NOT_LISTED
+    if n > 0 {
+        let path = std.text.from_utf8_lossy(bytes[0..n.to_u64()])
+        if bundle_of(path) is .Some(bundle) { found = app_at(apps, bundle) }
+    }
+    m.owners.insert(owner, found)
+    found
+}
+
+/// Reads every process once. `cpu` and `disk` compare with the reading before, so they are zero on
+/// the first one. Processes of the system need root and are left out.
+fn read_usage(mut m: Meter, apps: Vec<App>) -> Vec<Usage> needs { Proc, std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let pids: Vec<i32> = []
+    for _ in 0..MAX_PIDS { pids.push(0) }
+    let n = std.num.min<u64>(MAX_PIDS, std.num.max<i32>(0, Proc.pids(mut pids, (MAX_PIDS * 4).to_i32())).to_u64())
+    let base = zeros32(2)
+    let _ = Proc.timebase(mut base)
+    let gap = (now - m.at).to_f64()
+    let next = std.Map.new<i32, Past>()
+    let slots: Vec<u64> = []
+    for _ in 0..apps.len() { slots.push(NOT_LISTED) }
+    let out: Vec<Usage> = []
+    let words = zeros64(64)
+    for i in 0..n {
+        let pid = pids[i]
+        if Proc.usage(pid, 4, mut words) != 0 { continue }
+        let a = owner_app(mut m, Proc.owner(pid), apps)
+        if a >= slots.len() { continue }
+        if slots[a] == NOT_LISTED {
+            slots[a] = out.len()
+            out.push(Usage { app: a })
+        }
+        let k = slots[a]
+        let time = words[R_USER] + words[R_SYSTEM]
+        let bytes = words[R_READ] + words[R_WRITTEN]
+        out[k].procs += 1
+        out[k].mem += words[R_FOOTPRINT]
+        if m.past.get_cloned(pid) is .Some(was) {
+            if gap > 0.0 && time >= was.time && bytes >= was.bytes {
+                let ns = (time - was.time).to_f64() * base[0].to_f64() / std.num.max<f64>(1.0, base[1].to_f64())
+                out[k].cpu += (ns / gap * 100.0).to_f32()
+                out[k].disk += ((bytes - was.bytes).to_f64() * 1000000000.0 / gap).to_f32()
+            }
+        }
+        next.insert(pid, Past { time, bytes })
+    }
+    m.past = move next
+    m.at = now
+    out
+}
+
+fn read_word(name: std.ffi.CStr) -> u64 needs { Proc } {
+    let word = zeros64(1)
+    let size: Vec<u64> = [8]
+    if Proc.sysctl(name, mut word, mut size, 0, 0) != 0 { return 0 }
+    word[0]
+}
+
+/// Memory in use the way Activity Monitor counts it: app, wired and compressed memory.
+fn read_totals(mut m: Meter) -> Totals needs { Proc } {
+    if m.host == 0u32 { m.host = Proc.host() }
+    let load = zeros32(4)
+    let count: Vec<u32> = [4u32]
+    let cpu: f32 = 0.0
+    if Proc.host_stats(m.host, CPU_LOAD, mut load, mut count) == 0 {
+        let busy = load[0].to_u64() + load[1].to_u64() + load[3].to_u64()
+        let ticks = busy + load[2].to_u64()
+        if m.ticks > 0 && ticks > m.ticks && busy >= m.busy { cpu = (busy - m.busy).to_f32() * 100.0 / (ticks - m.ticks).to_f32() }
+        m.busy = busy
+        m.ticks = ticks
+    }
+    let vm = zeros32(40)
+    count[0] = 38u32
+    let used: u64 = 0
+    if Proc.host_stats(m.host, VM_INFO, mut vm, mut count) == 0 {
+        let app = vm[35].to_u64() - std.num.min<u64>(vm[35].to_u64(), vm[22].to_u64())
+        used = (app + vm[3].to_u64() + vm[32].to_u64()) * std.num.max<i32>(0, Proc.page_size()).to_u64()
+    }
+    Totals { cpu, mem: used, mem_max: read_word(c"hw.memsize"), pressure: read_word(c"kern.memorystatus_vm_pressure_level") & 0xff }
+}
+
+test "a helper belongs to the outermost bundle" {
+    assert bundle_of("/Applications/A.app/Contents/Frameworks/B.app/Contents/MacOS/B") == .Some("/Applications/A.app")
+    assert bundle_of("/usr/libexec/logd") is .None
+}

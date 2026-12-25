@@ -52,6 +52,7 @@ Package {
             "class_addMethod",
             "muoi_keep_policy",
             "terminate",
+            "forceTerminate",
             "NSUserDefaults",
             "standardUserDefaults",
             "stringArrayForKey:",
@@ -59,6 +60,15 @@ Package {
             "NSMutableArray",
             "array",
             "addObject:",
+            "proc_listallpids",
+            "proc_pid_rusage",
+            "responsibility_get_pid_responsible_for_pid",
+            "proc_pidpath",
+            "mach_host_self",
+            "host_statistics64",
+            "mach_timebase_info",
+            "sysctlbyname",
+            "getpagesize",
         ]
         macos: Link { frameworks: ["AppKit", "Carbon"] }
     }

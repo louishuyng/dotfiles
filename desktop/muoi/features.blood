@@ -1,0 +1,191 @@
+/// The parts of Muỗi that settings can turn off. A new one starts as a case of `Feature`; the
+/// compiler then points at every `match` that has to cover it.
+namespace muoi
+
+@derive(Copy, Eq)
+pub enum Feature { Monitor, ForceQuit }
+
+/// What the panel shows. The word after `/` opens a view.
+@derive(Copy, Eq)
+pub enum View { Open, Monitor, Settings }
+
+fn all_features() -> Vec<Feature> { [Feature.Monitor, Feature.ForceQuit] }
+
+/// Names in the saved lists, so they must not change.
+fn feature_id(f: Feature) -> str {
+    match f {
+        .Monitor => "monitor"
+        .ForceQuit => "force-quit"
+    }
+}
+
+fn feature_name(f: Feature) -> str {
+    match f {
+        .Monitor => "monitor"
+        .ForceQuit => "force quit"
+    }
+}
+
+fn feature_about(f: Feature) -> str {
+    match f {
+        .Monitor => "CPU, memory and disk by app"
+        .ForceQuit => "one more row in ⌘K"
+    }
+}
+
+/// None when the feature only adds ⌘K actions.
+fn feature_view(f: Feature) -> Option<View> {
+    match f {
+        .Monitor => .Some(View.Monitor)
+        .ForceQuit => .None
+    }
+}
+
+/// The feature's shortcuts; the first one opens or runs it.
+fn feature_keys(f: Feature) -> Vec<u64> {
+    match f {
+        .Monitor => [MONITOR, FILTER, SORT]
+        .ForceQuit => [FORCE]
+    }
+}
+
+fn feature_choices(f: Feature) -> Vec<u64> {
+    match f {
+        .Monitor => [HOT, HEAVY, EVERY]
+        .ForceQuit => []
+    }
+}
+
+fn starts_on(f: Feature) -> bool {
+    match f {
+        .Monitor => true
+        .ForceQuit => true
+    }
+}
+
+fn view_word(view: View) -> str {
+    match view {
+        .Open => "open"
+        .Monitor => "monitor"
+        .Settings => "settings"
+    }
+}
+
+const HOT: u64 = 0
+const HEAVY: u64 = 1
+const EVERY: u64 = 2
+const CHOICE_COUNT: u64 = 3
+
+fn choice_label(i: u64) -> str {
+    match i {
+        0 => "hot from"
+        1 => "heavy from"
+        _ => "read every"
+    }
+}
+
+/// Names in the saved list, so they must not change.
+fn choice_id(i: u64) -> str {
+    match i {
+        0 => "hot"
+        1 => "heavy"
+        _ => "every"
+    }
+}
+
+/// Percent of one core, megabytes, and seconds.
+fn choice_values(i: u64) -> Vec<u64> {
+    match i {
+        0 => [10, 20, 50]
+        1 => [512, 1024, 2048]
+        _ => [1, 2, 5]
+    }
+}
+
+fn choice_text(i: u64, value: u64) -> str {
+    match i {
+        0 => "$value% cpu"
+        1 => if value < 1024 { "$value MB" } else { "${value / 1024} GB" }
+        _ => "$value s"
+    }
+}
+
+fn default_choices() -> Vec<u64> { [20, 1024, 1] }
+
+fn choices_from(saved: Vec<str>) -> Vec<u64> {
+    let out = default_choices()
+    for i in 0..CHOICE_COUNT {
+        for value in choice_values(i) { if saved.contains("${choice_id(i)}=$value") { out[i] = value } }
+    }
+    out
+}
+
+fn choice_lines(choices: Vec<u64>) -> Vec<str> {
+    let out: Vec<str> = []
+    let usual = default_choices()
+    for i in 0..CHOICE_COUNT { if choices[i] != usual[i] { out.push("${choice_id(i)}=${choices[i]}") } }
+    out
+}
+
+fn next_choice(i: u64, value: u64) -> u64 {
+    let all = choice_values(i)
+    for k in 0..all.len() { if all[k] == value { return all[(k + 1) % all.len()] } }
+    all[0]
+}
+
+/// The features that are on: the saved choice, else the default.
+fn features_from(saved: Vec<str>) -> Vec<Feature> {
+    let on: Vec<Feature> = []
+    for f in all_features() {
+        let id = feature_id(f)
+        let want = if saved.contains("$id=on") { true } else if saved.contains("$id=off") { false } else { starts_on(f) }
+        if want { on.push(f) }
+    }
+    on
+}
+
+fn feature_lines(on: Vec<Feature>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in all_features() {
+        let is_on = on.contains(f)
+        if is_on != starts_on(f) { out.push("${feature_id(f)}=${if is_on { "on" } else { "off" }}") }
+    }
+    out
+}
+
+/// One line of the list that `/` opens.
+@derive(Copy)
+pub struct Place { view: View, key: u64, feature: Option<Feature> }
+
+fn is_slash(query: str) -> bool { query.starts_with("/") }
+
+/// The views that are on and whose word holds what follows the slash.
+fn places(on: Vec<Feature>, query: str) -> Vec<Place> {
+    let all: Vec<Place> = []
+    for f in on { if feature_view(f) is .Some(view) { all.push(Place { view, key: feature_keys(f)[0], feature: .Some(f) }) } }
+    all.push(Place { view: View.Settings, key: SETTINGS, feature: .None })
+    if query.len() <= 1 { return all }
+    let typed = lower_text(query[1..query.len()])
+    all.retain(|p| std.text.contains(view_word(p.view), typed))
+    all
+}
+
+test "a feature keeps its default until settings change it" {
+    assert features_from([]).len() == 2
+    assert !features_from(["monitor=off"]).contains(Feature.Monitor)
+    assert features_from(["monitor=off", "gone=on"]).contains(Feature.ForceQuit)
+    assert features_from(feature_lines([Feature.ForceQuit])) == [Feature.ForceQuit]
+    assert feature_lines(all_features()).len() == 0
+}
+
+test "saved options come back, and an unknown value keeps the default" {
+    assert choices_from(["hot=50", "heavy=3", "every=5"]) == [50, 1024, 5]
+    assert choices_from(choice_lines([10, 2048, 2])) == [10, 2048, 2]
+    assert next_choice(HOT, 50) == 10
+}
+
+test "the slash lists only views of features that are on" {
+    assert places(all_features(), "/").len() == 2
+    assert places(all_features(), "/mon")[0].view == View.Monitor
+    assert places([Feature.ForceQuit], "/mon").len() == 0
+}

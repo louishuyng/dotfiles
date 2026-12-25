@@ -144,3 +144,66 @@ fn moon_rgba(angle: f32, cr: Vec<Crater>) -> Vec<u8> {
 fn moon_angle(frame: u64) -> f32 {
     MOON_MIN + (MOON_MAX - MOON_MIN) * frame.to_f32() / (MOON_FRAMES - 1).to_f32()
 }
+
+pub const BUG_LEVELS: u64 = 13
+const BUG_CELLS: u64 = 26
+const BUG_CELL_PX: u64 = 6
+
+/// The app icon's mosquito, in the letters of `MOSQUITO`; `b` is the belly that fills with blood.
+const BUG: [str; 26] = [
+    "............ww............",
+    "............wvw...........",
+    "...w.......wvvvw..........",
+    "..wvvvww...wvvvv..........",
+    "..wvvvvvvw.wvvvv..........",
+    "..wvvvvvvvw.vvvvw....l....",
+    "...wvvvvvvvvvvvvw....l....",
+    ".....wvvvvvvwvvvw...l..l..",
+    "......wvvvvvooooo..l..l...",
+    "........wwvooooooo.l.l....",
+    "...........ooooooo..l.....",
+    "....llll...ooooooo.o......",
+    "...l...bbbboooooooo##.....",
+    "..l..bbbbbbbooooooo##o....",
+    ".l..bbbbbbbbb..l.looo.....",
+    "l..bbbbbbbbb...l..lo.o....",
+    "..bbbbbbbbbb...l..l...o...",
+    "..bbbbbbbbb...l....l..o...",
+    ".bbbbbbbbb....l....l...o..",
+    ".bbbbbbbbl....l....l...o..",
+    "..bbbbb..l....l....l....o.",
+    ".........l.....l...l....#.",
+    "..........l....l..l....###",
+    "..........l....l..l....###",
+    "..........l.....l.l.......",
+    "................l.l......."
+]
+
+/// The mosquito with `level` of its `BUG_LEVELS` in the belly, RGBA.
+fn bug_rgba(level: u64) -> Vec<u8> {
+    let belly: Vec<(u64, u64)> = []
+    for y in 0..BUG_CELLS { for x in 0..BUG_CELLS { if std.text.byte(BUG[y], x) == 98u8 { belly.push((x + BUG_CELLS - y, y * BUG_CELLS + x)) } } }
+    // The belly hangs to the lower left, so blood gathers there first.
+    belly.sort()
+    let full: Vec<u64> = []
+    for i in 0..belly.len() * level / (BUG_LEVELS - 1) { full.push(belly[i].1) }
+    let side = BUG_CELLS * BUG_CELL_PX
+    let out: Vec<u8> = []
+    for py in 0..side {
+        for px in 0..side {
+            let at = (py / BUG_CELL_PX) * BUG_CELLS + px / BUG_CELL_PX
+            let ink: u32 = match std.text.byte(BUG[py / BUG_CELL_PX], px / BUG_CELL_PX) {
+                46u8 => 0u32
+                98u8 => if full.contains(at) { ACCENT } else { 0x3a121bu32 }
+                35u8 => ACCENT
+                111u8 => INK
+                108u8 => MUTED
+                119u8 => 0x626264u32
+                _ => 0x3e3e40u32
+            }
+            out.push((ink >> 16).to_u8()); out.push(((ink >> 8) & 0xffu32).to_u8()); out.push((ink & 0xffu32).to_u8())
+            out.push(if ink == 0u32 { 0u8 } else { 255u8 })
+        }
+    }
+    out
+}

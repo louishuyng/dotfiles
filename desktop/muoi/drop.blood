@@ -1,0 +1,69 @@
+/// The selection every list shares: the bar is on the new row in the first frame, and a drop of blood
+/// runs after it down the left side.
+namespace muoi
+
+/// The front of the drop is quicker than its back, so it stretches on the way.
+const DROP_HEAD: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.09, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.09, bounce: 0.0 } }
+const DROP_TAIL: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.135, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.135, bounce: 0.0 } }
+/// Still arriving once both ends have, which leaves the time for the splash.
+const DROP_LAND: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.2, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.2, bounce: 0.0 } }
+const ARM: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.14, bounce: 0.0 }, exit: ui.motion.INSTANT.exit }
+const DROP_X: f32 = 8.0
+const DROP_R: f32 = 3.6
+/// Points left to land when the drop starts to splash.
+const SPLASH: f32 = 3.0
+
+/// Row `at` of `n` in a column of `ROW_H` rows. `quiet`: another column has the keyboard.
+fn selection(key: str, at: u64, n: u64, alpha: f32, quiet: bool, mut v: ui.View<Msg>) {
+    let y = (at.to_f32() + 0.5) * ROW_H
+    let head = v.spring("${key}_head", y, DROP_HEAD)
+    let tail = v.spring("${key}_tail", y, DROP_TAIL)
+    let left = (v.spring("${key}_land", y, DROP_LAND) - y).abs()
+    let ink = if quiet { tint(ACCENT, 0.35) } else { c(ACCENT) }
+    let bar_st = v.style(ui.Style { bg: .Some(tint(INK, if quiet { alpha / 2.0 } else { alpha })), radius: 6.0 })
+    v.col("${key}_bar", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: at.to_f32() * ROW_H } }) { mut v =>
+        v.rect("bar", ui.Box { style: bar_st, w: .Fill, h: .Fixed(ROW_H) })
+    }
+    v.canvas_static("${key}_drop", ui.Size { w: 2.0 * DROP_X, h: n.to_f32() * ROW_H }) { mut cx =>
+        if (head - tail).abs() < 0.5 { draw_drop(mut cx, head, std.num.min<f32>(1.0, left / SPLASH), ink) } else { draw_streak(mut cx, tail, head, ink) }
+    }
+}
+
+/// A drop at rest when `left` is 0; it lands wide and grows its tip as `left` goes from 1 to 0.
+fn draw_drop(mut cx: ui.canvas.Ctx, y: f32, left: f32, ink: ui.Color) {
+    let (wide, _) = std.f32.sin_cos(left * std.f32.PI)
+    let r = DROP_R * (1.0 - 0.2 * wide)
+    let belly = y + 1.2
+    draw_belly(mut cx, belly, r, DROP_R * 0.6 * wide, ink)
+    taper(mut cx, belly, belly - 2.1 * DROP_R * (1.0 - left), r, 0.4, ink)
+}
+
+fn draw_streak(mut cx: ui.canvas.Ctx, tail: f32, head: f32, ink: ui.Color) {
+    let gap = (head - tail).abs()
+    let r = DROP_R - 0.8 * std.num.min<f32>(1.0, gap / 90.0)
+    draw_belly(mut cx, head, r, 0.0, ink)
+    let end = std.num.max<f32>(0.5, 0.7 * r * (1.0 - std.num.min<f32>(1.0, gap / 45.0)))
+    draw_belly(mut cx, tail, end, 0.0, ink)
+    taper(mut cx, head, tail, r, end, ink)
+}
+
+/// A dot of radius `r`, pulled `side` points out each way.
+fn draw_belly(mut cx: ui.canvas.Ctx, y: f32, r: f32, side: f32, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 2.0 * r, ink, caps: ui.CAP_ROUND }
+    cx.line(ui.canvas.Pt.new(DROP_X - side - 0.05, y), ui.canvas.Pt.new(DROP_X + side + 0.05, y), st)
+}
+
+/// A stroke from `from`, `r` wide each side, thinning to `end` at `to`.
+fn taper(mut cx: ui.canvas.Ctx, from: f32, to: f32, r: f32, end: f32, ink: ui.Color) {
+    let steps: u64 = 14
+    // Each slice reaches back over the one before it, or the seams show.
+    let lap: f32 = if to > from { 0.5 } else { -0.5 }
+    let at = from
+    for i in 1..steps + 1 {
+        let t = i.to_f32() / steps.to_f32()
+        let y = from + (to - from) * t
+        let half = end + (r - end) * (1.0 - t) * (1.0 - t * 0.35)
+        cx.line(ui.canvas.Pt.new(DROP_X, at - lap), ui.canvas.Pt.new(DROP_X, y), ui.canvas.StrokeStyle { width: 2.0 * half, ink })
+        at = y
+    }
+}

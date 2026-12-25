@@ -14,15 +14,10 @@ const COLOUR_ICONS: u64 = 16
 const FONT: u8 = 16u8
 const HOTKEY: u32 = 1u32
 
-/// The selection bar's edges: the one moving toward the new row is quick, the other lags, so the
-/// bar stretches and settles. `v.spring` runs `enter` when the value grows (moving down).
-const TOP_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.15, bounce: 0.0 } }
-const BOTTOM_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.15, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 } }
-
 @derive(Copy, Eq) pub enum Win { Panel, Guides }
 
 /// `Drag`: 0 began, 1 moved, 2 ended or cancelled.
-@derive(Eq) pub enum Msg { Query(str), Up, Down, Open, OpenNth(u64), Complete, Escape, Tick, Boot, Focus(bool), Drag(u8), Menu, MenuPick(u64), Signal, Toggle, Settings, Rebind(u64), Record(Chord), ResetKey }
+@derive(Eq) pub enum Msg { Query(str), Up, Down, Open, OpenNth(u64), Complete, Escape, Tick, Boot, Focus(bool), Drag(u8), Menu, MenuPick(u64), Signal, Toggle, Go(View), Summon(View), Left, Right, Erase, Select(u64), Force, Filter, Sort, PickFilter(u64), PickSort(u64), PickPage(u64), PickItem(u64), Record(Chord), Hold(ui.Mods) }
 
 pub struct State {
     apps: Vec<App>
@@ -42,6 +37,18 @@ pub struct State {
     done: bool = false
     menu: Menu = Menu {}
     settings: Settings = Settings {}
+    view: View = View.Open
+    /// The view to show when the panel appears.
+    next: View = View.Open
+    /// The features that are on.
+    features: Vec<Feature>
+    /// The value of each option, by `HOT`, `HEAVY` and `EVERY`.
+    choices: Vec<u64>
+    /// Set to save `features` and `choices`.
+    prefs_changed: bool = false
+    monitor: Monitor
+    /// The mosquito by belly level; loaded when first drawn.
+    bugs: Vec<ui.ImageId> = []
     keys: Vec<Option<Chord>>
     /// Set to save `keys`.
     keys_changed: bool = false
@@ -72,7 +79,13 @@ fn field_id() -> ui.Id { ui.key("root").child("main").child("hdr").child("qwrap"
 
 /// The rest of the selected app's name when it starts with the query.
 fn ghost(s: State) -> str {
-    if s.query.len() == 0 || s.sel >= s.rows.len() { return "" }
+    if is_slash(s.query) {
+        let found = places(s.features, s.query)
+        if s.sel >= found.len() { return "" }
+        let word = "/${view_word(found[s.sel].view)}"
+        return if word.starts_with(lower_text(s.query)) { word[s.query.len()..word.len()].clone() } else { "" }
+    }
+    if s.view == View.Settings || s.query.len() == 0 || s.sel >= s.rows.len() { return "" }
     let name = s.apps[s.rows[s.sel].app].name
     if name.len() <= s.query.len() || lower_text(name[0..s.query.len()]) != lower_text(s.query) { return "" }
     name[s.query.len()..name.len()].clone()
@@ -80,6 +93,8 @@ fn ghost(s: State) -> str {
 
 fn count_label(s: State) -> str {
     if s.note.len() > 0 { return " ${s.note}" }
+    if is_slash(s.query) { return if list_len(s) == 1 { " feature" } else { " features" } }
+    if s.view == View.Monitor { return if s.monitor.filter == 0 { " apps" } else { " ${FILTERS[s.monitor.filter]}" } }
     if s.query.len() == 0 { " apps · ${s.open_n} open" } else { " matches" }
 }
 
@@ -93,22 +108,57 @@ fn tail(text: str, max: u64) -> str {
     "…${text[at..text.len()]}"
 }
 
+fn list_rows(s: State) -> Vec<Row> { if s.view == View.Monitor { monitor_rows(s) } else { filter(s.apps, s.query) } }
+
+/// Rows in the list on screen: features after a slash, else apps.
+fn list_len(s: State) -> u64 { if is_slash(s.query) { places(s.features, s.query).len() } else { s.rows.len() } }
+
+fn visible_rows(s: State) -> u64 { if s.view == View.Monitor && !is_slash(s.query) { MONITOR_ROWS } else { VIS } }
+
 fn set_query(mut s: State, move q: str, mut cmds: ui.Cmds<Msg>) {
+    // A search starts at the first page; clearing it goes back to the first feature.
+    s.settings = Settings { page: if q.len() > 0 { 0 } else { 1 } }
     s.query = move q
     s.menu = Menu {}
     s.note = ""
-    s.rows = filter(s.apps, s.query)
+    s.rows = list_rows(s)
     s.sel = 0
     s.top = 0
-    let _ = s.odo.set(s.rows.len(), s.reduced)
+    let _ = s.odo.set(list_len(s), s.reduced)
     cmds.after(std.time.millis(16), .Tick)
 }
 
+/// Shows `view` with nothing typed.
+fn open_view(mut s: State, view: View) {
+    s.view = view
+    s.query = ""
+    s.note = ""
+    s.menu = Menu {}
+    s.settings = Settings {}
+    if view == View.Monitor {
+        let sort = s.monitor.sort
+        s.monitor = new_monitor()
+        s.monitor.sort = sort
+    }
+    s.rows = list_rows(s)
+    s.sel = 0
+    s.top = 0
+    let _ = s.odo.set(s.rows.len(), true)
+}
+
+fn go(mut s: State, view: View, mut cmds: ui.Cmds<Msg>) {
+    open_view(mut s, view)
+    cmds.focus(field_id())
+}
+
 fn select(mut s: State, i: u64) {
-    if s.rows.len() == 0 { return }
-    s.sel = std.num.min<u64>(i, s.rows.len() - 1)
+    let n = list_len(s)
+    if n == 0 { return }
+    let vis = visible_rows(s)
+    s.sel = std.num.min<u64>(i, n - 1)
     if s.sel < s.top { s.top = s.sel }
-    if s.sel >= s.top + VIS { s.top = s.sel + 1 - VIS }
+    if s.sel >= s.top + vis { s.top = s.sel + 1 - vis }
+    if s.top + vis > n { s.top = n - std.num.min<u64>(n, vis) }
 }
 
 fn launch(mut s: State, i: u64) {
@@ -117,29 +167,83 @@ fn launch(mut s: State, i: u64) {
     s.done = true
 }
 
+fn in_settings(s: State) -> bool { s.view == View.Settings && !is_slash(s.query) }
+
+fn open_nth(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) {
+    if !is_slash(s.query) { launch(mut s, i); return }
+    let found = places(s.features, s.query)
+    if i < found.len() { go(mut s, found[i].view, mut cmds) }
+}
+
 fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Query(q) => set_query(mut s, move q, mut cmds)
         .Signal => s.signalled = true
         .Toggle => if s.shown { s.done = true } else { s.wanted = true }
-        .Settings => toggle_settings(mut s, mut cmds)
-        .Rebind(i) => start_recording(mut s, i, mut cmds)
-        .Record(chord) => record(mut s, chord)
-        .ResetKey => if s.settings.open { reset_key(mut s) }
-        .Down => if s.settings.open { move_setting(mut s, true) } else if s.menu.open { move_menu(mut s, true) } else { select(mut s, s.sel + 1) }
-        .Up => if s.settings.open { move_setting(mut s, false) } else if s.menu.open { move_menu(mut s, false) } else if s.sel > 0 { select(mut s, s.sel - 1) }
-        .Open => if s.settings.open { start_recording(mut s, s.settings.sel, mut cmds) } else if s.menu.open { pick_menu(mut s, s.menu.sel) } else { launch(mut s, s.sel) }
-        .OpenNth(n) => if s.settings.open { () } else if s.menu.open { s.menu = Menu {} } else { launch(mut s, n) }
-        .Menu => if !s.settings.open { toggle_menu(mut s) }
+        .Go(view) => go(mut s, if s.view == view && !is_slash(s.query) { View.Open } else { view }, mut cmds)
+        .Summon(view) => if s.shown && s.view == view { s.done = true } else if s.shown { go(mut s, view, mut cmds) } else {
+            s.next = view
+            s.wanted = true
+        }
+        .Record(chord) => record(mut s, chord, mut cmds)
+        .Hold(mods) => {
+            hold(mut s, mods)
+            focus_view(s, mut cmds)
+        }
+        .Left => enter_page(mut s, false)
+        .Right => enter_page(mut s, true)
+        .Erase => if s.view == View.Settings { reset_key(mut s) } else { go(mut s, View.Open, mut cmds) }
+        .PickPage(i) => {
+            s.settings.recording = false
+            enter_page(mut s, false)
+            s.settings.page = i
+            cmds.focus(field_id())
+        }
+        .PickItem(i) => {
+            s.settings.recording = false
+            enter_page(mut s, true)
+            s.settings.sel = i
+            cmds.focus(field_id())
+            change_setting(mut s, mut cmds)
+        }
+        .Down => if in_settings(s) { move_setting(mut s, true) } else if s.menu.open { move_menu(mut s, true) } else { select(mut s, s.sel + 1) }
+        .Up => if in_settings(s) { move_setting(mut s, false) } else if s.menu.open { move_menu(mut s, false) } else if s.sel > 0 { select(mut s, s.sel - 1) }
+        .Select(i) => {
+            s.menu = Menu {}
+            select(mut s, i)
+            cmds.focus(field_id())
+        }
+        .Open => if in_settings(s) { change_setting(mut s, mut cmds) } else if s.menu.open { pick_menu(mut s, s.menu.sel) } else { open_nth(mut s, s.sel, mut cmds) }
+        .OpenNth(n) => if in_settings(s) { () } else if s.menu.open { s.menu = Menu {} } else { open_nth(mut s, n, mut cmds) }
+        .Menu => if !in_settings(s) { toggle_menu(mut s) }
+        .Force => force_key(mut s)
+        .Filter => {
+            s.monitor.filter = (s.monitor.filter + 1) % FILTERS.len()
+            resort(mut s)
+        }
+        .Sort => {
+            s.monitor.sort = (s.monitor.sort + 1) % SORTS.len()
+            resort(mut s)
+        }
+        .PickFilter(i) => {
+            s.monitor.filter = i
+            resort(mut s)
+            cmds.focus(field_id())
+        }
+        .PickSort(i) => {
+            s.monitor.sort = i
+            resort(mut s)
+            cmds.focus(field_id())
+        }
         .MenuPick(i) => {
             pick_menu(mut s, i)
             cmds.focus(field_id())
         }
-        .Complete => if !s.menu.open && !s.settings.open {
+        .Complete => if !s.menu.open {
             let rest = ghost(s)
             if rest.len() > 0 { set_query(mut s, "${s.query}$rest", mut cmds) }
         }
-        .Escape => if s.settings.open { toggle_settings(mut s, mut cmds) } else if s.menu.open { s.menu = Menu {} } else if s.query.len() == 0 { s.done = true } else { set_query(mut s, "", mut cmds) }
+        .Escape => if in_settings(s) { leave_settings(mut s, mut cmds) } else if s.menu.open { s.menu = Menu {} } else if s.query.len() > 0 { set_query(mut s, "", mut cmds) } else if s.view != View.Open { go(mut s, View.Open, mut cmds) } else { s.done = true }
         .Tick => if s.odo.advance(0.016) { cmds.after(std.time.millis(16), .Tick) }
         .Boot => cmds.focus(field_id())
         // Clicking anywhere else closes the panel.
@@ -182,7 +286,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
 @derive(Copy)
 struct Look {
     text: ui.StyleId, muted: ui.StyleId, accent: ui.StyleId, ink: ui.StyleId
-    stamp: ui.StyleId, stamp_text: ui.StyleId, state: ui.StyleId, state_open: ui.StyleId
+    faint: ui.StyleId, stamp: ui.StyleId, stamp_text: ui.StyleId, state: ui.StyleId, state_open: ui.StyleId
 }
 
 fn look(mut v: ui.View<Msg>) -> Look {
@@ -192,6 +296,7 @@ fn look(mut v: ui.View<Msg>) -> Look {
         text: v.style(ui.Style { color: .Some(c(INK)), font: f })
         muted: v.style(ui.Style { color: .Some(c(MUTED)), font: f })
         accent: v.style(ui.Style { color: .Some(c(ACCENT)), font: f })
+        faint: v.style(ui.Style { color: .Some(c(0x555555)), font: f })
         ink: v.style(ui.Style { color: .Some(c(INK)), font: right })
         stamp: v.style(ui.Style { bg: .Some(c(ACCENT)), radius: 2.0 })
         stamp_text: v.style(ui.Style { color: .Some(c(BG)), font: f })
@@ -244,10 +349,15 @@ fn header(s: State, lk: Look, mut v: ui.View<Msg>) {
         pad: ui.Insets.zero(), color: .Some(c(INK)), font: qf, caret_ink: .Some(c(ACCENT))
     })
     let ghost_st = v.style(ui.Style { color: .Some(c(MUTED)), font: qf })
-    let rest = ghost(s)
+    let hint = match s.view {
+        .Open => if s.features.len() > 0 { "type / for features" } else { "" }
+        .Monitor => ""
+        .Settings => "find a feature or a key"
+    }
+    let rest = if s.query.len() == 0 { hint } else { ghost(s) }
     v.row("hdr", ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, gap: 10.0 }) { mut v =>
         mark(mut v)
-        v.text("open", "open ›", lk.accent)
+        v.text("word", "${view_word(s.view)} ›", lk.accent)
         v.stack("qwrap", ui.Box { w: .Fill, h: .Fixed(28.0) }) { mut v =>
             if rest.len() > 0 {
                 let off = v.measure_text(s.query, qf)
@@ -276,12 +386,26 @@ fn name_stamps(name: str, hits: Vec<u64>, lk: Look, mut v: ui.View<Msg>) {
     }
 }
 
+fn place_row(s: State, i: u64, place: Place, lk: Look, mut v: ui.View<Msg>) {
+    v.row("f$i", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center }) { mut v =>
+        v.on_click(.OpenNth(i))
+        v.spacer("gut", .Fixed(18.0), .Fixed(1.0))
+        v.text_box("ix", two_digits(i + 1), .Fixed(26.0), .Hug, lk.muted)
+        v.text_box("slash", "/", .Fixed(28.0), .Hug, lk.accent)
+        v.text("name", view_word(place.view), lk.text)
+        v.spacer("fill", .Fill, .Fixed(1.0))
+        v.text("about", if place.feature is .Some(f) { feature_about(f) } else { "features and keys" }, lk.muted)
+        v.text_box("key", if s.keys[place.key] is .Some(chord) { chord_text(chord) } else { "↵" }, .Fixed(64.0), .Hug, lk.state_open)
+        v.spacer("end", .Fixed(10.0), .Fixed(1.0))
+    }
+}
+
 fn draw_row(s: State, i: u64, lk: Look, row_st: ui.StyleId, mut v: ui.View<Msg>) {
     let row = s.rows[i]
     let app = s.apps[row.app]
     v.row("a${row.app}", ui.Box { style: row_st, w: .Fill, h: .Fixed(ROW_H), align: .Center, gap: 0.0 }) { mut v =>
         // A row takes its own clicks, so a press on it never starts a panel drag.
-        v.on_click(.OpenNth(i))
+        v.on_click(if s.view == View.Monitor { Msg.Select(i) } else { Msg.OpenNth(i) })
         let colour = v.spring("ic", if i == s.sel && !app.icon.is_none() { 1.0 } else { 0.0 }, ui.motion.SWIFT)
         v.spacer("gut", .Fixed(18.0), .Fixed(1.0))
         v.text_box("ix", two_digits(i + 1), .Fixed(26.0), .Hug, lk.muted)
@@ -296,51 +420,80 @@ fn draw_row(s: State, i: u64, lk: Look, row_st: ui.StyleId, mut v: ui.View<Msg>)
         }
         v.spacer("gap", .Fixed(10.0), .Fixed(1.0))
         name_stamps(app.name, row.hits, lk, mut v)
+        if s.view == View.Monitor && usage_of(s, row.app) is .Some(k) && s.monitor.usage[k].procs > 1 { v.text("n", " ×${s.monitor.usage[k].procs}", lk.muted) }
         v.spacer("fill", .Fill, .Fixed(1.0))
-        v.text("dir", tail(app.folder, 22), lk.muted)
-        let (state, st) = if app.running { ("open", lk.state_open) } else if app.pinned { ("shelf", lk.ink) } else { ("·", lk.state) }
-        v.text_box("st", state, .Fixed(52.0), .Hug, st)
+        if s.view == View.Monitor {
+            usage_cells(s, row.app, lk, mut v)
+        } else {
+            v.text("dir", tail(app.folder, 22), lk.muted)
+            let (state, st) = if app.running { ("open", lk.state_open) } else if app.pinned { ("shelf", lk.ink) } else { ("·", lk.state) }
+            v.text_box("st", state, .Fixed(52.0), .Hug, st)
+        }
         v.spacer("end", .Fixed(10.0), .Fixed(1.0))
     }
 }
 
 fn list(s: State, lk: Look, mut v: ui.View<Msg>) {
-    let n = s.rows.len()
-    let rel = if n > 0 { (s.sel - s.top).to_f32() * ROW_H } else { 0.0 }
-    let top_e = v.spring("bar_top", rel, TOP_EDGE)
-    let bot_e = v.spring("bar_bottom", rel + ROW_H, BOTTOM_EDGE)
-    let caret_y = v.spring("caret", rel, ui.motion.MORPH)
-    let bar_st = v.style(ui.Style { bg: .Some(tint(INK, 0.07)), radius: 6.0 })
-    let row_st = v.style(ui.Style { animate: true, fade_enter: true, fade_exit: true, enter_dy: 8.0 })
-    v.stack("list", ui.Box { w: .Fill, h: .Fixed(VIS.to_f32() * ROW_H) }) { mut v =>
+    let n = list_len(s)
+    let vis = visible_rows(s)
+    let found = if is_slash(s.query) { places(s.features, s.query) } else { [] }
+    // Rows glide only while a search narrows them: old rows fading under a new view read as a stall.
+    let moving = s.view == View.Open && s.query.len() > 0
+    let row_st = v.style(ui.Style { animate: moving, fade_enter: moving, enter_dy: if moving { 8.0 } else { 0.0 } })
+    v.stack("list", ui.Box { w: .Fill, h: .Fixed(vis.to_f32() * ROW_H) }) { mut v =>
         if n > 0 {
-            v.col("barw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: top_e } }) { mut v =>
-                v.rect("bar", ui.Box { style: bar_st, w: .Fill, h: .Fixed(std.num.max<f32>(0.0, bot_e - top_e)) })
-            }
-            v.col("caretw", ui.Box { w: .Fixed(18.0), h: .Fill, pad: ui.Insets { top: caret_y, left: 4.0 } }) { mut v =>
-                v.row("cr", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center }) { mut v => v.text("c", "▸", lk.accent) }
-            }
+            // Named by view, so that the drop does not run across when another view opens.
+            selection("sel_${if found.len() > 0 { "slash" } else { view_word(s.view) }}", s.sel - s.top, vis, 0.07, false, mut v)
         } else {
             v.row("none", ui.Box { w: .Fill, h: .Fixed(ROW_H), align: .Center, pad: ui.Insets { left: 44.0 } }) { mut v =>
-                v.text("t", "no match", lk.muted)
+                v.text("t", if s.view == View.Monitor && s.monitor.readings == 0 { "" } else { "no match" }, lk.muted)
             }
         }
+        let end = std.num.min<u64>(n, s.top + vis)
         v.col("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            let end = std.num.min<u64>(n, s.top + VIS)
-            for i in s.top..end { draw_row(s, i, lk, row_st, mut v) }
+            for i in s.top..end { if found.len() > 0 { place_row(s, i, found[i], lk, mut v) } else { draw_row(s, i, lk, row_st, mut v) } }
         }
+        if s.view == View.Monitor && found.len() == 0 {
+            let line = v.style(ui.Style { bg: .Some(c(ACCENT)) })
+            v.col("shares", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.decorative()
+                for i in s.top..end {
+                    v.col("s$i", ui.Box { w: .Fill, h: .Fixed(ROW_H), justify: .End, pad: ui.Insets { left: 72.0, bottom: 1.0 } }) { mut v =>
+                        let w = v.spring("w", share_of(s, s.rows[i].app) * (W - 2.0 * PAD - 82.0), ui.motion.SETTLE)
+                        v.rect("l", ui.Box { style: line, w: .Fixed(std.num.max<f32>(1.0, w)), h: .Fixed(1.0) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn hint(s: State, key: u64, what: str) -> str { if s.keys[key] is .Some(chord) { "${chord_text(chord)} $what · " } else { "" } }
+
+fn footer_hint(s: State) -> str {
+    // A note takes the hints' place.
+    if s.note.len() > 0 && s.view != View.Settings { return "" }
+    if is_slash(s.query) { return "↵ go · esc back" }
+    match s.view {
+        .Open => "${hint(s, ACTIONS, "actions")}${hint(s, SETTINGS, "settings")}↵ open"
+        .Monitor => "${hint(s, ACTIONS, "actions")}${hint(s, FILTER, "filter")}${hint(s, SORT, "sort")}esc back"
+        .Settings => settings_hint(s)
     }
 }
 
 fn footer(s: State, lk: Look, mut v: ui.View<Msg>) {
     let box_st = v.style(ui.Style { bg: .Some(c(ACCENT)), radius: 3.0, pad: ui.Insets.xy(4.0, 1.0) })
     v.row("foot", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center }) { mut v =>
-        v.row("count", ui.Box { style: box_st, w: .Hug, h: .Hug, align: .Center }) { mut v =>
-            ui.kit.rolling_number(mut v, "n", s.odo, ui.kit.NumberType { column: 8.0, height: 16.0, size: 12.0, color: c(BG) })
+        if in_settings(s) {
+            v.text("lbl", if s.note.len() > 0 { s.note.clone() } else { "${s.features.len()} of ${all_features().len()} on" }, if s.note.len() > 0 { lk.accent } else { lk.muted })
+        } else {
+            v.row("count", ui.Box { style: box_st, w: .Hug, h: .Hug, align: .Center }) { mut v =>
+                ui.kit.rolling_number(mut v, "n", s.odo, ui.kit.NumberType { column: 8.0, height: 16.0, size: 12.0, color: c(BG) })
+            }
+            v.text("note", count_label(s), if s.note.len() > 0 { lk.accent } else { lk.muted })
         }
-        v.text("lbl", count_label(s), lk.muted)
         v.spacer("sp", .Fill, .Fixed(1.0))
-        v.text("hint", "${shown_chord(s.keys, ACTIONS)} actions · ${shown_chord(s.keys, SETTINGS)} settings · ↵ open", lk.muted)
+        v.text("hint", footer_hint(s), lk.muted)
     }
 }
 
@@ -367,8 +520,8 @@ fn backdrop(s: State, mut v: ui.View<Msg>) {
             .End | .Cancel => .Some(Msg.Drag(2u8))
         }
     }
-    if s.moon.len() == MOON_FRAMES {
-        let last = if s.rows.len() > 1 { (s.rows.len() - 1).to_f32() } else { 1.0 }
+    if s.moon.len() == MOON_FRAMES && s.view == View.Open {
+        let last = if list_len(s) > 1 { (list_len(s) - 1).to_f32() } else { 1.0 }
         let goal = MOON_MIN + (MOON_MAX - MOON_MIN) * s.sel.to_f32() / last
         let angle = v.spring("moon", goal, ui.motion.SETTLE)
         let f = ((angle - MOON_MIN) / (MOON_MAX - MOON_MIN) * (MOON_FRAMES - 1).to_f32() + 0.5)
@@ -392,12 +545,16 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Down, ui.Mods {}, .Down)
     v.key(ui.KeyIn.Up, ui.Mods {}, .Up)
     v.key(ui.KeyIn.Hotkey { id: HOTKEY }, ui.Mods {}, .Toggle)
-    if s.keys[DOWN] is .Some(k) { v.key(k.key, k.mods, .Down) }
-    if s.keys[UP] is .Some(k) { v.key(k.key, k.mods, .Up) }
-    if s.keys[COMPLETE] is .Some(k) { v.key(k.key, k.mods, .Complete) }
-    if s.keys[ACTIONS] is .Some(k) { v.key(k.key, k.mods, .Menu) }
-    if s.keys[SETTINGS] is .Some(k) { v.key(k.key, k.mods, .Settings) }
-    if s.settings.open { v.key(ui.KeyIn.Backspace, ui.Mods {}, .ResetKey) }
+    let in_monitor = shows_monitor(s)
+    for (key, msg) in bindings(s) {
+        if s.keys[key] is .Some(k) { v.key(k.key, k.mods, msg.clone()) }
+        v.key(ui.KeyIn.Hotkey { id: hotkey_id(key) }, ui.Mods {}, msg.clone())
+    }
+    if in_settings(s) {
+        v.key(ui.KeyIn.Left, ui.Mods {}, .Left)
+        v.key(ui.KeyIn.Right, ui.Mods {}, .Right)
+    }
+    if s.query.len() == 0 && s.view != View.Open { v.key(ui.KeyIn.Backspace, ui.Mods {}, .Erase) }
     v.key(ui.KeyIn.Enter, ui.Mods {}, .Open)
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
     for n in 1..10u64 { v.key(ui.KeyIn.Char { ch: (48 + n).to_u32() }, ui.Mods { cmd: true }, .OpenNth(n - 1)) }
@@ -406,14 +563,21 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { style: panel_bg, w: .Fill, h: .Fill }) { mut v =>
         backdrop(s, mut v)
         v.col("main", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(PAD, 10.0) }) { mut v =>
-            if s.settings.open { settings_header(lk, mut v) } else { header(s, lk, mut v) }
+            header(s, lk, mut v)
             hairline(mut v, "h1")
             v.spacer("s1", .Fill, .Fixed(8.0))
-            if s.settings.open { settings_list(s, lk, mut v) } else { list(s, lk, mut v) }
-            v.spacer("s2", .Fill, .Fill)
+            if in_settings(s) {
+                draw_settings(s, lk, mut v)
+                if s.settings.recording { draw_keyboard(s, lk, mut v) }
+            } else {
+                if in_monitor { monitor_head(s, lk, mut v) }
+                list(s, lk, mut v)
+                v.spacer("s2", .Fill, .Fill)
+                if in_monitor { monitor_detail(s, lk, mut v) }
+            }
             hairline(mut v, "h2")
             v.spacer("s3", .Fill, .Fixed(6.0))
-            if s.settings.open { settings_footer(s, lk, mut v) } else { footer(s, lk, mut v) }
+            footer(s, lk, mut v)
         }
         draw_menu(s, lk, mut v)
     }
@@ -431,8 +595,12 @@ fn upload(mut r: ui.app.Runner<Win, Msg>, rgba: Vec<u8>, side: u64) -> ui.ImageI
 fn run_job(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { Mac, std.sys.Process } {
     match s.job {
         .None => return
-        .Pin { app } => toggle_pin(mut s, app)
-        .Trash { app } => trash_app(mut s, app)
+        .Run { app, action } => match action {
+            .Pin => toggle_pin(mut s, app)
+            .Quit => quit_app(mut s, app, false)
+            .ForceQuit => quit_app(mut s, app, true)
+            .Trash => trash_app(mut s, app)
+        }
     }
     s.job = Job.None
     r.invalidate(Win.Panel)
@@ -455,21 +623,60 @@ fn load_colour(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut loaded: Vec<u64
     r.invalidate(Win.Panel)
 }
 
-/// Registers the system-wide shortcut, and drops it while a new one is being recorded so that
-/// pressing the old one does not close the panel.
-fn sync_hotkey(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut current: Option<Chord>) needs { ui.WindowHost } {
-    let want = if s.settings.recording { Option<Chord>.None } else { s.keys[OPEN] }
-    if want == current { return }
+/// `HOTKEY` opens the switcher; the shortcuts of features come after it.
+fn hotkey_id(key: u64) -> u32 { if key == OPEN { HOTKEY } else { HOTKEY + key.to_u32() } }
+
+fn shows_monitor(s: State) -> bool { s.view == View.Monitor && !is_slash(s.query) }
+
+/// The shortcuts that do something now, apart from `OPEN`.
+fn bindings(s: State) -> Vec<(u64, Msg)> {
+    let out: Vec<(u64, Msg)> = [(DOWN, Msg.Down), (UP, Msg.Up), (ACTIONS, Msg.Menu), (SETTINGS, Msg.Go(View.Settings))]
+    let shared = s.keys[COMPLETE] == s.keys[FILTER] || s.keys[COMPLETE] == s.keys[SORT]
+    if !(shows_monitor(s) && shared) { out.push((COMPLETE, Msg.Complete)) }
+    if shows_monitor(s) {
+        out.push((FILTER, Msg.Filter))
+        out.push((SORT, Msg.Sort))
+    }
+    for f in s.features {
+        if feature_view(f) is .Some(view) { out.push((feature_keys(f)[0], Msg.Summon(view))) }
+        if f == Feature.ForceQuit { out.push((feature_keys(f)[0], Msg.Force)) }
+    }
+    out
+}
+
+/// The shortcut `key` has system-wide: the switcher's and each view's always, one that types text
+/// while the panel shows. None while recording, so that pressing the old one is recorded.
+fn global_chord(s: State, live: Vec<(u64, Msg)>, key: u64) -> Option<Chord> {
+    if s.settings.recording { return .None }
+    if key == OPEN { return s.keys[OPEN] }
+    let .Some(chord) = s.keys[key] else { return .None }
+    for (bound, msg) in live {
+        if bound == key && (msg is .Summon(_) || s.shown && types_text(chord)) { return .Some(chord) }
+    }
+    .None
+}
+
+/// Registers the system-wide shortcuts that changed since `current`.
+fn sync_hotkeys(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut current: Vec<Option<Chord>>) needs { ui.WindowHost } {
     let host = r.window_handle(Win.Panel)
-    let _ = ui.WindowHost.unregister_hotkey(host, HOTKEY.to_u64())
-    current = want
-    let .Some(chord) = want else { return }
-    let .Some(code) = key_code(chord.key) else { return }
-    if ui.WindowHost.register_hotkey(host, HOTKEY.to_u64(), code, ui.engine.mac_mod_bits(chord.mods).to_u64()) != 0 { return }
-    s.note = "${chord_text(chord)} is taken by another app"
-    s.keys[OPEN] = .None
-    current = .None
-    r.invalidate(Win.Panel)
+    let live = bindings(s)
+    let changed: Vec<u64> = []
+    for key in 0..ACTION_COUNT {
+        if global_chord(s, live, key) == current[key] { continue }
+        let _ = ui.WindowHost.unregister_hotkey(host, hotkey_id(key).to_u64())
+        changed.push(key)
+    }
+    // Every old one is free by now, so two actions can swap shortcuts.
+    for key in changed {
+        current[key] = global_chord(s, live, key)
+        let .Some(chord) = current[key] else { continue }
+        let .Some(code) = key_code(chord.key) else { continue }
+        if ui.WindowHost.register_hotkey(host, hotkey_id(key).to_u64(), code, ui.engine.mac_mod_bits(chord.mods).to_u64()) != 0 { continue }
+        s.note = "${chord_text(chord)} is taken by another app"
+        current[key] = .None
+        s.keys[key] = .None
+        r.invalidate(Win.Panel)
+    }
 }
 
 fn release(mut r: ui.app.Runner<Win, Msg>, id: ui.ImageId) needs { ui.WindowHost } {
@@ -481,7 +688,7 @@ fn release(mut r: ui.app.Runner<Win, Msg>, id: ui.ImageId) needs { ui.WindowHost
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Signals } {
-    provide { std.Unsafe, Mac, ui.WindowHost } { run() }
+    provide { std.Unsafe, Mac, Proc, ui.WindowHost } { run() }
 }
 
 /// Reads the signals that arrived; true when one of them asks the process to quit.
@@ -511,21 +718,14 @@ fn mark_apps(mut s: State) needs { Mac } {
 fn refresh(mut s: State) needs { Mac } {
     mark_apps(mut s)
     s.reduced = wants_reduced_motion()
-    s.query = ""
-    s.note = ""
-    s.menu = Menu {}
-    s.settings = Settings {}
-    s.rows = filter(s.apps, "")
-    s.sel = 0
-    s.top = 0
-    let _ = s.odo.set(s.rows.len(), true)
+    open_view(mut s, View.Open)
 }
 
 /// Reads the app folders again and updates the list when an app came or went.
 fn rescan(mut s: State, home: str, mut icons: Vec<u64>) -> bool needs { std.sys.Fs, Mac } {
     if !merge_apps(mut s.apps, scan_apps(home), mut icons) { return false }
     mark_apps(mut s)
-    s.rows = filter(s.apps, s.query)
+    s.rows = list_rows(s)
     s.sel = std.num.min<u64>(s.sel, std.num.max<u64>(s.rows.len(), 1) - 1)
     let _ = s.odo.set(s.rows.len(), true)
     true
@@ -537,14 +737,39 @@ fn open_app(path: str) needs { std.sys.Process } {
     let _ = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return }
 }
 
-fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Signals, std.Unsafe, Mac, ui.WindowHost } {
+/// Milliseconds until clock time `at`.
+fn until(at: u64) -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if at <= now { 1 } else { (at - now) / 1_000_000 + 1 }
+}
+
+/// Takes a reading when one is due, and loads the mosquito's picture for it.
+fn watch(mut s: State, mut r: ui.app.Runner<Win, Msg>, mut meter: Meter) needs { Proc, std.sys.Clock, ui.WindowHost } {
+    let now = std.sys.Clock.now()
+    if now >= s.monitor.due {
+        if s.monitor.readings == 0 { meter = new_meter() }
+        let usage = read_usage(mut meter, s.apps)
+        let totals = read_totals(mut meter)
+        take_reading(mut s, move usage, totals)
+        s.monitor.due = now + (if s.monitor.readings == 1 { FIRST_GAP_NS } else { s.choices[EVERY] * 1_000_000_000 })
+        r.invalidate(Win.Panel)
+    }
+    let level = bug_level(s)
+    if s.bugs[level].is_none() {
+        s.bugs[level] = upload(mut r, bug_rgba(level), BUG_CELLS * BUG_CELL_PX)
+        r.invalidate(Win.Panel)
+    }
+}
+
+fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Signals, std.Unsafe, Mac, Proc, ui.WindowHost } {
     stay_out_of_dock()
     let signals = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Usr1]) catch { std.sys.IoError { .. } => return 1 }
     defer { signals.close() catch { std.sys.IoError { .. } => {} } }
     let signal_fd = if std.sys.Signals.poll_fd(signals) is .Some(fd) { fd.raw_fd() } else { -1 }
     let home = std.sys.Env.var("HOME") ?? ""
     let icons: Vec<u64> = []
-    let s = State { odo: ui.kit.Odometer.new(0, 3, 0.45), apps: scan_apps(home), rows: [], keys: chords_from(read_list("keys")), signal_fd, wanted: true }
+    let s = State { odo: ui.kit.Odometer.new(0, 3, 0.45), apps: scan_apps(home), rows: [], features: features_from(read_list("features")), choices: choices_from(read_list("choices")), monitor: new_monitor(), keys: chords_from(read_list("keys")), signal_fd, wanted: true }
+    for _ in 0..BUG_LEVELS { s.bugs.push(ui.ImageId.none()) }
     refresh(mut s)
     // The first icons to load are the ones the list opens with.
     for r in s.rows { icons.push(r.app) }
@@ -556,7 +781,9 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
     let ready = false
     let coloured: Vec<u64> = []
     let next_icon: u64 = 0
-    let hotkey: Option<Chord> = .None
+    let hotkeys: Vec<Option<Chord>> = []
+    for _ in 0..ACTION_COUNT { hotkeys.push(.None) }
+    let meter = new_meter()
     let scan_due = false
     let center = read_center()
     s.origin = origin_at(center)
@@ -592,6 +819,8 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
         if s.wanted && r.is_open(Win.Panel) {
             s.wanted = false
             if ready { refresh(mut s) }
+            if s.next != View.Open { open_view(mut s, s.next) }
+            s.next = View.Open
             scan_due = ready
             input = use_latin_input()
             s.origin = origin_at(center)
@@ -604,12 +833,18 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
             if rescan(mut s, home, mut icons) { r.invalidate(Win.Panel) }
         }
         run_job(mut s, mut r)
-        if ready { sync_hotkey(mut s, mut r, mut hotkey) }
+        if ready { sync_hotkeys(mut s, mut r, mut hotkeys) }
         // After the hotkey, so a shortcut that macOS refused is not saved.
         if s.keys_changed {
             s.keys_changed = false
             write_list("keys", changed_lines(s.keys))
         }
+        if s.prefs_changed {
+            s.prefs_changed = false
+            write_list("features", feature_lines(s.features))
+            write_list("choices", choice_lines(s.choices))
+        }
+        if ready && s.shown && s.view == View.Monitor { watch(mut s, mut r, mut meter) }
         if ready && s.shown { load_colour(mut s, mut r, mut coloured) }
         if !ready && r.is_open(Win.Panel) {
             let k = ui.GlassKnobs.glass(ui.GlassStyle.Clear, 18.0)
@@ -635,7 +870,8 @@ fn run() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, 
             r.invalidate(Win.Panel)
         }
         let busy = scan_due || !ready || next_icon < icons.len()
-        r.set_idle_wait_ms(if busy { 4 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+        let watching = s.shown && s.view == View.Monitor
+        r.set_idle_wait_ms(if busy { 4 } else if watching { until(s.monitor.due) } else { ui.app.DEFAULT_IDLE_WAIT_MS })
     }
     restore_input(input)
     0

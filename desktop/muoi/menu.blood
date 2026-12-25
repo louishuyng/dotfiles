@@ -1,24 +1,51 @@
-/// The ⌘K menu: pin an app to the shelf or move it to the Trash.
+/// The ⌘K menu: what can be done with the selected app.
 namespace muoi
 
 const MENU_W: f32 = 268.0
 const MENU_ROW: f32 = 30.0
 
-/// `armed`: the Trash row was chosen once and needs a second ↵.
+/// `armed`: a row that loses something was chosen once and needs a second ↵.
 pub struct Menu { open: bool = false, sel: u64 = 0, armed: bool = false }
 
 /// Work for the main loop: message handlers cannot call AppKit or start processes.
-pub enum Job { None, Pin { app: u64 }, Trash { app: u64 } }
+pub enum Job { None, Run { app: u64, action: Action } }
+
+@derive(Copy, Eq)
+pub enum Action { Pin, Quit, ForceQuit, Trash }
+
+/// `live`: the app has a process. Menu bar apps have one without being marked as running.
+fn actions_for(app: App, live: bool, on: Vec<Feature>) -> Vec<Action> {
+    let out = [Action.Pin]
+    if live {
+        out.push(Action.Quit)
+        if on.contains(Feature.ForceQuit) { out.push(Action.ForceQuit) }
+    }
+    if can_trash(app.path) { out.push(Action.Trash) }
+    out
+}
+
+fn needs_confirm(a: Action) -> bool { a == Action.ForceQuit || a == Action.Trash }
+
+fn action_text(a: Action, app: App, armed: bool) -> str {
+    match a {
+        .Pin => if app.pinned { "unpin from shelf" } else { "pin to shelf" }
+        .Quit => "quit"
+        .ForceQuit => if armed { "↵ again, unsaved work is lost" } else { "force quit…" }
+        .Trash => if armed { "↵ again to move to Trash" } else { "uninstall…" }
+    }
+}
+
+fn is_live(s: State, a: u64) -> bool { s.apps[a].running || s.view == View.Monitor }
+
+fn selected_actions(s: State, a: u64) -> Vec<Action> { actions_for(s.apps[a], is_live(s, a), s.features) }
 
 fn selected_app(s: State) -> Option<u64> { if s.sel < s.rows.len() { .Some(s.rows[s.sel].app) } else { .None } }
 
 /// /System is a sealed volume, so its apps cannot be removed.
 fn can_trash(path: str) -> bool { !path.starts_with("/System/") }
 
-fn menu_len(app: App) -> u64 { if can_trash(app.path) { 2 } else { 1 } }
-
 fn toggle_menu(mut s: State) {
-    let open = !s.menu.open && s.rows.len() > 0
+    let open = !s.menu.open && !is_slash(s.query) && s.rows.len() > 0
     s.menu = Menu { open }
     s.note = ""
 }
@@ -26,28 +53,40 @@ fn toggle_menu(mut s: State) {
 fn move_menu(mut s: State, down: bool) {
     let .Some(a) = selected_app(s) else { return }
     s.menu.armed = false
-    if down { s.menu.sel = std.num.min<u64>(s.menu.sel + 1, menu_len(s.apps[a]) - 1) } else if s.menu.sel > 0 { s.menu.sel -= 1 }
+    if down { s.menu.sel = std.num.min<u64>(s.menu.sel + 1, selected_actions(s, a).len() - 1) } else if s.menu.sel > 0 { s.menu.sel -= 1 }
 }
 
 fn pick_menu(mut s: State, i: u64) {
     let .Some(a) = selected_app(s) else { return }
-    s.menu.sel = i
-    if i == 0 {
-        s.job = Job.Pin { app: a }
-    } else if s.menu.armed {
-        s.job = Job.Trash { app: a }
-    } else {
+    let actions = selected_actions(s, a)
+    if i >= actions.len() { return }
+    if needs_confirm(actions[i]) && !(s.menu.armed && s.menu.sel == i) {
+        s.menu.sel = i
         s.menu.armed = true
         return
     }
+    s.job = Job.Run { app: a, action: actions[i] }
     s.menu = Menu {}
+}
+
+/// The force quit shortcut selects that row of the menu; pressing it again ends the app.
+fn force_key(mut s: State) {
+    let .Some(a) = selected_app(s) else { return }
+    if is_slash(s.query) || s.view == View.Settings { return }
+    let actions = selected_actions(s, a)
+    for i in 0..actions.len() {
+        if actions[i] != Action.ForceQuit { continue }
+        if s.menu.open && s.menu.armed && s.menu.sel == i { pick_menu(mut s, i) } else { s.menu = Menu { open: true, sel: i, armed: true } }
+        return
+    }
+    s.note = "${s.apps[a].name} is not running"
 }
 
 /// Lists the apps again after a change and keeps `app` selected when it is still listed.
 fn relist(mut s: State, app: u64) {
     let old = s.sel
-    s.rows = filter(s.apps, s.query)
-    let _ = s.odo.set(s.rows.len(), s.reduced)
+    s.rows = list_rows(s)
+    let _ = s.odo.set(s.rows.len(), true)
     let at = std.num.min<u64>(old, if s.rows.len() > 0 { s.rows.len() - 1 } else { 0 })
     for i in 0..s.rows.len() { if s.rows[i].app == app { at = i } }
     s.sel = 0
@@ -68,10 +107,29 @@ fn toggle_pin(mut s: State, app: u64) needs { Mac } {
     relist(mut s, app)
 }
 
+/// Quits the app; `force` ends it without asking, so unsaved work is lost.
+fn quit_app(mut s: State, app: u64, force: bool) needs { Mac } {
+    let name = s.apps[app].name.clone()
+    if !terminate(s.apps[app].path, force) {
+        s.note = "could not ${if force { "end" } else { "quit" }} $name"
+        return
+    }
+    if !force {
+        s.note = "asked $name to quit"
+        return
+    }
+    let back = if usage_of(s, app) is .Some(k) { " · ${bytes_text(s.monitor.usage[k].mem)} back" } else { "" }
+    s.note = "ended $name$back"
+    s.monitor.usage.retain(|u| u.app != app)
+    if s.apps[app].running && s.open_n > 0 { s.open_n -= 1 }
+    s.apps[app].running = false
+    relist(mut s, app)
+}
+
 /// Quits the app, then moves its bundle to the Trash with macOS's own `trash`.
 fn trash_app(mut s: State, app: u64) needs { Mac, std.sys.Process } {
     let path = s.apps[app].path.clone()
-    terminate(path)
+    let _ = terminate(path, false)
     let cmd = std.sys.command("/usr/bin/trash")
     cmd.args = [path.clone()]
     let moved = false
@@ -99,34 +157,50 @@ fn draw_menu(s: State, lk: Look, mut v: ui.View<Msg>) {
     let app = s.apps[a]
     let box_st = v.style(ui.Style {
         bg: .Some(tint(INK, 0.05)), border: .Some(tint(INK, 0.16)), border_w: 1.0, radius: 8.0
-        pad: ui.Insets.xy(6.0, 6.0), fade_enter: true, enter_dy: 8.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5
+        pad: ui.Insets.xy(6.0, 6.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.5
     })
-    let bar_st = v.style(ui.Style { bg: .Some(tint(INK, 0.13)), radius: 5.0 })
-    let bar_y = v.spring("menu_bar", s.menu.sel.to_f32() * MENU_ROW, ui.motion.MORPH)
-    let rows = menu_len(app)
+    let actions = selected_actions(s, a)
+    let rows = actions.len()
     v.col("menuw", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { right: PAD, bottom: 46.0 } }) { mut v =>
         v.col("menu", ui.Box { style: box_st, w: .Fixed(MENU_W), h: .Hug }) { mut v =>
-            v.row("title", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.row("title", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets { left: 18.0, right: 10.0 } }) { mut v =>
                 v.text("t", app.name, lk.muted)
             }
             v.stack("items", ui.Box { w: .Fill, h: .Fixed(rows.to_f32() * MENU_ROW) }) { mut v =>
-                v.col("barw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: bar_y } }) { mut v =>
-                    v.rect("bar", ui.Box { style: bar_st, w: .Fill, h: .Fixed(MENU_ROW) })
+                selection("menu", s.menu.sel, rows, 0.13, false, mut v)
+                let fill = v.spring("arm", if s.menu.armed { 1.0 } else { 0.0 }, ARM)
+                if s.menu.armed {
+                    v.col("armw", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: s.menu.sel.to_f32() * MENU_ROW } }) { mut v =>
+                        v.rect("arm", ui.Box { style: v.style(ui.Style { bg: .Some(c(ACCENT)), radius: 6.0 }), w: .Fixed((MENU_W - 12.0) * fill), h: .Fixed(MENU_ROW) })
+                    }
                 }
                 v.col("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                    menu_row(0, if app.pinned { "unpin from shelf" } else { "pin to shelf" }, lk.text, mut v)
-                    if rows > 1 { menu_row(1, if s.menu.armed { "↵ again to move to Trash" } else { "uninstall…" }, lk.accent, mut v) }
+                    for i in 0..rows {
+                        let a = actions[i]
+                        let armed = s.menu.armed && i == s.menu.sel
+                        let key = if a == Action.ForceQuit && !armed && s.keys[FORCE] is .Some(_) { shown_chord(s.keys, FORCE) } else { "" }
+                        menu_row(i, action_text(a, app, armed), key, if armed { lk.stamp_text } else if needs_confirm(a) { lk.accent } else { lk.text }, lk, mut v)
+                    }
                 }
             }
         }
     }
 }
 
-fn menu_row(i: u64, label: str, st: ui.StyleId, mut v: ui.View<Msg>) {
-    v.row("m$i", ui.Box { w: .Fill, h: .Fixed(MENU_ROW), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+fn menu_row(i: u64, label: str, key: str, st: ui.StyleId, lk: Look, mut v: ui.View<Msg>) {
+    v.row("m$i", ui.Box { w: .Fill, h: .Fixed(MENU_ROW), align: .Center, pad: ui.Insets { left: 18.0, right: 10.0 } }) { mut v =>
         v.on_click(.MenuPick(i))
         v.text("l", label, st)
+        v.spacer("fill", .Fill, .Fixed(1.0))
+        v.text("k", key, lk.muted)
     }
+}
+
+test "force quit is offered only for a running app with the feature on" {
+    let app = App { name: "Zed", path: "/Applications/Zed.app", folder: "/Applications", running: true }
+    assert actions_for(app, true, [Feature.ForceQuit]).contains(Action.ForceQuit)
+    assert !actions_for(app, true, []).contains(Action.ForceQuit)
+    assert actions_for(app, false, [Feature.ForceQuit]) == [Action.Pin, Action.Trash]
 }
 
 test "apps on the sealed system volume cannot be moved to the Trash" {
