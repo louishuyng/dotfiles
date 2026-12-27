@@ -162,11 +162,14 @@ if test -r ~/.github_token
     set -gx NODE_AUTH_TOKEN $_gh_token
 end
 
-# gh and git-credential prefer $GITHUB_TOKEN over the keyring, and the personal
-# token has no access to the omniyat org — drop it while inside that tree.
+# gh and git-credential prefer $GITHUB_TOKEN over the keyring, so pick the account
+# by folder: ~/.github_token (louishuyng-regask) has no access to the omniyat org
+# and is read-only on the personal repos.
 function _github_token_by_dir --on-variable PWD
     if string match -q "$HOME/LX14/repository/github.com/omniyat*" -- $PWD
         set -eg GITHUB_TOKEN
+    else if string match -q -- "$HOME/LX14/repository/github.com/louishuyng/*" $PWD/; or string match -q -- "$HOME/.dotfiles/*" $PWD/
+        set -gx GITHUB_TOKEN (gh auth token --hostname github.com --user louishuyng 2>/dev/null)
     else if test -r ~/.github_token
         read -l token <~/.github_token
         set -gx GITHUB_TOKEN $token

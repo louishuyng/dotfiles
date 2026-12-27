@@ -66,7 +66,7 @@
 [includeIf "gitdir:~/.dotfiles/"]
   path = ~/.dotfiles/tools/git/gitconfig/.personal
 
-[includeIf "gitdir:~/LX14/repository/github.com/louishuyng"]
+[includeIf "gitdir:~/LX14/repository/github.com/louishuyng/"]
   path = ~/.dotfiles/tools/git/gitconfig/.personal
 
 [includeIf "gitdir:~/LX14/repository/github.com/regask/"]
