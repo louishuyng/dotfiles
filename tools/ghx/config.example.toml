@@ -1,0 +1,16 @@
+[accounts.personal]
+host = "github.com"
+user = "example-user"
+
+[accounts.work]
+host = "github.com"
+user = "example-work"
+token_file = "~/.secrets/work"
+
+[routes]
+"github.com/example-user/*" = "personal"
+"github.com/example-team/*" = "work"
+
+# Optional: bind a custom SSH destination to a specific owner.
+[ssh]
+"git@github-work/example-team" = "github.com"

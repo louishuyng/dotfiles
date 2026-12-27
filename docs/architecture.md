@@ -41,7 +41,7 @@ which language it uses. The decision is recorded in
 | [`terminals/`](../terminals/README.md) | Terminal emulators, multiplexers, and session tools | `~/.config/ghostty`, `~/.tmux.conf`, `~/.config/rex`, ... | `ghostty`, `alacritty`, `tmux`, `cli` |
 | [`editors/`](../editors/README.md) | Every editor except Neovim: Doom Emacs, Zed, Cursor, IdeaVim | `~/.doom.d`, `~/.config/zed`, Cursor user folder, `~/.ideavimrc` | `emacs`, `editors` |
 | [`desktop/`](../desktop/README.md) | macOS desktop: Spaceman, SketchyBar, Karabiner, wallpapers | `~/.config/sketchybar`, `~/.config/karabiner`, Spaceman support folder | `desktop`, `karabiner` |
-| [`tools/`](../tools/README.md) | Command-line tools that are not a shell: Git, gh-dash, Yazi, k9s, Superfile, irb, Vimium | `~/.gitconfig`, `~/.config/yazi`, `~/.irbrc`, ... | `git`, `yazi`, `devops`, `extras`, `runtimes` |
+| [`tools/`](../tools/README.md) | Command-line tools that are not a shell: Git, ghx, gh-dash, Yazi, k9s, Superfile, irb, Vimium | `~/.gitconfig`, `~/.config/ghx`, `~/.config/yazi`, `~/.irbrc`, ... | `git`, `yazi`, `devops`, `extras`, `runtimes` |
 | [`ai/`](../ai/README.md) | Coding-agent instructions, skills, hooks, and per-agent config (OpenCode, Pi, OMP) | `~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.omp` | `ai`, `agent_hub` |
 | [`raycast/`](../raycast) | Raycast script commands | `~/.config/raycast` | `desktop` |
 | [`scripts/`](../scripts/README.md) | Standalone scripts, on `PATH` | `~/.config/scripts` | `core` |

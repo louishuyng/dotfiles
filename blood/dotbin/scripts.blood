@@ -33,7 +33,7 @@ fn script_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys
         "gcprev" => previous_commit()
         "kill-port" => kill_port(rest)
         "p-clean" => stop_heavy_programs()
-        "approve-prs.sh" => approve(rest, "gh", ["pr", "review", "--approve", "--"])
+        "approve-prs.sh" => approve_links(rest)
         "approve-backstage.sh" => approve(rest, "backstage-regask", ["approve"])
         "sketchybarrc" => bar_main(["start"])
         _ => usage_error("usage: dotbin script app | better_branch | toggle-dock | gbre [TICKET] | gcre | gccp | gcnext | gcprev | kill-port PORT | p-clean | approve-prs.sh URL... | approve-backstage.sh ID...")

@@ -23,6 +23,7 @@ func coreTask(s *setup) {
 func gitTask(s *setup) {
 	s.packages("git", "gh", "git-delta")
 	s.linkConfig("tools/gh-dash", "gh-dash")
+	s.linkConfig("tools/ghx", "ghx")
 	s.linkHome("tools/git/.gitconfig", ".gitconfig")
 	s.linkHome("tools/git/.gitignore_global", ".gitignore_global")
 	if s.linksOnly || s.err != nil {

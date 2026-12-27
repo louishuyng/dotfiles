@@ -8,6 +8,7 @@ Placement rules and link targets are in the
 | --- | --- | --- |
 | `git/` | `.gitconfig`, the global ignore file, and one identity file per work context in `gitconfig/` | `git` |
 | `gh-dash/` | GitHub dashboard config | `git` |
+| [ghx/](ghx/config.example.toml) | GitHub accounts and repository routes, linked to `~/.config/ghx` | `git` |
 | `yazi/` | File manager | `yazi` |
 | `k9s/` | Kubernetes terminal UI and skins | `devops` |
 | `superfile/` | File manager | `extras` |

@@ -4,11 +4,23 @@ Agents can inherit a read-only token without running Fish. Folder rules also mis
 
 Run `ghx doctor` inside the checkout. It checks the single origin push URL, API login, repository role and, for SSH, the greeting from the configured host. It does not push or check branch protection. HTTPS pushes use gh as the credential helper for that invocation. SSH pushes keep their existing keys.
 
-| Host and owner | Expected login | Source |
-| --- | --- | --- |
-| github.com/louishuyng | louishuyng | gh account |
-| github.com/regask, including the github.com-regask SSH alias | louishuyng-regask | ~/.github_token |
-| omniyatgroup.ghe.com/omniyat-collection or louis-consult | louis-consult | gh account |
+Muỗi and Raycast launch the same [Approve PRs command](../../raycast/approve-prs.sh). Like `ghx approve URL...`, it selects the account for each canonical HTTPS pull request URL, not the current folder. Each link sends a real review. A rejected link does not stop later links. A failed batch returns a nonzero status.
+
+The git bootstrap task links `tools/ghx` at `~/.config/ghx`. On first setup, copy [config.example.toml](../../tools/ghx/config.example.toml) to `~/.config/ghx/config.toml` and edit that ignored file. Keep organization names, SSH aliases and account names there. Use one double-quoted value per line and whole-line comments. Exact repository routes take priority over `host/owner/*`, then `host/*/*`. Owner and repository routes ignore case. SSH aliases match exactly. A missing token file or wrong login stops that operation without trying another account.
+
+For a separate project token, add an account above `[routes]` and the corresponding line inside the existing routes table. Store only the file path in Git. Keep the token outside the checkout, readable only by your user. Omit `token_file` to use the named gh login. This selects API and HTTPS credentials, not SSH keys.
+
+```toml
+[accounts.project]
+host = "github.com"
+user = "example-user"
+token_file = "~/.secrets/project"
+
+[routes]
+"github.com/example-team/project" = "project"
+```
+
+For custom SSH addresses, map `"user@alias/owner"` to the API hostname under `[ssh]`. Standard `git@github.com` and `git@*.ghe.com` addresses need no alias.
 
 Use `ghx gh repo view --json viewerPermission` or `ghx gh pr list` to read. After approval, `ghx git push -u origin HEAD` pushes the current branch under its own name. Use `ghx gh pr create` after pushing. Unknown destinations and multiple push URLs stop the command.
 

@@ -8,7 +8,7 @@ name. See the [architecture guide](../docs/architecture.md#folder-map).
 | --- | --- |
 | `app` | Pick an app in `/Applications` with fzf and open it |
 | `better_branch` | List Git branches with ahead/behind counts |
-| `ghx doctor`, `ghx gh pr …`, `ghx git push` | [Select the GitHub account](../docs/adr/0017-github-account-routing.md) from origin, including in agent worktrees |
+| `ghx doctor`, `ghx gh pr …`, `ghx git push`, `ghx approve URL...` | [Select the GitHub account](../docs/adr/0017-github-account-routing.md) by origin or by each PR URL |
 | `gbre [TICKET]`, `gcre` | Start a REG ticket branch; commit with the ticket from the branch name |
 | `gccp` | Cherry-pick a ticket's tags onto a release branch and open the pull request |
 | `gcprev`, `gcnext` | Step HEAD back and forth along a branch |

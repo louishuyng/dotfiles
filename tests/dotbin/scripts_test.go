@@ -61,11 +61,48 @@ func TestToggleDockHidesAndRestores(t *testing.T) {
 
 func TestApproveReportsEveryTarget(t *testing.T) {
 	m := newMachine(t)
-	m.failing = "x/bad"
-	out, status := m.script("raycast/approve-prs.sh", "https://x/1  https://x/bad\nhttps://x/3")
+	config := `[accounts.first]
+host = "github.com"
+user = "one"
+[accounts.second]
+host = "example.ghe.com"
+user = "two"
+[routes]
+"github.com/team/*" = "first"
+"example.ghe.com/team/*" = "second"
+`
+	m.write(".config/ghx/config.toml", config)
+	m.answers("gh auth", t.Name())
+	m.answers("gh api --hostname github.com user --jq .login", "one")
+	m.answers("gh api --hostname example.ghe.com user --jq .login", "two")
+	m.answers("gh repo", "WRITE")
+	m.failing = "review --repo github.com/team/bad"
+	out, status := m.script("raycast/approve-prs.sh", "https://github.com/team/app/pull/1 https://github.com/team/bad/pull/2\nhttps://example.ghe.com/team/app/pull/3")
 	equal(t, status, 1)
-	equal(t, m.calls(), "gh pr review --approve -- https://x/1\ngh pr review --approve -- https://x/bad\ngh pr review --approve -- https://x/3\n")
-	contains(t, out, "✅ Approved: https://x/1", "❌ Failed: https://x/bad", "✅ Approved: https://x/3")
+	contains(t, m.calls(), "gh pr review --repo github.com/team/app --approve -- 1", "gh pr review --repo example.ghe.com/team/app --approve -- 3")
+	contains(t, out, "✅ Approved: https://github.com/team/app/pull/1", "❌ Failed: PR #2", "✅ Approved: https://example.ghe.com/team/app/pull/3")
+
+	m = newMachine(t)
+	m.write(".config/ghx/config.toml", strings.Replace(config, "[routes]", "[accounts.project]\nhost = \"github.com\"\nuser = \"project\"\ntoken_file = \"~/project-token\"\n[routes]\n\"github.com/team/app\" = \"project\"", 1))
+	m.answers("gh api", "project")
+	m.answers("gh repo", "WRITE")
+	_, status = m.script("scripts/ghx", "approve", "https://github.com/team/app/pull/4")
+	equal(t, status, 1)
+	equal(t, m.calls(), "")
+	m.write("project-token", t.Name())
+	_, status = m.script("scripts/ghx", "approve", "https://github.com/team/app/pull/4")
+	equal(t, status, 0)
+	lacks(t, m.calls(), "gh auth")
+	contains(t, m.calls(), "gh pr review --repo github.com/team/app --approve -- 4")
+
+	m = newMachine(t)
+	m.write(".config/ghx/config.toml", config)
+	m.answers("gh auth", t.Name())
+	m.answers("gh api", "wrong")
+	_, status = m.script("scripts/ghx", "approve", "https://github.com/team/app/pull/1 https://github.com/unknown/app/pull/2 https://github.com/team/app/pull/--help")
+	equal(t, status, 1)
+	equal(t, strings.Count(m.calls(), "gh auth"), 1)
+	lacks(t, m.calls(), "gh pr review")
 
 	m = newMachine(t)
 	_, status = m.script("raycast/approve-backstage.sh", " ")

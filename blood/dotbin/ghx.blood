@@ -4,12 +4,37 @@ struct GithubTarget {
     host: str
     repo: str
     login: str
+    token_file: str
     ssh: str
 }
 
-const OMNI_HOST: str = "omniyatgroup.ghe.com"
+fn ghx_config(text: str) -> Option<Map<str, str>> {
+    let fields: Map<str, str> = Map.new()
+    let section = ""
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        if line == "[ssh]" || line == "[routes]" || line.starts_with("[accounts.") && line.ends_with("]") {
+            section = line[1..line.len() - 1].clone()
+            continue
+        }
+        let parts = line.split("=")
+        if parts.len() != 2 || section.is_empty() { return .None }
+        let key = parts[0].trim()
+        let value = toml_text(line, key) ?? return .None
+        let field = "$section/$key"
+        if section == "routes" || section == "ssh" {
+            if key.len() < 3 || !key.starts_with("\"") || !key.ends_with("\"") { return .None }
+            field = "$section/${key[1..key.len() - 1]}"
+            if section == "routes" { field = std.text.lower(field) }
+        } else if key != "host" && key != "user" && key != "token_file" { return .None }
+        if fields.get_cloned(field).is_some() { return .None }
+        fields.insert(field, value)
+    }
+    .Some(fields)
+}
 
-fn github_target(url: str) -> Option<GithubTarget> {
+fn github_target(url: str, config: Map<str, str>) -> Option<GithubTarget> {
     let parts = url.split("/")
     let ssh = ""
     let host = ""
@@ -25,13 +50,12 @@ fn github_target(url: str) -> Option<GithubTarget> {
         ssh = pair[0].clone()
         owner = pair[1].clone()
         name = parts[1].clone()
-        host = match ssh {
-            "git@github.com" => "github.com"
-            "git@github.com-regask" => "github.com"
-            "omniyatgroup@omniyatgroup.ghe.com" => OMNI_HOST
-            "git@omniyatgroup.ghe.com" => OMNI_HOST
-            _ => return .None
-        }
+        if ssh.starts_with("-") { return .None }
+        if config.get_cloned("ssh/$ssh/$owner") is .Some(mapped) {
+            host = mapped
+        } else if ssh.starts_with("git@") {
+            host = ssh[4..].clone()
+        } else { return .None }
     } else { return .None }
     if name.ends_with(".git") { name = name[..name.len() - 4].clone() }
     if name.is_empty() || name == "." || name == ".." { return .None }
@@ -40,19 +64,27 @@ fn github_target(url: str) -> Option<GithubTarget> {
             return .None
         }
     }
-    let login = match "$host/$owner" {
-        "github.com/louishuyng" => "louishuyng"
-        "github.com/regask" => "louishuyng-regask"
-        "omniyatgroup.ghe.com/omniyat-collection" => "louis-consult"
-        "omniyatgroup.ghe.com/louis-consult" => "louis-consult"
-        _ => return .None
+    if host != "github.com" && !host.ends_with(".ghe.com") { return .None }
+    for c in host.chars() {
+        if !(c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 45 || c == 46) { return .None }
     }
-    if ssh == "git@github.com-regask" && owner != "regask" { return .None }
-    .Some(GithubTarget { host, repo: "$host/$owner/$name", login, ssh })
+    if owner.is_empty() || owner.starts_with("-") { return .None }
+    for c in owner.chars() {
+        if !(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 45 || c == 95) { return .None }
+    }
+    let repo = "$host/$owner/$name"
+    let route = std.text.lower("routes/$host/$owner")
+    let account = config.get_cloned("$route/${std.text.lower(name)}") ?? config.get_cloned("$route/*") ?? config.get_cloned("routes/$host/*/*") ?? return .None
+    let prefix = "accounts.$account"
+    if config.get_cloned("$prefix/host") != .Some(host.clone()) { return .None }
+    let login = config.get_cloned("$prefix/user") ?? return .None
+    let token_file = config.get_cloned("$prefix/token_file") ?? ""
+    if !token_file.is_empty() && !token_file.starts_with("~/") && !token_file.starts_with("/") { return .None }
+    .Some(GithubTarget { host, repo, login, ssh, token_file })
 }
 
-fn github_query(args: Vec<str>, env: Vec<str>) -> str needs { std.sys.Process } {
-    let cmd = quiet_command("gh", args)
+fn github_query(gh: str, args: Vec<str>, env: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = quiet_command(gh, args)
     cmd.env = .Some(env.clone())
     let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return "" }
     if exit_code(out.status) == 0 { out.stdout.trim().clone() } else { "" }
@@ -66,6 +98,9 @@ fn ghx_push_allowed(args: Vec<str>) -> bool {
 }
 
 fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.get_cloned(0) == .Some("approve") {
+        return approve_links(args.view_of()[1..].to_vec())
+    }
     let doctor = args.len() == 1 && args[0] == "doctor"
     let helper = args.len() == 2 && args[0] == "credential"
     if helper && args[1] != "get" { return 0 }
@@ -82,10 +117,17 @@ fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, s
     }
     let (status, urls) = capture("git", ["remote", "get-url", "--push", "--all", "origin"])
     if status != 0 || urls.trim().contains("\n") { return usage_error("ghx: expected one origin push URL") }
-    let target = match github_target(urls.trim().clone()) {
-        .Some(t) => t
-        .None => return usage_error("ghx: unrecognised origin host, owner or transport")
-    }
+    ghx_run(args, urls.trim().clone(), "")
+}
+
+fn ghx_run(args: Vec<str>, url: str, pr: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let text = read_file(home_path(".config/ghx/config.toml")) ?? return usage_error("ghx: missing ~/.config/ghx/config.toml")
+    let config = ghx_config(text) ?? return usage_error("ghx: invalid config.toml")
+    let target = github_target(url, config) ?? return usage_error("ghx: no matching account for repository")
+    let gh = find_program("gh", ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]) ?? return usage_error("ghx: gh not installed")
+    let helper = args[0] == "credential"
+    let doctor = args[0] == "doctor"
+    let push = args[0] == "git"
     let env: Vec<str> = ["GH_HOST=${target.host}", "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0"]
     let replaced: Vec<str> = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST", "GH_PROMPT_DISABLED", "GIT_TERMINAL_PROMPT"]
     for entry in std.sys.Env.vars() {
@@ -93,24 +135,24 @@ fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, s
             env.push("${entry.0}=${entry.1}")
         }
     }
-    let token = if target.login == "louishuyng-regask" {
-        (read_file(home_path(".github_token")) ?? "").trim().clone()
+    let token = if !target.token_file.is_empty() {
+        (read_file(expand_home(target.token_file)) ?? "").trim().clone()
     } else {
-        github_query(["auth", "token", "--hostname", target.host.clone(), "--user", target.login.clone()], env)
+        github_query(gh, ["auth", "token", "--hostname", target.host.clone(), "--user", target.login.clone()], env)
     }
     if token.is_empty() || token.contains("\n") { return usage_error("ghx: missing credential for ${target.login}") }
     let auth = env.clone()
     auth.push("GH_TOKEN=$token")
     if helper {
         if !target.ssh.is_empty() { return 1 }
-        let credential = std.sys.command("gh")
+        let credential = std.sys.command(gh)
         credential.args = ["auth", "git-credential", "get"]
         credential.env = .Some(auth)
         return run_terminal(credential)
     }
-    let login = github_query(["api", "--hostname", target.host.clone(), "user", "--jq", ".login"], auth)
+    let login = github_query(gh, ["api", "--hostname", target.host.clone(), "user", "--jq", ".login"], auth)
     if login != target.login { return usage_error("ghx: could not verify ${target.login} on ${target.host}") }
-    let permission = github_query(["repo", "view", target.repo.clone(), "--json", "viewerPermission", "--jq", ".viewerPermission"], auth)
+    let permission = github_query(gh, ["repo", "view", target.repo.clone(), "--json", "viewerPermission", "--jq", ".viewerPermission"], auth)
     if permission.is_empty() { return usage_error("ghx: cannot read ${target.repo}") }
     if doctor || push {
         std.sys.Stdio.eprintln("${target.repo}: $login $permission")
@@ -137,10 +179,13 @@ fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, s
         cmd.args.push("$branch:$branch")
         return run_terminal(cmd)
     }
-    let cmd = std.sys.command("gh")
+    let cmd = std.sys.command(gh)
     auth.push("GH_REPO=${target.repo}")
     cmd.env = .Some(auth)
-    if args[1] == "repo" {
+    if !pr.is_empty() {
+        cmd.args = ["pr", "review", "--repo", target.repo.clone(), "--approve", "--", pr.clone()]
+        return run_terminal(cmd)
+    } else if args[1] == "repo" {
         cmd.args = ["repo", "view", target.repo.clone()]
     } else if args[2] == "create" || args[2] == "new" {
         let branch = run("git", ["symbolic-ref", "--quiet", "--short", "HEAD"]).trim().clone()
@@ -162,11 +207,39 @@ test "ghx only pushes the current branch to origin" {
     assert !ghx_push_allowed(["git", "push", "other"])
 }
 
-test "ghx maps exact hosts and owners, never folder names" {
-    assert github_target("git@github.com:louishuyng/dotfiles.git").is_some()
-    assert github_target("git@github.com-regask:regask/app.git").is_some()
-    assert github_target("https://omniyatgroup.ghe.com/omniyat-collection/app").is_some()
-    assert github_target("https://github.com.evil/louishuyng/app").is_none()
-    assert github_target("git@github.com:regask-other/app").is_none()
-    assert github_target("git@github.com-regask:louishuyng/app").is_none()
+fn approve_links(texts: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let links = words(std.text.join(texts, " "))
+    if links.is_empty() { return usage_error("Pass one or more GitHub pull request links.") }
+    let failed: u8 = 0
+    for link in links {
+        let parts = link.split("/")
+        if parts.len() != 7 || !link.starts_with("https://") || parts[4].ends_with(".git") || parts[5] != "pull" || parts[6].is_empty() || !all_digits(parts[6]) || parts[6].starts_with("0") {
+            print("❌ Invalid pull request link\n")
+            failed = 1
+            continue
+        }
+        let url = "https://${parts[2]}/${parts[3]}/${parts[4]}"
+        if ghx_run(["approve"], url, parts[6]) == 0 {
+            print("✅ Approved: $link\n")
+        } else {
+            print("❌ Failed: PR #${parts[6]}\n")
+            failed = 1
+        }
+    }
+    failed
+}
+
+test "ghx exact routes win and never cross hosts" {
+    let config = ghx_config("[accounts.a]\nhost = \"github.com\"\nuser = \"one\"\n[accounts.b]\nhost = \"github.com\"\nuser = \"two\"\ntoken_file = \"~/private\"\n[ssh]\n\"git@github.com-team/team\" = \"github.com\"\n[routes]\n\"github.com/team/*\" = \"a\"\n\"github.com/team/app\" = \"b\"\n\"example.ghe.com/team/*\" = \"a\"") ?? Map.new()
+    let first = github_target("git@github.com-team:team/app.git", config)
+    assert first.is_some()
+    if first is .Some(t) { assert t.login == "two" && t.token_file == "~/private" }
+    let mixed = github_target("https://github.com/Team/App", config)
+    assert mixed.is_some()
+    if mixed is .Some(t) { assert t.login == "two" }
+    assert github_target("https://github.com/team/other", config).is_some()
+    assert github_target("https://example.ghe.com/team/app", config).is_none()
+    assert github_target("https://github.com.evil/team/app", config).is_none()
+    assert github_target("git@github.com:team-other/app", config).is_none()
+    assert github_target("git@github.com-team:other/app", config).is_none()
 }
