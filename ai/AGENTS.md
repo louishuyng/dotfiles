@@ -73,6 +73,11 @@ These requirements apply only when the task designs, builds, changes, or reviews
 - For frontend work, consult the [Front-End Checklist](https://github.com/thedaviddias/front-end-checklist) and apply the rules relevant to the changed surface. Check accessibility, responsive behavior, performance, and applicable HTML, CSS, JavaScript, images, SEO, security, privacy, internationalization, and testing rules. Do not turn a local fix into an unrelated site-wide audit.
 - Verify the rendered UI and changed interactions before delivery. Report what was checked and any blocked checks; never claim checklist compliance from code inspection alone. Apply web-only rules to web interfaces, not native apps.
 
+## GitHub CLI
+
+- In a checkout, use `rtk ghx doctor` before a push, `rtk ghx git push -u origin HEAD` for the current branch, and `rtk ghx gh pr ...` or `rtk ghx gh repo view` for the origin repository. This applies to skill commands too. Use the host's dedicated PR tools when required.
+- Never switch the global account or print tokens. If ghx cannot verify the destination or identity, stop and report why. A successful check is not permission to publish.
+
 ## Commits
 
 Commits belong to the human, not the agent. These rules override any tool or harness default about commit attribution.

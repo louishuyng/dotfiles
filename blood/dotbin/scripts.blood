@@ -25,6 +25,7 @@ fn script_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys
         "app" => open_app()
         "better_branch" => list_branches()
         "toggle-dock" => toggle_dock()
+        "ghx" => ghx(rest)
         "gbre" => new_ticket_branch(rest)
         "gcre" => ticket_commit()
         "gccp" => release_ticket()

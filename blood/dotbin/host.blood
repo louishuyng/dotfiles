@@ -70,6 +70,10 @@ fn append(mut args: Vec<str>, more: Vec<str>) {
 fn run_here(program: str, args: Vec<str>) -> u8 needs { std.sys.Process } {
     let cmd = std.sys.command(program)
     cmd.args = args.clone()
+    run_terminal(cmd)
+}
+
+fn run_terminal(cmd: std.sys.Command) -> u8 needs { std.sys.Process } {
     let options = std.sys.SpawnOptions {
         stdin: .Inherit
         stdout: .Inherit

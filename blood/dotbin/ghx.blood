@@ -1,0 +1,151 @@
+namespace dotbin
+
+struct GithubTarget {
+    host: str
+    repo: str
+    login: str
+    ssh: str
+}
+
+const OMNI_HOST: str = "omniyatgroup.ghe.com"
+
+fn github_target(url: str) -> Option<GithubTarget> {
+    let parts = url.split("/")
+    let ssh = ""
+    let host = ""
+    let owner = ""
+    let name = ""
+    if parts.len() == 5 && url.starts_with("https://") {
+        host = parts[2].clone()
+        owner = parts[3].clone()
+        name = parts[4].clone()
+    } else if parts.len() == 2 {
+        let pair = parts[0].split(":")
+        if pair.len() != 2 { return .None }
+        ssh = pair[0].clone()
+        owner = pair[1].clone()
+        name = parts[1].clone()
+        host = match ssh {
+            "git@github.com" => "github.com"
+            "git@github.com-regask" => "github.com"
+            "omniyatgroup@omniyatgroup.ghe.com" => OMNI_HOST
+            "git@omniyatgroup.ghe.com" => OMNI_HOST
+            _ => return .None
+        }
+    } else { return .None }
+    if name.ends_with(".git") { name = name[..name.len() - 4].clone() }
+    if name.is_empty() || name == "." || name == ".." { return .None }
+    for c in name.chars() {
+        if !(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 45 || c == 46 || c == 95) {
+            return .None
+        }
+    }
+    let login = match "$host/$owner" {
+        "github.com/louishuyng" => "louishuyng"
+        "github.com/regask" => "louishuyng-regask"
+        "omniyatgroup.ghe.com/omniyat-collection" => "louis-consult"
+        "omniyatgroup.ghe.com/louis-consult" => "louis-consult"
+        _ => return .None
+    }
+    if ssh == "git@github.com-regask" && owner != "regask" { return .None }
+    .Some(GithubTarget { host, repo: "$host/$owner/$name", login, ssh })
+}
+
+fn github_query(args: Vec<str>, env: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = quiet_command("gh", args)
+    cmd.env = .Some(env.clone())
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return "" }
+    if exit_code(out.status) == 0 { out.stdout.trim().clone() } else { "" }
+}
+
+fn ghx_push_allowed(args: Vec<str>) -> bool {
+    let rest = args.view_of()[2..].to_vec()
+    let i = if rest.get_cloned(0) == .Some("-u") { 1 } else { 0 }
+    if rest.len() == i { return true }
+    rest[i] == "origin" && (rest.len() == i + 1 || rest.len() == i + 2 && rest[i + 1] == "HEAD")
+}
+
+fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let doctor = args.len() == 1 && args[0] == "doctor"
+    let push = args.len() >= 2 && args[0] == "git" && args[1] == "push"
+    let cli = args.len() >= 3 && args[0] == "gh" && (args[1] == "pr" || args[1] == "repo" && args[2] == "view")
+    if !doctor && !push && !cli { return usage_error("usage: ghx doctor | ghx gh pr ... | ghx gh repo view | ghx git push [-u] [origin [HEAD]]") }
+    if push && !ghx_push_allowed(args) {
+        return usage_error("ghx: only the current branch to origin is supported")
+    }
+    for arg in args {
+        if arg.starts_with("-R") || arg.starts_with("--repo") || arg.starts_with("https://") {
+            return usage_error("ghx: use the origin repository, not an override")
+        }
+    }
+    let (status, urls) = capture("git", ["remote", "get-url", "--push", "--all", "origin"])
+    if status != 0 || urls.trim().contains("\n") { return usage_error("ghx: expected one origin push URL") }
+    let target = match github_target(urls.trim().clone()) {
+        .Some(t) => t
+        .None => return usage_error("ghx: unrecognised origin host, owner or transport")
+    }
+    let env: Vec<str> = ["GH_HOST=${target.host}", "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0"]
+    let replaced: Vec<str> = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST", "GH_PROMPT_DISABLED", "GIT_TERMINAL_PROMPT"]
+    for entry in std.sys.Env.vars() {
+        if !replaced.contains(entry.0) {
+            env.push("${entry.0}=${entry.1}")
+        }
+    }
+    let token = if target.login == "louishuyng-regask" {
+        (read_file(home_path(".github_token")) ?? "").trim().clone()
+    } else {
+        github_query(["auth", "token", "--hostname", target.host.clone(), "--user", target.login.clone()], env)
+    }
+    if token.is_empty() || token.contains("\n") { return usage_error("ghx: missing credential for ${target.login}") }
+    let auth = env.clone()
+    auth.push("GH_TOKEN=$token")
+    let login = github_query(["api", "--hostname", target.host.clone(), "user", "--jq", ".login"], auth)
+    if login != target.login { return usage_error("ghx: could not verify ${target.login} on ${target.host}") }
+    let permission = github_query(["repo", "view", target.repo.clone(), "--json", "viewerPermission", "--jq", ".viewerPermission"], auth)
+    if permission.is_empty() { return usage_error("ghx: cannot read ${target.repo}") }
+    if doctor || push {
+        std.sys.Stdio.eprintln("${target.repo}: $login $permission")
+        if !target.ssh.is_empty() {
+            let (_, greeting) = capture_all("ssh", ["-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no", target.ssh.clone()], 10)
+            if !greeting.contains("Hi $login!") { return usage_error("ghx: SSH identity not verified for ${target.ssh}") }
+            std.sys.Stdio.eprintln("SSH: $login")
+        } else { std.sys.Stdio.eprintln("HTTPS: gh credential helper") }
+        let writable: Vec<str> = ["ADMIN", "MAINTAIN", "WRITE"]
+        if !writable.contains(permission) { return usage_error("ghx: no repository write access") }
+        if doctor { return 0 }
+        let branch = run("git", ["symbolic-ref", "--quiet", "HEAD"]).trim().clone()
+        if !branch.starts_with("refs/heads/") { return usage_error("ghx: detached HEAD") }
+        let cmd = std.sys.command("git")
+        cmd.args = ["push"]
+        if target.ssh.is_empty() {
+            cmd.args = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push"]
+            cmd.env = .Some(auth)
+        } else { cmd.env = .Some(env) }
+        if args.contains("-u") { cmd.args.push("-u") }
+        cmd.args.push("origin")
+        cmd.args.push("$branch:$branch")
+        return run_terminal(cmd)
+    }
+    let cmd = std.sys.command("gh")
+    auth.push("GH_REPO=${target.repo}")
+    cmd.env = .Some(auth)
+    cmd.args = args.view_of()[1..].to_vec()
+    run_terminal(cmd)
+}
+
+test "ghx only pushes the current branch to origin" {
+    assert ghx_push_allowed(["git", "push"])
+    assert ghx_push_allowed(["git", "push", "-u", "origin", "HEAD"])
+    assert !ghx_push_allowed(["git", "push", "--force"])
+    assert !ghx_push_allowed(["git", "push", "origin", "HEAD:main"])
+    assert !ghx_push_allowed(["git", "push", "other"])
+}
+
+test "ghx maps exact hosts and owners, never folder names" {
+    assert github_target("git@github.com:louishuyng/dotfiles.git").is_some()
+    assert github_target("git@github.com-regask:regask/app.git").is_some()
+    assert github_target("https://omniyatgroup.ghe.com/omniyat-collection/app").is_some()
+    assert github_target("https://github.com.evil/louishuyng/app").is_none()
+    assert github_target("git@github.com:regask-other/app").is_none()
+    assert github_target("git@github.com-regask:louishuyng/app").is_none()
+}
