@@ -67,9 +67,11 @@ fn ghx_push_allowed(args: Vec<str>) -> bool {
 
 fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let doctor = args.len() == 1 && args[0] == "doctor"
+    let helper = args.len() == 2 && args[0] == "credential"
+    if helper && args[1] != "get" { return 0 }
     let push = args.len() >= 2 && args[0] == "git" && args[1] == "push"
     let cli = args.len() >= 3 && args[0] == "gh" && (args[1] == "pr" || args[1] == "repo" && args[2] == "view")
-    if !doctor && !push && !cli { return usage_error("usage: ghx doctor | ghx gh pr ... | ghx gh repo view | ghx git push [-u] [origin [HEAD]]") }
+    if !helper && !doctor && !push && !cli { return usage_error("usage: ghx doctor | ghx gh pr ... | ghx gh repo view | ghx git push [-u] [origin [HEAD]]") }
     if push && !ghx_push_allowed(args) {
         return usage_error("ghx: only the current branch to origin is supported")
     }
@@ -87,7 +89,7 @@ fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, s
     let env: Vec<str> = ["GH_HOST=${target.host}", "GH_PROMPT_DISABLED=1", "GIT_TERMINAL_PROMPT=0"]
     let replaced: Vec<str> = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_REPO", "GH_HOST", "GH_PROMPT_DISABLED", "GIT_TERMINAL_PROMPT"]
     for entry in std.sys.Env.vars() {
-        if !replaced.contains(entry.0) {
+        if !replaced.contains(entry.0) && entry.0 != "GIT_SSH_COMMAND" && entry.0 != "GIT_SSH" {
             env.push("${entry.0}=${entry.1}")
         }
     }
@@ -99,6 +101,13 @@ fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, s
     if token.is_empty() || token.contains("\n") { return usage_error("ghx: missing credential for ${target.login}") }
     let auth = env.clone()
     auth.push("GH_TOKEN=$token")
+    if helper {
+        if !target.ssh.is_empty() { return 1 }
+        let credential = std.sys.command("gh")
+        credential.args = ["auth", "git-credential", "get"]
+        credential.env = .Some(auth)
+        return run_terminal(credential)
+    }
     let login = github_query(["api", "--hostname", target.host.clone(), "user", "--jq", ".login"], auth)
     if login != target.login { return usage_error("ghx: could not verify ${target.login} on ${target.host}") }
     let permission = github_query(["repo", "view", target.repo.clone(), "--json", "viewerPermission", "--jq", ".viewerPermission"], auth)
@@ -118,9 +127,11 @@ fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, s
         let cmd = std.sys.command("git")
         cmd.args = ["push"]
         if target.ssh.is_empty() {
-            cmd.args = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push"]
-            cmd.env = .Some(auth)
-        } else { cmd.env = .Some(env) }
+            cmd.args = ["-c", "credential.helper=", "-c", "credential.https://${target.host}.helper=!ghx credential", "push"]
+        } else {
+            env.push("GIT_SSH_COMMAND=ssh -oBatchMode=yes -oStrictHostKeyChecking=yes -oUpdateHostKeys=no")
+        }
+        cmd.env = .Some(env)
         if args.contains("-u") { cmd.args.push("-u") }
         cmd.args.push("origin")
         cmd.args.push("$branch:$branch")
@@ -129,7 +140,17 @@ fn ghx(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, s
     let cmd = std.sys.command("gh")
     auth.push("GH_REPO=${target.repo}")
     cmd.env = .Some(auth)
-    cmd.args = args.view_of()[1..].to_vec()
+    if args[1] == "repo" {
+        cmd.args = ["repo", "view", target.repo.clone()]
+    } else if args[2] == "create" || args[2] == "new" {
+        let branch = run("git", ["symbolic-ref", "--quiet", "--short", "HEAD"]).trim().clone()
+        if branch.is_empty() { return usage_error("ghx: detached HEAD") }
+        // An explicit head stops gh from offering to fork or push on its own.
+        cmd.args = ["pr", "create", "--head", branch]
+    } else {
+        cmd.args = ["pr", args[2].clone()]
+    }
+    for arg in args.view_of()[3..].to_vec() { cmd.args.push(arg.clone()) }
     run_terminal(cmd)
 }
 
