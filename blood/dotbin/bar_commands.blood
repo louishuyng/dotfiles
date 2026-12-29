@@ -3,7 +3,6 @@ namespace dotbin
 
 const COMMANDS_WIDTH: i64 = 400
 const COMMAND_VALUE: i64 = 112
-const NEW_AGENT_LINK: str = "raycast-agents://chats/new"
 const PALETTES: [str; 11] = ["blood", "venom", "vein", "bruise", "bone", "crt", "tron", "cyber", "hacker", "organs", "dusk"]
 const LOGOS: [str; 9] = ["mask", "pi", "spider", "skull", "hoodie", "loop", "dolphin", "laravel", "golang"]
 
@@ -33,7 +32,7 @@ fn command_rows(bar: Bar, view: str) -> Vec<PanelRow> needs { std.sys.Clock, std
     let rows: Vec<PanelRow> = [
         PanelRow { height: 6 }
         panel_title(bar, COMMANDS_WIDTH, "COMMANDS", "")
-        command_row(bar, "agent", "Raycast Agents", "new ↗", "logo agent")
+        command_row(bar, "agent", "OpenCode", "new ↗", "logo agent")
         command_row(bar, "git", "repos open in Rex", "show ›", "logo open git")
         command_row(bar, "disk", free, "clean ↗", "logo clean")
         command_row(bar, "awake", if awake { "on, lid closed too" } else { "off" }, if awake { "turn off" } else { "turn on" }, "logo awake")
@@ -80,8 +79,8 @@ fn press_command(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, st
             bar.store("logo.open", if again { "" } else { "$first\n" })
             show_commands(bar)
         }
-        "agent" => open_and_close(bar, [NEW_AGENT_LINK])
-        "clean" => open_and_close(bar, [CLEAN_LINK])
+        "agent" => open_and_close(bar, [agent_link(bar)])
+        "clean" => open_and_close(bar, [clean_link(bar)])
         "awake" => {
             toggle_lid(bar)
             show_commands(bar)

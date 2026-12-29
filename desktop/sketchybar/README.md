@@ -58,9 +58,9 @@ A framed word in a popup is a button, and so are ▶ and ■. Whatever deletes s
 | --- | --- |
 | Docker | ▶ and ■ start and stop a container or a whole Compose project. A click on a name opens its image and ports, with `restart`, `logs`, `shell`, the port in the browser, and `remove` for a stopped one. Stopping a `--rm` container deletes it, so that asks. With OrbStack off, `start` starts it |
 | Ports | `open` shows the port in the browser. `kill` asks the process to end, and `stop` stops the container behind a port |
-| System | `clean` opens a new thread in Raycast Agents that asks for the [clean-disk](../../ai/skills/clean-disk/SKILL.md) skill. The prompt is only filled in: Return sends it, in the project the app picks |
+| System | `clean` opens a new OpenCode desktop session on the dotfiles project with a prompt that asks for the [clean-disk](../../ai/skills/clean-disk/SKILL.md) skill. OpenCode asks to open the project first; the prompt is only filled in, and Return sends it |
 | Tailscale | `turn on` and `turn off` run `tailscale up` and `down` |
-| Logo | `new` opens a thread in Raycast Agents. `awake` keeps the Mac on, `looks` flips dark mode, and `palette` and `logo` write the choice to [config.sh](config.sh) and reload the bar |
+| Logo | `new` opens a new OpenCode desktop session on the dotfiles project. `awake` keeps the Mac on, `looks` flips dark mode, and `palette` and `logo` write the choice to [config.sh](config.sh) and reload the bar |
 | Logo, Git | The repositories open in Rex, with their branch and changes. A click on one shows its pull requests and worktrees, with `lazygit` and `GitHub` |
 | Workspace name | The apps on each workspace. A click on a name goes there, and `move here` sends the front window there |
 | Eye | `go` shows the agent in Rex. `answer` shows the end of a waiting agent's screen, with Return and Esc as buttons. The key is sent only while that screen is unchanged. `interrupt all` sends Esc to every working agent |

@@ -2,8 +2,17 @@
 namespace dotbin
 
 const DISK_CACHE_SECONDS: f64 = 60.0
-/// A new thread in Raycast Agents with the prompt written; Return sends it. The link takes no project.
-const CLEAN_LINK: str = "raycast-agents://chats/new?prompt=Use%20the%20clean-disk%20skill.%20List%20what%20can%20go%20with%20its%20size%2C%20and%20ask%20me%20before%20you%20delete%20anything."
+/// Already URL-encoded: OpenCode fills it in after its "Open project" check, and Return sends it.
+const CLEAN_PROMPT: str = "Use%20the%20clean-disk%20skill.%20List%20what%20can%20go%20with%20its%20size%2C%20and%20ask%20me%20before%20you%20delete%20anything."
+
+/// A new OpenCode desktop session on the dotfiles project.
+fn agent_link(bar: Bar) -> str {
+    "opencode://new-session?directory=${bar.home}/.dotfiles"
+}
+
+fn clean_link(bar: Bar) -> str {
+    "${agent_link(bar)}&prompt=$CLEAN_PROMPT"
+}
 
 /// Fewer ticks than this, a quarter of a second on 12 cores, say little; the last reading stands.
 const LEAST_TICKS: i64 = 300
@@ -156,7 +165,7 @@ fn draw_system_popup(bar: Bar, loads: Vec<PopupRow>, memory: Memory, pressure: i
         loads[0].clone()
         loads[1].clone()
         popup_row("mem", memory.text(), level_color(colors, pressure), "")
-        popup_row("ssd", if disk.is_empty() { "-" } else { disk }, level_color(colors, disk_level(disk_percent(disk))), "open ${shell_quote(CLEAN_LINK)}")
+        popup_row("ssd", if disk.is_empty() { "-" } else { disk }, level_color(colors, disk_level(disk_percent(disk))), "open ${shell_quote(clean_link(bar))}")
         popup_row("open", "Activity Monitor ↗", colors.text2, "open -a \"Activity Monitor\"")
     ]
     append_legend_title(mut rows)

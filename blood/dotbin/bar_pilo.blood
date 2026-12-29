@@ -171,7 +171,7 @@ fn press_agent(bar: Bar, verb: str, about: Vec<str>) needs { std.sys.Clock, std.
     let address = about.get_cloned(0) ?? ""
     match verb {
         "new" => {
-            open_and_close(bar, [NEW_AGENT_LINK])
+            open_and_close(bar, [agent_link(bar)])
             return
         }
         "go" => {
