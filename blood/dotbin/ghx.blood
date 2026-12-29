@@ -207,17 +207,40 @@ test "ghx only pushes the current branch to origin" {
     assert !ghx_push_allowed(["git", "push", "other"])
 }
 
+fn pr_links(text: str) -> Vec<str> {
+    let links: Vec<str> = []
+    let seen: Map<str, bool> = Map.new()
+    // Separate Markdown, chat links and lists without unwrapping a URL inside a query.
+    let message = text.clone()
+    for mark in ["(", ")", "[", "]", "<", ">", "|", "`", "\"", "'", ",", ";", "，", "。"] {
+        message = message.replace(mark, " ")
+    }
+    for word in words(message) {
+        if !word.starts_with("https://") { continue }
+        let end = std.num.min<u64>(word.find("?") ?? word.len(), word.find("#") ?? word.len())
+        let path = word[..end].clone()
+        let parts = path.split("/")
+        if parts.len() < 7 || (parts[2] != "github.com" && !parts[2].ends_with(".ghe.com")) ||
+            parts[3].is_empty() || parts[4].is_empty() || parts[4].ends_with(".git") ||
+            (parts[5] != "pull" && parts[5] != "pullrequest") { continue }
+        let number = parts[6].clone()
+        if number.ends_with(".") || number.ends_with("!") { number = number[..number.len() - 1].clone() }
+        if number.is_empty() || !all_digits(number) || number.starts_with("0") { continue }
+        let link = "https://${parts[2]}/${parts[3]}/${parts[4]}/pull/$number"
+        let key = std.text.lower(link)
+        if seen.contains(key) { continue }
+        seen.insert(key, true)
+        links.push(link)
+    }
+    links
+}
+
 fn approve_links(texts: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let links = words(std.text.join(texts, " "))
+    let links = pr_links(std.text.join(texts, " "))
     if links.is_empty() { return usage_error("Pass one or more GitHub pull request links.") }
     let failed: u8 = 0
     for link in links {
         let parts = link.split("/")
-        if parts.len() != 7 || !link.starts_with("https://") || parts[4].ends_with(".git") || parts[5] != "pull" || parts[6].is_empty() || !all_digits(parts[6]) || parts[6].starts_with("0") {
-            print("❌ Invalid pull request link\n")
-            failed = 1
-            continue
-        }
         let url = "https://${parts[2]}/${parts[3]}/${parts[4]}"
         if ghx_run(["approve"], url, parts[6]) == 0 {
             print("✅ Approved: $link\n")
@@ -227,6 +250,14 @@ fn approve_links(texts: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         }
     }
     failed
+}
+
+test "approval links ignore prose and duplicates but keep different repositories" {
+    let links = pr_links("See <https://github.com/team/app/pullrequest/123/changes|PR>, https://github.com/team/App/pull/123#issuecomment-5 and https://github.com/team/tools/pull/123.")
+    assert links.len() == 2
+    assert links[0] == "https://github.com/team/app/pull/123"
+    assert links[1] == "https://github.com/team/tools/pull/123"
+    assert pr_links("https://github.com/team/app/pull/01 https://github.com/team/app/pull/3abc https://example.com/?to=https://github.com/team/app/pull/4").is_empty()
 }
 
 test "ghx exact routes win and never cross hosts" {

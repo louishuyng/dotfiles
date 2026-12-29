@@ -1,6 +1,7 @@
 package dotbin
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,6 +82,31 @@ user = "two"
 	equal(t, status, 1)
 	contains(t, m.calls(), "gh pr review --repo github.com/team/app --approve -- 1", "gh pr review --repo example.ghe.com/team/app --approve -- 3")
 	contains(t, out, "✅ Approved: https://github.com/team/app/pull/1", "❌ Failed: PR #2", "✅ Approved: https://example.ghe.com/team/app/pull/3")
+
+	for _, fail := range []bool{false, true} {
+		m = newMachine(t)
+		m.write(".config/ghx/config.toml", config)
+		m.answers("gh auth", t.Name())
+		m.answers("gh api", "one")
+		m.answers("gh repo", "WRITE")
+		want := 0
+		if fail {
+			m.failing = "review --repo github.com/team/app --approve -- 5"
+			want = 1
+		}
+		message := strings.Repeat("Nhờ review giúp ", 300) + "https://example.org/team/app/pull/99\n"
+		for i := 1; i <= 10; i++ {
+			message += fmt.Sprintf("• [PR %d](https://github.com/team/app/pull/%d/changes?tab=files)\n", i, i)
+		}
+		message += "<https://github.com/team/app/pull/1|duplicate> https://github.com/team/app/issues/20"
+		_, status := m.script("raycast/approve-prs.sh", message)
+		equal(t, status, want)
+		calls := m.calls()
+		equal(t, strings.Count(calls, "gh pr review "), 10)
+		for i := 1; i <= 10; i++ {
+			equal(t, strings.Count(calls, fmt.Sprintf("gh pr review --repo github.com/team/app --approve -- %d\n", i)), 1)
+		}
+	}
 
 	m = newMachine(t)
 	m.write(".config/ghx/config.toml", strings.Replace(config, "[routes]", "[accounts.project]\nhost = \"github.com\"\nuser = \"project\"\ntoken_file = \"~/project-token\"\n[routes]\n\"github.com/team/app\" = \"project\"", 1))

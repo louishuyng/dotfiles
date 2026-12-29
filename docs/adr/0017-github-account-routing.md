@@ -4,7 +4,7 @@ Agents can inherit a read-only token without running Fish. Folder rules also mis
 
 Run `ghx doctor` inside the checkout. It checks the single origin push URL, API login, repository role and, for SSH, the greeting from the configured host. It does not push or check branch protection. HTTPS pushes use gh as the credential helper for that invocation. SSH pushes keep their existing keys.
 
-Muỗi and Raycast launch the same [Approve PRs command](../../raycast/approve-prs.sh). Like `ghx approve URL...`, it selects the account for each canonical HTTPS pull request URL, not the current folder. Each link sends a real review. A rejected link does not stop later links. A failed batch returns a nonzero status.
+Muỗi and Raycast launch the same [Approve PRs command](../../raycast/approve-prs.sh). Like `ghx approve URL...`, it accepts a message containing multiple HTTPS pull request links. It ignores prose and unrelated links, strips suffixes such as `/changes`, and sends one real review per distinct PR in order. Each PR uses its repository’s account, not the current folder. A failed review does not stop later reviews. A failed batch or a message with no PR links returns a nonzero status.
 
 The git bootstrap task links `tools/ghx` at `~/.config/ghx`. On first setup, copy [config.example.toml](../../tools/ghx/config.example.toml) to `~/.config/ghx/config.toml` and edit that ignored file. Keep organization names, SSH aliases and account names there. Use one double-quoted value per line and whole-line comments. Exact repository routes take priority over `host/owner/*`, then `host/*/*`. Owner and repository routes ignore case. SSH aliases match exactly. A missing token file or wrong login stops that operation without trying another account.
 
