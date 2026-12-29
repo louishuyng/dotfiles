@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.12.0",
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
   "packages": [
@@ -75,7 +75,7 @@
   ],
   "deviceId": "261cb968-c855-404e-a730-559c707eeb2c",
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-open-tui\",\"scope\":\"user\"}": "0.4.6"
+    "{\"source\":\"npm:pi-open-tui\",\"scope\":\"user\"}": "0.5.2"
   },
   "defaultTools": [
     "+codemode"
