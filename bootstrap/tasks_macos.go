@@ -44,6 +44,7 @@ func appsTask(s *setup) {
 	s.appCask("Notion", "notion")
 	s.appCask("Inkdrop", "inkdrop")
 	s.appCask("Figma", "figma")
+	s.appCask("Hex", "anomalyco/tap/hex")
 }
 
 func macosTask(s *setup) {
