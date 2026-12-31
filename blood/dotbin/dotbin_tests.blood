@@ -6,7 +6,7 @@ fn json(text: str) -> std.json.Value {
 
 test "text widths: ascii, Hangul, emoji, combining accents" {
     assert text_width("") == 0
-    assert text_width("abc") == 22
+    assert text_width("abc") == 23
     assert text_width("한국") == 21
     assert text_width("😀") == 16
     assert text_width("e\u{301}") == 8

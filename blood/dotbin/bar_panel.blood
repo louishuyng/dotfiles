@@ -110,7 +110,7 @@ fn button_image(bar: Bar, text: str) -> str needs { std.sys.Fs, std.sys.Process 
 }
 
 /// Shows `rows` in `parent`'s popup. Items are only ever added: rows that are not needed are hidden,
-/// so the popup never flickers while it is open.
+/// and rows that have not changed are left alone, because SketchyBar redraws a few items in each frame.
 fn draw_panel(bar: Bar, parent: str, width: i64, rows: Vec<PanelRow>) needs { std.sys.Fs, std.sys.Process } {
     if bar.booting {
         return
@@ -125,18 +125,23 @@ fn draw_panel(bar: Bar, parent: str, width: i64, rows: Vec<PanelRow>) needs { st
         properties.push(look)
     }
     let drawn = std.text.join(lines, "\n")
-    if items.len() >= rows.len() && bar.cached("popup.$parent") == drawn {
+    let before = bar.cached("popup.$parent")
+    if items.len() >= rows.len() && before == drawn {
         return
     }
+    let old = if before.is_empty() { [] } else { before.split("\n") }
     draw_pictures(bar, wanted)
     let args: Vec<str> = []
     for i in items.len()..std.num.max(rows.len(), items.len()) {
         append(mut args, ["--add", "item", "$parent.p.$i", "popup.$parent"])
     }
     for i in 0..rows.len() {
-        set(mut args, "$parent.p.$i", properties[i])
+        if i >= items.len() || old.get_cloned(i) != .Some(lines[i].clone()) {
+            set(mut args, "$parent.p.$i", properties[i])
+        }
     }
-    for i in rows.len()..std.num.max(rows.len(), items.len()) {
+    // Rows of the last panel; those after them are hidden already.
+    for i in rows.len()..std.num.max(rows.len(), std.num.min(old.len(), items.len())) {
         set(mut args, "$parent.p.$i", ["drawing=off"])
     }
     let _ = sketchybar(args)

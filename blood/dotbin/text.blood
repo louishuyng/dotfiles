@@ -2,7 +2,8 @@
 namespace dotbin
 
 const ELLIPSIS: str = "…"
-const CELL_WIDTH: f64 = 7.2
+/// SF Mono's advance is 1266 of 2048 units.
+const CELL_WIDTH: f64 = 7.418
 
 fn in_table(table: [(u32, u32)], c: u32) -> bool {
     let low: u64 = 0
@@ -51,6 +52,22 @@ fn points(text: str) -> f64 {
 
 fn text_width(text: str) -> i64 {
     (points(text) + 0.999).to_i64()
+}
+
+/// How many cells of a popup's text come closest to `width` points.
+fn cells_in(width: i64) -> i64 {
+    (width.to_f64() / CELL_WIDTH + 0.5).to_i64()
+}
+
+/// The size of the text on the bar; that in its popups is 12.
+const BAR_TEXT: f64 = 12.5
+
+fn bar_text_width(text: str) -> i64 {
+    (points(text) * BAR_TEXT / 12.0 + 0.999).to_i64()
+}
+
+fn fit_bar(text: str, max: f64) -> str {
+    fit(text, max * 12.0 / BAR_TEXT)
 }
 
 /// `text` cut to `max` points, ending in "…" when something was cut.

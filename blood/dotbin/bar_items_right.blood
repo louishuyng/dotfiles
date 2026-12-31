@@ -4,29 +4,29 @@ namespace dotbin
 
 const FRAME_HEIGHT: i64 = 33
 
-fn add_right_items(mut args: Vec<str>, bar: Bar) {
+fn add_right_items(mut args: Vec<str>, bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
     add_item(mut args, "clock", "right", [
-        "padding_left=$DIVIDER_GAP", "padding_right=$DIVIDER_GAP", "popup.align=right", runs(bar, "clock-tick"), on_click(bar, "popup clock"),
+        "padding_left=$DIVIDER_GAP", "padding_right=${GAP - 2}", "label.padding_right=2", "popup.align=right", runs(bar, "clock-tick"), on_click(bar, "popup clock"),
     ])
-    // The date is the icon's text, beside the hourglass.
-    set(mut args, "clock", icon_picture(0, HOURGLASS, 0))
-    append(mut args, ["icon.width=dynamic", "icon.padding_left=${HOURGLASS.points + TEXT_GAP}", "icon.padding_right=8"])
+    // The date is the icon's text, beside the clock.
+    set(mut args, "clock", icon_picture(0, DAY_RING, 0))
+    append(mut args, ["icon.width=dynamic", "icon.padding_left=${DAY_RING.points + TEXT_GAP}", "icon.padding_right=8", "icon.y_offset=1", show_icon(bar, "clock", day_file(bar, day_step(local_text("%H"))))])
     subscribe(mut args, "clock", ["system_woke"])
     add_item(mut args, "clock.cal", "right", ["drawing=off", "updates=on", "update_freq=300", runs(bar, "clock")])
     subscribe(mut args, "clock.cal", ["system_woke"])
-    add_picture(mut args, "wifi", "right", icon_picture(0, TOWER, TEXT_GAP), [
-        "padding_left=24", "padding_right=$DIVIDER_GAP", "update_freq=60", "popup.align=right",
+    add_picture(mut args, "wifi", "right", icon_picture(0, WIFI, 0), [
+        "label.drawing=off", "padding_left=24", "padding_right=$DIVIDER_GAP", "update_freq=60", "popup.align=right",
         runs(bar, "wifi"), on_click(bar, "open-wifi"),
     ])
     subscribe(mut args, "wifi", ["wifi_change", "system_woke"])
-    add_picture(mut args, "bat", "right", icon_picture(0, SYRINGE, 0), [
+    add_picture(mut args, "bat", "right", icon_picture(0, BATTERY, 0), [
         "label.drawing=off", "update_freq=120", "popup.align=left", runs(bar, "bat"), on_click(bar, "popup bat"),
     ])
     subscribe(mut args, "bat", ["power_source_change", "system_woke"])
     let agents = on_click(bar, "popup agent")
-    for (name, frame, padding) in [("agent.grok", DISC_MARK, 24i64), ("agent.codex", MARK, GAP), ("agent.claude", MARK, GAP)] {
-        add_picture(mut args, name, "right", icon_picture(0, frame, TEXT_GAP), ["label=—", "label.color=${colors.text3}", "padding_right=$padding", agents.clone()])
+    for (brand, padding) in [("grok", 24i64), ("codex", GAP), ("claude", GAP)] {
+        add_picture(mut args, "agent.$brand", "right", icon_picture(0, mark_frame(brand), TEXT_GAP), ["label=—", "label.color=${colors.text3}", "padding_right=$padding", agents.clone()])
     }
     add_item(mut args, "agent", "right", [
         "icon=agent", "icon.padding_right=8", "label.drawing=off", "update_freq=60", "popup.align=left", runs(bar, "agents"), agents,
@@ -34,22 +34,22 @@ fn add_right_items(mut args: Vec<str>, bar: Bar) {
     add_spacer(mut args, "agent.gap", "right", 11)
 }
 
-/// Tailscale, ports, the heart, pilo, Docker, CI and the settings, outside the right island.
+/// Tailscale, ports, the machine, pilo, Docker, CI and the settings, outside the right island.
 fn add_tool_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
     let colors = bar.theme
     add_spacer(mut args, "isl.gap", "right", 5)
-    add_picture_item(mut args, bar, "ts", CHAIN, DIVIDER_GAP - 1, ["update_freq=120", runs(bar, "ts")])
+    add_picture_item(mut args, bar, "ts", DOTS, DIVIDER_GAP - 1, ["update_freq=120", runs(bar, "ts")])
     subscribe(mut args, "ts", ["system_woke", "mouse.entered"])
-    add_picture_item(mut args, bar, "ports", ANCHOR, GAP, ["update_freq=30", "updates=on", runs(bar, "ports")])
+    add_picture_item(mut args, bar, "ports", SERVERS, GAP, ["update_freq=30", "updates=on", runs(bar, "ports")])
     add_spacer(mut args, "apps.pad", "right", 11)
-    add_circle(mut args, bar, layout, "cpu", HEART, ["update_freq=5", runs(bar, "system")], ["power_source_change", "volume_change", "system_woke", "mouse.entered"])
-    add_circle(mut args, bar, layout, "pilo", EYE, ["update_freq=30", "updates=on", "drawing=off", runs(bar, "pilo")], ["agent_status_change", "system_woke"])
+    add_circle(mut args, bar, layout, "cpu", CHIP, ["update_freq=5", runs(bar, "system")], ["power_source_change", "volume_change", "system_woke", "mouse.entered"])
+    add_circle(mut args, bar, layout, "pilo", TERMINAL, ["update_freq=30", "updates=on", "drawing=off", runs(bar, "pilo")], ["agent_status_change", "system_woke"])
     set(mut args, "pilo.ul", ["drawing=off"])
     // Each has a gap that its own cell shows and hides.
     add_spacer(mut args, "docker.gap", "right", 5)
     set(mut args, "docker.gap", ["drawing=off"])
-    add_picture(mut args, "docker", "right", icon_picture(0, WHALE, TEXT_GAP), [
-        "padding_right=$DIVIDER_GAP", "drawing=off", "update_freq=30", "updates=on", "popup.align=left",
+    add_picture(mut args, "docker", "right", icon_picture(0, BOX, TEXT_GAP), [
+        "padding_right=${GAP - 1}", "drawing=off", "update_freq=30", "updates=on", "popup.align=left",
         runs(bar, "docker"), on_click(bar, "popup docker"),
     ])
     add_spacer(mut args, "ci.gap", "right", 5)
@@ -79,8 +79,7 @@ fn add_picture_item(mut args: Vec<str>, bar: Bar, name: str, frame: Frame, paddi
     append(mut args, more)
 }
 
-/// A round picture and NAME.ul, its underline and popup parent. The underline is added after the
-/// circle to be drawn over it, and overlaps its bottom.
+/// A round picture and NAME.ul, the popup's parent, which is added after the circle to lie over it.
 fn add_circle(mut args: Vec<str>, bar: Bar, layout: BarLayout, name: str, frame: Frame, more: Vec<str>, events: Vec<str>) {
     let click = on_click(bar, "popup $name.ul")
     // The flat bar has no frame, but its badge may reach past the icon.
@@ -105,14 +104,9 @@ fn add_bracket(mut args: Vec<str>, name: str, members: Vec<str>, properties: Vec
     set(mut args, name, properties)
 }
 
-/// Properties of the line under the cell whose popup is open; opening one gives it its strip of tape.
-fn underline(offset: i64) -> Vec<str> {
-    ["background.drawing=off", "background.color=$CLEAR", "background.height=3", "background.y_offset=$offset", "background.image.y_offset=$offset"]
-}
-
 fn add_brackets(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
     let colors = bar.theme
-    append(mut args, ["--default", "y_offset=0"])
+    append(mut args, ["--default", "y_offset=0", "label.y_offset=0", "icon.font=$BAR_FONT:Regular:12.0", "label.font=$BAR_FONT:Regular:12.0"])
     // Clear rather than off in the flat style: a bracket without a background stops tracking its size, which the media island is measured from.
     let island: Vec<str> = if layout.flat {
         ["background.drawing=on", "background.color=$CLEAR", "background.border_width=0", "background.height=${layout.height}"]
@@ -123,19 +117,13 @@ fn add_brackets(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
         ]
     }
     // Without the names, whose cells take no room: a bracket adds up its members.
-    add_bracket(mut args, "island.left", ["wordmark.gap", "wordmark.cursor", "app.padl", "front_app.gap", "cwd", "git", "cal", "sep.app"], island.clone())
+    add_bracket(mut args, "island.left", ["wordmark.gap", "app.padl", "front_app.gap", "cwd", "git", "cal", "sep.app"], island.clone())
     add_bracket(mut args, "island.right", [
         "agent.gap", "agent", "agent.claude", "agent.codex", "agent.grok", "bat", "wifi", "clock",
     ], island.clone())
     add_bracket(mut args, "island.media", [
         "media", "media.disc", "media.prev", "media.play", "media.next", "vol.sep", "vol", "vol.gauge", "vol.pad",
     ], island)
-    for item in ["logo", "wordmark", "clock", "wifi", "bat", "agent.claude", "agent.codex", "agent.grok", "docker", "ci", "media", "vol.ul", "cal", "front_app"] {
-        set(mut args, item, underline(2 - layout.height / 2))
-    }
-    for (item, offset) in [("ports", -13i64), ("ts", -13), ("cpu.ul", -12), ("pilo.ul", -12)] {
-        set(mut args, item, underline(offset))
-    }
 }
 
 /// Without the frames the pictures sit on the text line, and tags become icons or go.
@@ -145,28 +133,48 @@ fn flatten_items(mut args: Vec<str>, bar: Bar) {
     }
     set(mut args, "settings", ["drawing=off"])
     set(mut args, "agent", ["icon.drawing=off"])
-    set(mut args, "app.padl", ["width=$DIVIDER_GAP"])
+    // The name's own room already ends a gap after it, because its left padding shrinks here.
+    set(mut args, "app.padl", ["width=0"])
     set(mut args, "wordmark", ["label.padding_left=6"])
     set(mut args, "apps.pad", ["width=0"])
 }
 
-/// Full-height lines between the groups of the flat bar, with the same room on each side.
-fn add_dividers(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.sys.Fs } {
-    let line = divider(bar, layout.height)
-    let before = "padding_left=$DIVIDER_GAP"
+/// The groups of the flat bar, from the left: what runs here, the agents, the machine and its network, and the clock.
+/// The order is from right to left, as SketchyBar keeps it. Each group starts at the rule on its left.
+const FLAT_ORDER: [str; 18] = [
+    "clock", "sep.clock",
+    "wifi", "ts", "bat", "cpu", "cpu.ul", "sep.machine",
+    "agent.grok", "agent.codex", "agent.claude", "agent", "pilo", "pilo.ul", "sep.agents",
+    "ports", "docker.gap", "docker",
+]
+
+fn add_dividers(mut args: Vec<str>, bar: Bar) needs { std.sys.Fs } {
     let after = "padding_right=$DIVIDER_GAP"
-    add_item(mut args, "sep.space", "left", line.clone())
-    append(mut args, [after.clone(), "--move", "sep.space", "after", "app.padl"])
-    set(mut args, "docker.gap", line.clone())
-    append(mut args, ["width=dynamic", after.clone()])
-    add_item(mut args, "sep.tools", "right", line.clone())
-    append(mut args, ["--move", "sep.tools", "after", "agent.gap", "--set", "isl.gap", "width=1", "--set", "agent.gap", "width=$DIVIDER_GAP"])
-    add_item(mut args, "sep.agents", "right", line.clone())
-    append(mut args, [after.clone(), "--move", "sep.agents", "before", "agent.grok", "--set", "agent.grok", after])
-    add_item(mut args, "sep.bat", "right", line.clone())
-    append(mut args, [before.clone(), "--move", "sep.bat", "after", "wifi", "--set", "wifi", before])
-    add_item(mut args, "sep.clock", "right", line)
-    append(mut args, ["--move", "sep.clock", "after", "clock"])
+    add_item(mut args, "sep.space", "left", slash(bar))
+    append(mut args, ["padding_right=${SLASH_GAP - APP_MARGIN}", "--move", "sep.space", "after", "app.padl"])
+    for name in ["sep.clock", "sep.machine", "sep.agents"] {
+        add_item(mut args, name, "right", divider(bar))
+    }
+    for name in ["sep.machine", "sep.agents", "wifi", "agent.grok", "ports"] {
+        set(mut args, name, [after.clone()])
+    }
+    for name in ["ts", "bat"] {
+        set(mut args, name, ["padding_right=$GAP"])
+    }
+    set(mut args, "wifi", ["padding_left=0"])
+    set(mut args, "docker.gap", ["width=1"])
+    // So near the screen's right edge that a popup has to open to the left.
+    for name in ["cpu.ul", "bat", "ts"] {
+        set(mut args, name, ["popup.align=right"])
+    }
+    // Room that only the framed groups need.
+    for name in ["isl.gap", "agent.gap"] {
+        set(mut args, name, ["drawing=off"])
+    }
+    args.push("--reorder")
+    for name in FLAT_ORDER {
+        args.push(name.clone())
+    }
 }
 
 /// Rounded frames of the small groups.
@@ -189,7 +197,7 @@ fn add_popup_frames(mut args: Vec<str>, bar: Bar) {
     for parent in POPUP_PARENTS {
         // The height is only a minimum: each row brings its own.
         set(mut args, parent, [
-            "popup.height=1", "popup.y_offset=2", "popup.background.drawing=on", "popup.blur_radius=${bar.number("POPUP_BLUR", 0)}",
+            "popup.height=1", "popup.y_offset=$POPUP_GAP", "popup.background.drawing=on", "popup.blur_radius=${bar.number("POPUP_BLUR", 0)}",
             "popup.background.color=$color", "popup.background.border_color=${bar.theme.line}",
             "popup.background.border_width=1", "popup.background.corner_radius=0",
         ])

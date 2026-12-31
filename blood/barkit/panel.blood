@@ -24,12 +24,12 @@ fn start_image(fields: Vec<str>) -> Option<PanelImage> needs { Foundation, Canva
     .Some(PanelImage { bitmap: bitmap, path: fields.get_cloned(1) ?? "", height: height })
 }
 
-/// JetBrains Mono at `points`, drawn at 2x.
+/// SF Mono at `points`, drawn at 2x.
 fn panel_font(points: f64, bold: bool) -> Obj needs { Foundation, TextDrawing } {
     if !bold {
         return bar_font(points, false)
     }
-    TextDrawing.font(TextDrawing.font_class(), string("JetBrainsMono-Bold"), points * 2.0) ?? bar_font(points, false)
+    TextDrawing.font(TextDrawing.font_class(), string("LigaSFMonoNerdFont-Bold"), points * 2.0) ?? bar_font(points, false)
 }
 
 /// `panel`: draws what stdin lists, in points from the top left and with tabs between the fields:

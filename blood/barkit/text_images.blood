@@ -22,10 +22,10 @@ extern service TextDrawing {
     fn crop(image: Obj, move area: objc.CgRect) -> Option<Obj> = "CGImageCreateWithImageInRect"
 }
 
-/// JetBrains Mono at `points`, drawn at 2x; SF Mono when asked for or when it is not installed.
+/// The bar's SF Mono at `points`, drawn at 2x; the system's own when asked for or when it is not installed.
 fn bar_font(points: f64, system: bool) -> Obj needs { Foundation, TextDrawing } {
     let class = TextDrawing.font_class()
-    let named: Option<Obj> = if system { .None } else { TextDrawing.font(class, string("JetBrains Mono"), points * 2.0) }
+    let named: Option<Obj> = if system { .None } else { TextDrawing.font(class, string("LigaSFMonoNerdFont-Regular"), points * 2.0) }
     named ?? TextDrawing.system_font(class, points * 2.0, 0.0)
 }
 

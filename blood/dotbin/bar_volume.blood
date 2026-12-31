@@ -31,8 +31,8 @@ fn has_slider() -> bool needs { std.sys.Process } {
 fn draw_volume(bar: Bar, volume: Volume) needs { std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
     let args: Vec<str> = []
-    set_reel(mut args, bar, "vol", speaker_reel(bar, volume.level, volume.muted))
-    set_reel(mut args, bar, "vol.gauge", gauge_reel(bar, volume.level, volume.muted))
+    set_icon(mut args, bar, "vol", speaker_file(bar, volume.level, volume.muted))
+    set_icon(mut args, bar, "vol.gauge", slider_file(bar, volume.level, volume.muted))
     if has_slider() {
         let color = if volume.muted { colors.text3 } else { colors.text }
         let text = if volume.muted { "off" } else { "${volume.level}%" }
@@ -72,7 +72,7 @@ fn parse_outputs(connected: str, paired: str) -> Vec<Output> {
 /// `name` with a ✓ pushed to the right end of the value cell.
 fn checked_name(name: str) -> str {
     let shown = fit(name, (VOLUME_CELL - 14).to_f64())
-    let spaces = std.num.max(((VOLUME_CELL - text_width(shown) - 7) * 10 + 36) / 72, 1)
+    let spaces = std.num.max(cells_in(VOLUME_CELL - text_width(shown) - 7), 1)
     "$shown${std.text.repeat(" ", spaces.to_u64())}✓"
 }
 

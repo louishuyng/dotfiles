@@ -1,10 +1,10 @@
-/// The palettes of the bar's icons. A palette gives each icon the pigment printed where the engraving
-/// has blood. Gold for watch and red for act stay the same in all of them.
+/// The palettes of the bar's icons. A palette gives each icon the colour of what it shows. Gold for watch and red for
+/// act stay the same in all of them.
 namespace dotbin
 
 const BLOOD: str = "0xffdc1f3a"
 
-/// The pigment of `icon`, the first word of its frames' names. An unknown palette is blood.
+/// The pigment of `icon`, the first word of its pictures' names. An unknown palette is blood.
 fn pigment(palette: str, icon: str) -> str {
     match palette {
         "venom" => "0xff74b83c"
@@ -17,6 +17,7 @@ fn pigment(palette: str, icon: str) -> str {
         "dusk" => dusk_pigment(icon)
         "cyber" => cyber_pigment(icon)
         "hacker" => hacker_pigment(icon)
+        "vercel" => vercel_pigment(icon)
         _ => BLOOD
     }
 }
@@ -24,14 +25,14 @@ fn pigment(palette: str, icon: str) -> str {
 /// Every icon has its own colour, near to what it shows.
 fn organ_pigment(icon: str) -> str {
     match icon {
-        "cassette" | "play" | "pause" => "0xffa866dc"
-        "speaker" | "gauge" | "chain" => "0xff3fb8a4"
-        "whale" | "tower" => "0xff3f8edc"
-        "eye" | "syringe" => "0xff7ab83c"
-        "anchor" | "claude" => "0xffe07a3c"
+        "disc" => "0xffa866dc"
+        "speaker" | "slider" | "dots" => "0xff3fb8a4"
+        "box" | "wifi" => "0xff3f8edc"
+        "terminal" | "battery" => "0xff7ab83c"
+        "servers" | "claude" => "0xffe07a3c"
         "codex" => "0xff34b487"
         "grok" => "0xff7c86ea"
-        "hourglass" => "0xffdca23c"
+        "clock" => "0xffdca23c"
         _ => BLOOD
     }
 }
@@ -39,20 +40,19 @@ fn organ_pigment(icon: str) -> str {
 /// A sunset from the left end of the bar to the right one.
 fn dusk_pigment(icon: str) -> str {
     match icon {
-        "spider" | "pi" | "mask" | "cursor" => "0xffe0862c"
-        "cassette" | "play" | "pause" => "0xffe46c34"
-        "speaker" | "gauge" => "0xffe45440"
-        "whale" => "0xffe04460"
-        "eye" => "0xffdc4682"
-        "heart" => "0xffcc4c9e"
-        "anchor" => "0xffb854b6"
-        "chain" => "0xffa45ccc"
+        "disc" => "0xffe46c34"
+        "speaker" | "slider" => "0xffe45440"
+        "box" => "0xffe04460"
+        "terminal" => "0xffdc4682"
+        "chip" => "0xffcc4c9e"
+        "servers" => "0xffb854b6"
+        "dots" => "0xffa45ccc"
         "claude" => "0xff9066dc"
         "codex" => "0xff7a72e4"
         "grok" => "0xff667ee6"
-        "syringe" => "0xff528ce4"
-        "tower" => "0xff409edc"
-        "hourglass" => "0xff38b0cc"
+        "battery" => "0xff528ce4"
+        "wifi" => "0xff409edc"
+        "clock" => "0xff38b0cc"
         _ => "0xffdc4682"
     }
 }
@@ -60,20 +60,34 @@ fn dusk_pigment(icon: str) -> str {
 /// Neon signs: pink, cyan and lime, never the same colour side by side.
 fn cyber_pigment(icon: str) -> str {
     match icon {
-        "cursor" | "speaker" | "gauge" | "whale" | "anchor" | "codex" | "tower" => "0xff20d6ee"
-        "chain" | "grok" | "syringe" => "0xffc4f02c"
+        "speaker" | "slider" | "box" | "servers" | "codex" | "wifi" => "0xff20d6ee"
+        "dots" | "grok" | "battery" => "0xffc4f02c"
         _ => "0xffff3d94"
     }
 }
 
-/// Terminal green leads, on the cursor and the agents; the rest are the other colours of a terminal.
+/// Terminal green leads, on the agents; the rest are the other colours of a terminal.
 fn hacker_pigment(icon: str) -> str {
     match icon {
-        "pi" | "mask" | "cassette" | "play" | "pause" | "heart" => "0xffff4fa0"
-        "speaker" | "gauge" | "chain" | "tower" => "0xff22d4ee"
-        "whale" => "0xff4a94ff"
-        "anchor" | "claude" => "0xffff9a1f"
-        "grok" | "hourglass" => "0xffa674ff"
+        "disc" | "chip" => "0xffff4fa0"
+        "speaker" | "slider" | "dots" | "wifi" => "0xff22d4ee"
+        "box" => "0xff4a94ff"
+        "servers" | "claude" => "0xffff9a1f"
+        "grok" | "clock" => "0xffa674ff"
         _ => "0xff35e070"
+    }
+}
+
+/// Muted colours of one lightness, so no icon is louder than the next.
+fn vercel_pigment(icon: str) -> str {
+    match icon {
+        "terminal" | "battery" => "0xffa2c086"
+        "box" | "wifi" => "0xff97b5eb"
+        "servers" | "speaker" | "slider" => "0xff7dbfd7"
+        "dots" => "0xff7bc4ba"
+        "chip" => "0xffd7aa83"
+        "clock" | "disc" => "0xffb8aae5"
+        "claude" => "0xffc98d74"
+        _ => "0xffd4d4d4"
     }
 }

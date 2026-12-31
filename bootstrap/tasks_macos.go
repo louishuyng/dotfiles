@@ -1,7 +1,7 @@
 package main
 
 func desktopTask(s *setup) {
-	s.casks("anomalyco/tap/spaceman", "sf-symbols", "font-jetbrains-mono", "font-jetbrains-mono-nerd-font")
+	s.casks("anomalyco/tap/spaceman", "sf-symbols", "font-sf-mono-nerd-font-ligaturized", "font-jetbrains-mono-nerd-font")
 	s.appCask("Raycast", "raycast")
 	s.appCask("Tailscale", "tailscale-app") // the bar's network popup reads it
 	// buildIcons puts a newer font at the same path.

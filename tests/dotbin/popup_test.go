@@ -98,12 +98,12 @@ func TestAnAgentIsAnsweredOnlyOnTheScreenThePanelShowed(t *testing.T) {
 
 func TestALogoChoiceIsWrittenToTheConfig(t *testing.T) {
 	m := newMachine(t)
-	m.write(".config/sketchybar/config.sh", "LOGO=pi   # the logo\n")
-	m.dotbin("bar", "press", "logo", "logo", "mask")
+	m.write(".config/sketchybar/config.sh", "LOGO=jet  # the logo\n")
+	m.dotbin("bar", "press", "logo", "logo", "golang")
 	m.dotbin("bar", "press", "logo", "logo", "x;y")
 	text, err := os.ReadFile(m.home + "/.config/sketchybar/config.sh")
 	check(t, err)
-	equal(t, string(text), "LOGO=mask # the logo\n")
+	equal(t, string(text), "LOGO=golang # the logo\n")
 	contains(t, m.calls(), "sketchybar --reload")
 }
 
@@ -137,22 +137,6 @@ func TestAFocusSessionPausesAndCounts(t *testing.T) {
 	contains(t, string(log), "\t15\n")
 }
 
-func TestTheIconsKeepMovingAfterARefusedPicture(t *testing.T) {
-	m := newMachine(t)
-	m.failing = "bad.png"
-	m.write(".cache/sketchybar/reels/cpu", "0\t\n200\tbad.png\n200\tgood.png\n")
-	ended := make(chan int)
-	go func() {
-		_, status := m.run(dotbin, "bar", "reels")
-		ended <- status
-	}()
-	m.eventually("bad.png")
-	m.forget()
-	m.eventually("good.png")
-	m.write(".cache/sketchybar/reels.pid", "0\n")
-	equal(t, <-ended, 0)
-}
-
 func TestAStuckPlayerDoesNotHideTheOneThatPlays(t *testing.T) {
 	m := newMachine(t, "NAME=media", "SENDER=media_update")
 	m.write(".cache/sketchybar/appname.org.example.Browser", "browser\n")
@@ -177,24 +161,17 @@ func TestAPictureThatComesLateIsStillShown(t *testing.T) {
 	contains(t, m.calls(), "background.image="+m.home+"/.cache/sketchybar/art-")
 }
 
-func TestAnAppSwitchGlidesWithoutTouchingTheName(t *testing.T) {
+func TestAnAppSwitchIsOneStillCommand(t *testing.T) {
 	m := newMachine(t, "NAME=front_app", "SENDER=front_app_switched")
 	m.answers("lsappinfo front", "ASN:0x0-0x1:\n")
 	m.answers("lsappinfo info", "\"LSDisplayName\"=\"Rex\"\n")
-	switchFrom := func(name string) string {
+	for _, name := range []string{"aside", "raycast agents", "x"} {
 		m.write(".cache/sketchybar/front_app.last", name+"\n")
 		m.write(".cache/sketchybar/media_state", "none\n")
 		m.forget()
 		m.dotbin("bar", "front-app")
-		lacks(t, m.calls(), "front_app label.width", "front_app padding_right", "front_app.gap width")
-		contains(t, m.calls(), "--set front_app label=rex", "--set front_app.gap padding_right=")
-		return m.calls()
+		lacks(t, m.calls(), "front_app label.width", "front_app padding_right", "front_app.gap width", "--animate")
+		contains(t, m.calls(), "--set front_app.gap padding_right=", "--set front_app label=rex")
+		equal(t, strings.Count(m.calls(), "sketchybar --set"), 1)
 	}
-	switchFrom("aside")
-	// The first switch knew no width of the title yet; from here on it stays the same.
-	shrinks := switchFrom("raycast agents")
-	contains(t, shrinks, "--animate")
-	equal(t, strings.Index(shrinks, "label=rex") < strings.Index(shrinks, "--animate"), true)
-	grows := switchFrom("x")
-	equal(t, strings.Index(grows, "label=rex") > strings.Index(grows, "--animate"), true)
 }

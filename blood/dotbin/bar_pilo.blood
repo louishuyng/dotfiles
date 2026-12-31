@@ -1,4 +1,4 @@
-/// Pilo: the coding agents alive in Rex as an eye, and a panel to go to them, answer one or interrupt them all.
+/// Pilo: the coding agents alive in Rex as a terminal, and a panel to go to them, answer one or interrupt them all.
 namespace dotbin
 
 const PILO_WIDTH: i64 = 500
@@ -28,7 +28,7 @@ fn show_pilo(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.
         return
     }
     if bar.setting("PILO_ISLAND", "1") != "1" {
-        bar.forget("reels/pilo")
+        bar.forget("shown/pilo")
         let _ = sketchybar(["--set", "pilo", "drawing=off", "--set", "pilo.ul", "drawing=off"])
         return
     }
@@ -36,7 +36,7 @@ fn show_pilo(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.
     let summary = lines[0].split("\t")
     let state = summary[0].clone()
     let args: Vec<str> = []
-    set_reel(mut args, bar, "pilo", eye_reel(bar, state, save_level(bar, "pilo", agent_level(state))))
+    set_icon(mut args, bar, "pilo", terminal_file(bar, state))
     set(mut args, "pilo", ["drawing=on"])
     set(mut args, "pilo.ul", ["drawing=on"])
     let _ = sketchybar(args)

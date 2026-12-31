@@ -22,38 +22,17 @@ fn bar_is_running() -> bool needs { std.sys.Process } {
     status_of("pgrep", ["-qx", "sketchybar"]) == 0
 }
 
-fn reduces_motion() -> bool needs { std.sys.Process } {
-    run("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]).trim() == "1"
-}
-
-/// Nobody sees the frames while the screen is locked.
-fn pause_motion(sender: str) needs { std.sys.Process } {
-    let signal = match sender {
-        "screen_locked" => "-STOP"
-        "screen_unlocked" => "-CONT"
-        _ => return
-    }
-    let _ = status_of("pkill", [signal, "-f", "/dotbin bar reels$$"])
-}
-
 /// The date and the time; a focus session shows its minutes in place of the date.
 fn draw_clock(bar: Bar) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let (day, color) = if read_focus(bar) is .Some(focus) {
-        ("${focus.minutes_left()}m", if focus.paused { bar.theme.text2.clone() } else { pigment(bar.theme.palette, "hourglass") })
+        ("${focus.minutes_left()}m", if focus.paused { bar.theme.text3.clone() } else { pigment(bar.theme.palette, "clock") })
     } else {
-        (local_text("%m.%d"), bar.theme.text3.clone())
+        (local_text("%m.%d"), bar.theme.text2.clone())
     }
-    sketchybar(["--set", "clock", "icon=$day", "icon.color=$color", "label=${local_text("%H:%M")}"])
-}
-
-/// The day beside the date: a new picture every hour. During a focus session it is the session.
-fn draw_hourglass(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let args: Vec<str> = []
-    let hour = if read_focus(bar) is .Some(focus) { focus.hour() } else { parse_integer(local_text("%H")) ?? 0 }
-    set_reel(mut args, bar, "clock", hourglass_reel(bar, hour))
-    if !args.is_empty() {
-        let _ = sketchybar(args)
-    }
+    set(mut args, "clock", ["icon=$day", "icon.color=$color", "label=${local_text("%H:%M")}"])
+    set_icon(mut args, bar, "clock", day_file(bar, day_step(local_text("%H"))))
+    sketchybar(args)
 }
 
 /// An update_freq timer is not tied to the system clock, so the minute gets a loop of its own.
@@ -64,52 +43,27 @@ fn clock_loop(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     while running {
         std.sys.Clock.sleep(std.time.nanos((minute - std.sys.Clock.wall().ns % minute).to_u64()))
         running = owns_loop(bar, "clock-loop") && (draw_clock(bar) || bar_is_running())
-        draw_hourglass(bar)
     }
 }
 
 /// The logo at the left end, and its width in points.
 struct Logo {
-    reel: Reel
+    picture: str
     width: i64
 }
 
-const LOGO_REST_MS: i64 = 6000
-
+/// A picture 2x its size on the bar, with room for a badge it does not use.
 fn chosen_logo(bar: Bar) -> Logo needs { std.sys.Fs } {
-    let shipped = "${bar.config_dir}/assets/logo"
-    let drawn = "${bar.cache}/px"
-    draw_logo(bar)
-    match bar.setting("LOGO", "") {
-        "pi" => Logo { reel: pi_reel(bar), width: PI_BOARD.points }
-        "mask" => Logo { reel: mask_reel(bar), width: MASK.points }
-        "loop" => logo_of("$drawn/logo", 44, 100)
-        "dolphin" => logo_of("$shipped/dolphin", 34, 80)
-        "laravel" => logo_of("$shipped/laravel", 26, 60)
-        "golang" => logo_of("$shipped/golang", 42, 100)
-        "skull" => logo_of("$drawn/logo_skull", 30, 100)
-        "hoodie" => logo_of("$drawn/logo_hoodie", 30, 100)
-        _ => Logo { reel: spider_reel(bar), width: SPIDER.points }
+    let folder = "${bar.config_dir}/assets/logo"
+    let (name, width) = match bar.setting("LOGO", "") {
+        "jet" => ("jet", 28i64)
+        "laravel" => ("laravel", 26i64)
+        "golang" => ("golang", 42i64)
+        _ => ("dolphin", 34i64)
     }
-}
-
-/// The frames in `folder`, played once and followed by a rest.
-fn logo_of(folder: str, width: i64, frame_ms: i64) -> Logo needs { std.sys.Fs } {
-    let steps: Vec<Step> = []
-    for file in png_files(folder) {
-        steps.push(Step { picture: file.clone(), ms: frame_ms })
+    // The jet is another artist's work, so it stays out of the repository.
+    if stat_target("$folder/$name.png").is_none() {
+        return Logo { picture: "$folder/dolphin.png", width: 34 }
     }
-    steps.push(Step { picture: "$folder/00.png", ms: LOGO_REST_MS })
-    Logo { reel: Reel { steps: steps }, width: width }
-}
-
-fn png_files(folder: str) -> Vec<str> needs { std.sys.Fs } {
-    let files: Vec<str> = []
-    for entry in std.sys.Fs.list(folder) ?? [] {
-        if entry.name.ends_with(".png") {
-            files.push("$folder/${entry.name}")
-        }
-    }
-    files.sort()
-    files
+    Logo { picture: "$folder/$name.png", width: width }
 }

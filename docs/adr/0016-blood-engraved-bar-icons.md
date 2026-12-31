@@ -1,5 +1,7 @@
 # Engrave the bar's icons in Blood
 
+Superseded on 2026-12-31 by [ADR 0018](0018-still-geist-bar-icons.md), which keeps the three levels.
+
 Accepted on 2026-12-25 by the dotfiles owner, who asked for every SketchyBar icon in the style of
 [blood-lang.org](https://blood-lang.org/) and chose the pictures from a page of samples.
 

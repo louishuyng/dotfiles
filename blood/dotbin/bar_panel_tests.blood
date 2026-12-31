@@ -86,12 +86,12 @@ test "a focus session counts down, and stands still while paused" {
         assert false
         return
     }
-    assert (runs.left, runs.minutes_left(), runs.hour(), runs.paused) == (3000, 50, 0, false)
+    assert (runs.left, runs.minutes_left(), runs.paused) == (3000, 50, false)
     let .Some(paused) = parse_focus("0\t50\t61", 9000) else {
         assert false
         return
     }
-    assert (paused.left, paused.minutes_left(), paused.hour(), paused.paused) == (61, 2, 22, true)
+    assert (paused.left, paused.minutes_left(), paused.paused) == (61, 2, true)
     assert parse_focus("", 1).is_none()
     assert focus_total("2026-12-24\t50\n2026-12-25\t25\n2026-12-25\t50", "2026-12-25") == (2, 75)
 }

@@ -37,7 +37,7 @@ fn pace_color(theme: Theme, percent: str, elapsed: str) -> str {
 fn usage_row(name: str, percent: str, reset: str, color: str) -> PopupRow {
     let value = percent_text(percent)
     let room = USAGE_GAUGE - text_width(value) - text_width(reset)
-    let spaces = std.num.max((room * 10 + 36) / 72, 2)
+    let spaces = std.num.max(cells_in(room), 2)
     popup_row(name, keep_spaces("$value${std.text.repeat(" ", spaces.to_u64())}$reset"), color, "")
 }
 
@@ -75,12 +75,11 @@ fn show_agents(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys
     let args: Vec<str> = []
     for (brand, percent, elapsed) in [("claude", usage[0].clone(), usage[8].clone()), ("codex", codex.clone(), codex_pace), ("grok", usage[12].clone(), usage[14].clone())] {
         let level = usage_level(percent, elapsed)
-        let used = std.num.clamp(parse_integer(percent) ?? 0, 0, 100)
-        set_reel(mut args, bar, "agent.$brand", mark_reel(bar, brand, used, level, save_level(bar, brand, level)))
+        set_icon(mut args, bar, "agent.$brand", mark_file(bar, brand, level))
     }
     let _ = sketchybar(args)
     let labels = [usage_label(bar, "agent.claude", usage[0]), usage_label(bar, "agent.codex", codex), usage_label(bar, "agent.grok", usage[12])]
-    slide_labels(bar, labels.to_vec())
+    set_labels(labels.to_vec())
     draw_agents_popup(bar, usage)
 }
 
@@ -128,8 +127,7 @@ fn draw_agents_popup(bar: Bar, usage: Vec<str>) needs { std.sys.Fs, std.sys.Proc
 
 /// A brand's mark, full, before its name.
 fn set_agent_mark(mut args: Vec<str>, bar: Bar, row: u64, brand: str) needs { std.sys.Fs } {
-    let mark = mark_reel(bar, brand, 100, 0, false)
-    let path = mark.steps[mark.loop_from].picture
+    let path = mark_file(bar, brand, 0)
     set(mut args, "agent.p.$row", ["icon.drawing=on", "icon=", "icon.width=64", "icon.padding_left=12", "label.padding_left=0"])
     append(mut args, ["icon.background.drawing=on", "icon.background.color=$CLEAR", "icon.background.image=$path", "icon.background.image.scale=$ROW_ICON_SCALE"])
     append(mut args, ["icon.background.image.drawing=on", "icon.background.image.padding_left=12"])

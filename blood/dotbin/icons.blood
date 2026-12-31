@@ -1,0 +1,294 @@
+/// The bar's icons, after Vercel's Geist icons (https://vercel.com/geist/icons), with lines as thin as the text and
+/// edges on whole pixels. All are 17 points wide or high and centred on the same line. Every icon has the same ink, and
+/// colour is only on what it measures, like the lamps of a machine. Idle ones are dim. None of them moves; an icon
+/// changes only when what it shows does.
+namespace dotbin
+
+const TERMINAL: Frame = Frame { left: 0.0, points: 17 }
+const CHIP: Frame = Frame { left: 0.0, points: 17 }
+const BATTERY: Frame = Frame { left: 0.0, points: 21 }
+const BOX: Frame = Frame { left: 0.0, points: 15 }
+const SERVERS: Frame = Frame { left: 0.0, points: 17 }
+const DOTS: Frame = Frame { left: 0.0, points: 17 }
+const WIFI: Frame = Frame { left: 0.0, points: 17 }
+const DAY_RING: Frame = Frame { left: 0.0, points: 17 }
+const DISC: Frame = Frame { left: 0.0, points: 17 }
+const PLAY: Frame = Frame { left: 0.0, points: 10 }
+const SPEAKER: Frame = Frame { left: 0.0, points: 17 }
+const SLIDER: Frame = Frame { left: 0.0, points: 44 }
+const MARK: Frame = Frame { left: 0.0, points: 17 }
+/// Grok's ring is small within its long stroke, so the whole mark is larger.
+const GROK: Frame = Frame { left: 0.0, points: 20 }
+const DIVIDER: Frame = Frame { left: 0.0, points: 6 }
+
+/// The colours of an icon.
+@derive(Copy)
+struct Look {
+    /// Its body.
+    ink: u32
+    /// What it shows now.
+    on: u32
+    /// What is empty or off.
+    dim: u32
+    /// The rules between the groups.
+    line: u32
+    watch: u32
+    act: u32
+}
+
+fn look_of(theme: Theme, icon: str) -> Look {
+    let on = color_of(pigment(theme.palette, icon))
+    Look {
+        on: if theme.light { mix_colors(on, 0xFF000000, 0.42) } else { on }
+        ink: if theme.light { 0xFF3D3D3D } else { 0xFFD4D4D4 }
+        dim: if theme.light { 0xFFB0B0B0 } else { 0xFF707070 }
+        line: if theme.light { 0xFFC8C8C8 } else { 0xFF454545 }
+        watch: color_of(theme.warn)
+        act: color_of(theme.err)
+    }
+}
+
+/// The colour at a level: 0 is fine, 1 means watch it, 2 means act now.
+fn Look.at(look: Look, level: i64, fine: u32) -> u32 {
+    match level {
+        0 => fine
+        1 => look.watch
+        _ => look.act
+    }
+}
+
+/// A triangle or a disc in the lower right corner: shape as well as colour tells the level.
+fn Glyph.badge(mut g: Glyph, look: Look, level: i64) {
+    let x = g.frame.left + g.frame.points.to_f64() - 1.5
+    if level == 1 {
+        g.cut([[(x - 1.0, 9.5), (x + 1.0, 9.5), (x + 6.0, 19.0), (x - 6.0, 19.0)]])
+        g.fill([[(x, 11.5), (x + 3.5, 17.5), (x - 3.5, 17.5)]], look.watch)
+    } else if level == 2 {
+        g.cut(disc(x, 14.5, 4.0))
+        g.fill(disc(x, 14.5, 3.0), look.act)
+    }
+}
+
+/// How serious the state of the agents is.
+fn agent_level(state: str) -> i64 {
+    match state {
+        "blocked" => 2
+        "stalled" => 1
+        _ => 0
+    }
+}
+
+/// The agents: a green prompt while one works, dim while none does.
+fn terminal_icon(look: Look, state: str) -> Glyph {
+    let g = glyph(TERMINAL)
+    let level = agent_level(state)
+    let works = state == "running"
+    let color = look.at(level, if works { look.ink } else { look.dim })
+    let prompt = look.at(level, if works { look.on } else { look.dim })
+    g.outline(0.0, 1.0, 17.0, 15.0, color)
+    g.fill([[(3.5, 5.75), (4.25, 5.0), (7.75, 8.5), (4.25, 12.0), (3.5, 11.25), (6.25, 8.5)]], prompt)
+    g.fill(bar_box(9.0, 11.5, 4.5, LINE), prompt)
+    g.badge(look, level)
+    g
+}
+
+/// The machine; its core fills with memory.
+fn chip_icon(look: Look, level: i64, tenths: u64) -> Glyph {
+    let g = glyph(CHIP)
+    let color = look.at(level, look.ink)
+    for at in [5.5f64, 10.5] {
+        g.fill(bar_box(at, 0.0, LINE, 17.0), color)
+        g.fill(bar_box(0.0, at, 17.0, LINE), color)
+    }
+    g.cut(bar_box(2.0, 2.0, 13.0, 13.0))
+    g.outline(2.0, 2.0, 13.0, 13.0, color)
+    let full = ((tenths * 12 + 5) / 10).to_f64() / 2.0
+    g.fill(bar_box(5.5, 5.5, 6.0, 6.0), look.dim)
+    g.fill(bar_box(5.5, 11.5 - full, 6.0, full), look.at(level, look.on))
+    g.badge(look, level)
+    g
+}
+
+/// Pixels of a battery that are full.
+fn battery_steps(percent: i64) -> i64 {
+    (std.num.clamp(percent, 0, 100) * 30 + 99) / 100
+}
+
+fn battery_icon(look: Look, steps: i64, level: i64, charging: bool) -> Glyph {
+    let g = glyph(BATTERY)
+    let color = look.at(level, look.ink)
+    g.outline(0.0, 2.5, 19.0, 12.0, color)
+    if level == 0 {
+        g.fill(bar_box(20.0, 6.5, LINE, 4.0), color)
+    }
+    g.fill(bar_box(2.0, 4.5, steps.to_f64() / 2.0, 8.0), look.at(level, look.on))
+    if charging {
+        g.cut([[(12.75, 2.0), (4.0, 9.75), (7.75, 9.75), (6.25, 15.0), (15.0, 7.25), (11.25, 7.25)]])
+        g.fill([[(11.25, 4.0), (6.5, 9.0), (9.25, 9.0), (7.75, 13.0), (12.5, 8.0), (9.75, 8.0)]], color)
+    }
+    g.badge(look, level)
+    g
+}
+
+/// Docker's containers.
+fn box_icon(look: Look, level: i64) -> Glyph {
+    let g = glyph(BOX)
+    g.fill([[(7.5, 0.0), (15.0, 4.1), (15.0, 12.9), (7.5, 17.0), (0.0, 12.9), (0.0, 4.1)]], look.at(level, look.ink))
+    g.cut([[(7.5, 1.15), (13.45, 4.4), (7.5, 7.65), (1.55, 4.4)]])
+    g.cut([[(1.0, 5.25), (7.0, 8.5), (7.0, 15.55), (1.0, 12.3)]])
+    g.cut([[(14.0, 5.25), (8.0, 8.5), (8.0, 15.55), (14.0, 12.3)]])
+    g.badge(look, level)
+    g
+}
+
+/// Local servers, with a lamp each; dim while none listens.
+fn servers_icon(look: Look, live: bool) -> Glyph {
+    let g = glyph(SERVERS)
+    let color = if live { look.ink } else { look.dim }
+    let lamp = if live { look.on } else { look.dim }
+    for y in [0.5f64, 9.5] {
+        g.outline(0.0, y, 17.0, 7.0, color)
+        g.fill(bar_box(2.5, y + 2.5, 2.0, 2.0), lamp)
+    }
+    g
+}
+
+/// Tailscale's nine dots; the lit ones are its mark.
+fn dots_icon(look: Look, on: bool) -> Glyph {
+    let g = glyph(DOTS)
+    for row in 0..3i64 {
+        for column in 0..3i64 {
+            let lit = on && (row == 1 || (row == 2 && column == 1))
+            g.fill(disc(2.0 + 6.5 * column.to_f64(), 2.0 + 6.5 * row.to_f64(), 1.75), if lit { look.on } else { look.dim })
+        }
+    }
+    g
+}
+
+/// `waves` of the three are lit.
+fn wifi_icon(look: Look, level: i64, waves: u64) -> Glyph {
+    let g = glyph(WIFI)
+    let color = look.at(level, look.ink)
+    g.fill(disc(8.5, 13.75, 1.0), if waves == 0 { look.dim } else { color })
+    for (i, outer) in [(1u64, 4.5f64), (2, 8.0), (3, 11.5)] {
+        g.fill(ring_part(8.5, 13.75, outer, TAU * 0.619, TAU * 0.881), if i <= waves { color } else { look.dim })
+    }
+    g.badge(look, level)
+    g
+}
+
+/// Ticks of a day, of two hours each.
+const DAY_STEPS: i64 = 12
+
+fn day_step(hour: str) -> i64 {
+    (parse_integer(hour) ?? 0) * DAY_STEPS / 24
+}
+
+/// The day as a ring of ticks, lit up to the present one.
+fn day_icon(look: Look, step: i64) -> Glyph {
+    let g = glyph(DAY_RING)
+    for i in 0..DAY_STEPS {
+        let angle = TAU * (i.to_f64() / DAY_STEPS.to_f64() - 0.25)
+        let (x, y) = (angle.cos(), angle.sin())
+        g.fill(slant((8.5 + 5.5 * x, 8.5 + 5.5 * y), (8.5 + 8.5 * x, 8.5 + 8.5 * y), 1.5), if i <= step { look.on } else { look.dim })
+    }
+    g
+}
+
+/// What plays; dim while it is paused.
+fn disc_icon(look: Look, plays: bool) -> Glyph {
+    let g = glyph(DISC)
+    g.fill(disc(8.5, 8.5, 8.5), if plays { look.ink } else { look.dim })
+    g.cut(disc(8.5, 8.5, 8.5 - LINE))
+    g.fill(disc(8.5, 8.5, 2.25), if plays { look.on } else { look.dim })
+    g
+}
+
+/// The control: two bars while music plays, else a triangle.
+fn play_icon(look: Look, plays: bool) -> Glyph {
+    let g = glyph(PLAY)
+    if plays {
+        g.fill(bar_box(1.0, 3.5, 2.5, 10.0), look.ink)
+        g.fill(bar_box(6.5, 3.5, 2.5, 10.0), look.ink)
+    } else {
+        g.fill([[(0.5, 3.5), (9.5, 8.5), (0.5, 13.5)]], look.ink)
+    }
+    g
+}
+
+/// Waves the speaker gives off at a volume.
+fn speaker_waves(level: i64) -> u64 {
+    if level <= 0 { 0 } else if level <= 50 { 1 } else { 2 }
+}
+
+fn speaker_icon(look: Look, waves: u64, muted: bool) -> Glyph {
+    let g = glyph(SPEAKER)
+    let color = if muted { look.dim } else { look.ink }
+    g.fill([[(0.0, 5.5), (3.0, 5.5), (8.5, 1.0), (8.5, 16.0), (3.0, 11.5), (0.0, 11.5)]], color)
+    g.cut([[(1.0, 6.5), (3.35, 6.5), (7.5, 3.1), (7.5, 13.9), (3.35, 10.5), (1.0, 10.5)]])
+    if muted {
+        g.fill(slant((11.5, 6.0), (16.5, 11.0), LINE), color)
+        g.fill(slant((16.5, 6.0), (11.5, 11.0), LINE), color)
+    }
+    for (i, outer) in [(1u64, 7.0f64), (2, 11.0)] {
+        // A wave the volume does not reach stays as a dim one, so the icon keeps its width.
+        if !muted {
+            g.fill(ring_part(6.0, 8.5, outer, -TAU * 0.105, TAU * 0.105), if i <= waves { color } else { look.dim })
+        }
+    }
+    g
+}
+
+/// Steps the volume's slider has, a point each.
+const SLIDER_STEPS: i64 = 38
+
+fn slider_step(level: i64) -> i64 {
+    (std.num.clamp(level, 0, 100) * SLIDER_STEPS + 50) / 100
+}
+
+fn slider_icon(look: Look, step: i64) -> Glyph {
+    let g = glyph(SLIDER)
+    let knob = 3.0 + step.to_f64()
+    g.fill(bar_box(0.0, 8.0, 44.0, LINE), look.dim)
+    g.fill(bar_box(0.0, 8.0, knob, LINE), if step > 0 { look.on } else { look.dim })
+    g.cut(disc(knob, 8.5, 4.5))
+    g.fill(disc(knob, 8.5, 3.0), if step > 0 { look.ink } else { look.dim })
+    g
+}
+
+fn mark_frame(brand: str) -> Frame {
+    if brand == "grok" { GROK } else { MARK }
+}
+
+/// The mark of Claude, Codex or Grok. The number beside it says how much of the plan is used.
+fn mark_icon(look: Look, brand: str, level: i64) -> Glyph {
+    let frame = mark_frame(brand)
+    let g = glyph(frame)
+    let scale = frame.points.to_f64() / 18.0
+    let top = (MARK.points - frame.points).to_f64() / 2.0
+    let shape: Vec<Vec<(f64, f64)>> = []
+    for outline in brand_mark(brand) {
+        let points: Vec<(f64, f64)> = []
+        for (x, y) in outline {
+            points.push((x * scale, y * scale + top))
+        }
+        shape.push(points)
+    }
+    g.fill(shape, look.at(level, look.on))
+    g.badge(look, level)
+    g
+}
+
+/// The slash between the workspace and its app.
+fn slash_icon(look: Look) -> Glyph {
+    let g = glyph(DIVIDER)
+    g.fill(slant((1.0, 14.0), (4.5, 3.0), LINE), look.dim)
+    g
+}
+
+/// The line between two groups.
+fn rule_icon(look: Look) -> Glyph {
+    let g = glyph(DIVIDER)
+    g.fill(bar_box(2.5, 2.0, LINE, 13.0), look.line)
+    g
+}

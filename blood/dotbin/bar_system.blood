@@ -1,4 +1,4 @@
-/// Load of the machine: the heart, the battery and the SYSTEM popup.
+/// Load of the machine: the chip, the battery and the SYSTEM popup.
 namespace dotbin
 
 const DISK_CACHE_SECONDS: f64 = 60.0
@@ -139,14 +139,14 @@ fn show_system(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Fs, std.sys
     let cpu = cpu_load(bar)
     let memory = read_memory()
     let pressure = pressure_level(parse_integer(run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"])) ?? 1)
-    draw_syringe(bar, parse_battery(run("pmset", ["-g", "batt"])))
+    draw_battery(bar, parse_battery(run("pmset", ["-g", "batt"])))
     let busy = if cpu is .Some(load) { cpu_level(bar, load) } else { 0 }
     let gpu = gpu_load()
     let drawing = if gpu is .Some(load) { gpu_level(bar, load) } else { 0 }
     let level = std.num.max(std.num.max(busy, drawing), pressure)
     let tenths = (std.num.clamp(memory.percent(), 0, 100) / 10).to_u64()
     let args: Vec<str> = []
-    set_reel(mut args, bar, "cpu", heart_reel(bar, level, tenths, cpu ?? 0, save_level(bar, "machine", level)))
+    set_icon(mut args, bar, "cpu", chip_file(bar, level, tenths))
     let _ = sketchybar(args)
     // The rows cost most of a run, so a periodic one builds them only while the popup shows.
     if sender == "forced" || sender == "mouse.entered" || bar.open_popup() == "cpu.ul" {
@@ -181,10 +181,9 @@ fn draw_system_popup(bar: Bar, loads: Vec<PopupRow>, memory: Memory, pressure: i
     let extra: Vec<str> = []
     let button = button_image(bar, "clean ↗")
     set(mut extra, "cpu.ul.p.3", row_image(button, width - IMAGE_MARGIN - image_points(button)))
-    set_legend_title(mut extra, bar, "cpu.ul.p", 5, (72.0 + longest.to_f64() * 6.9).to_i64())
+    set_legend_title(mut extra, bar, "cpu.ul.p", 5, width - 24)
     for level in 0..3i64 {
-        let heart = heart_reel(bar, level, [5u64, 7, 9][level.to_u64()], 0, false)
-        set(mut extra, "cpu.ul.p.${level + 9}", face_properties(bar, heart.steps[0].picture))
+        set(mut extra, "cpu.ul.p.${level + 9}", face_properties(bar, chip_file(bar, level, [5u64, 7, 9][level.to_u64()])))
     }
     draw_popup(bar, "cpu.ul", "SYSTEM", rows, PopupLook { width: width, key_width: 84, extra: extra })
     let args: Vec<str> = []

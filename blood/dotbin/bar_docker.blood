@@ -173,12 +173,12 @@ fn show_containers(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
     draw_panel(bar, "docker", DOCKER_WIDTH, if known.is_some() { docker_rows(bar, containers, count) } else { docker_off_rows(bar) })
     let level = container_level(statuses)
     let shown: Vec<str> = if count == 0 {
-        // Nothing follows the whale, so neither does the room before a number.
-        ["label.drawing=off", "icon.width=${WHALE.points}"]
+        // Nothing follows the icon, so neither does the room before a number.
+        ["label.drawing=off", "icon.width=${BOX.points}"]
     } else {
-        ["label.drawing=on", "label=$count", "icon.width=${WHALE.points + TEXT_GAP}"]
+        ["label.drawing=on", "label=$count", "icon.width=${BOX.points + TEXT_GAP}"]
     }
-    let picture = play_reel(bar, "docker", whale_reel(bar, count, level, save_level(bar, "docker", level)))
+    let picture = show_icon(bar, "docker", box_file(bar, level))
     if !picture.is_empty() {
         shown.push(picture)
     }

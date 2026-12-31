@@ -8,11 +8,6 @@ const TIME_CELLS: i64 = 40
 
 fn show_media(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let item = setting("NAME", "media")
-    let hovers = sender == "mouse.entered" || sender == "mouse.exited"
-    if item != "media" && item != "media.hit" && hovers {
-        highlight_control(bar, item, sender == "mouse.entered")
-        return
-    }
     // The cell over the disc only passes on the hover.
     if item == "media.hit" && sender != "mouse.entered" {
         return
@@ -22,13 +17,6 @@ fn show_media(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys
         return
     }
     refresh_media(bar, sender)
-}
-
-/// A control lights up under the pointer, unless nothing plays and it cannot be pressed.
-fn highlight_control(bar: Bar, item: str, lit: bool) needs { std.sys.Fs, std.sys.Process } {
-    if bar.cached("media_state") != "none" {
-        let _ = sketchybar(["--set", item.clone(), "background.drawing=${if lit { "on" } else { "off" }}", "background.color=${bar.theme.bg2}"])
-    }
 }
 
 fn refresh_media(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -63,10 +51,10 @@ fn show_nothing_playing(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Pro
     let app = last.get_cloned(1) ?? ""
     let resume = if app.is_empty() { "" } else { bar.command("play toggle") }
     let args: Vec<str> = []
-    set(mut args, "media", ["update_freq=5", "label.color=${colors.text}"])
+    set(mut args, "media", ["update_freq=5", "label.color=${colors.text2}"])
     set(mut args, "media.play", ["click_script=$resume"])
-    set_reel(mut args, bar, "media.play", play_button_reel(bar, false))
-    set_reel(mut args, bar, "media.disc", cassette_reel(bar, false))
+    set_icon(mut args, bar, "media.play", play_file(bar, false))
+    set_icon(mut args, bar, "media.disc", disc_file(bar, false))
     let _ = sketchybar(args)
     let rows: Vec<PopupRow> = [
         popup_row("last", fit(or_dash(last.get_cloned(2) ?? ""), 170.0), colors.text2, "")
@@ -108,14 +96,14 @@ fn show_track(bar: Bar, track: Track, is_open: bool) needs { std.sys.Clock, std.
     let plays = track.state == "playing"
     fill_with(bar, track.app, if track.artist.is_empty() { title } else { "$title · ${track.artist}" })
     let args: Vec<str> = []
-    set_reel(mut args, bar, "media.disc", cassette_reel(bar, plays))
-    set_reel(mut args, bar, "media.play", play_button_reel(bar, plays))
+    set_icon(mut args, bar, "media.disc", disc_file(bar, plays))
+    set_icon(mut args, bar, "media.play", play_file(bar, plays))
     // The elapsed time shows only in the popup.
     let fast = plays && is_open
     if fast {
         bar.store("media_sig.fast", "")
     }
-    set(mut args, "media", ["label.color=${colors.text}", "update_freq=${if fast { 2i64 } else { 5i64 }}"])
+    set(mut args, "media", ["label.color=${colors.text2}", "update_freq=${if fast { 2i64 } else { 5i64 }}"])
     set(mut args, "media.play", ["click_script=${bar.command("play toggle")}"])
     let _ = sketchybar(args)
     draw_popup(bar, "media", "MEDIA", track_rows(bar, track, title), PopupLook { width: MEDIA_WIDTH })

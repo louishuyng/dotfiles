@@ -51,8 +51,7 @@ fn start_bar() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     let bar = load_bar()
     trim_logs()
     forget_last_run(bar)
-    forget_reels(bar)
-    bar.store("motion", if reduces_motion() { "off\n" } else { "on\n" })
+    forget_icons(bar)
     let flat = bar.setting("BAR_STYLE", "") == "omarchy"
     let layout = BarLayout {
         flat: flat
@@ -64,11 +63,8 @@ fn start_bar() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     let _ = sketchybar(["--bar", "y_offset=${bar_offset(layout)}"])
     let _ = sketchybar(["--update"])
     bar.store("displays", "${display_setup()}\n")
-    for name in ["watch-spaces", "watch-media", "watch-rex", "commands", "space-list"] {
+    for name in ["watch-spaces", "watch-media", "watch-rex", "commands", "space-list", "warm-popups"] {
         start_loop(bar, name)
-    }
-    if moves(bar) {
-        start_loop(bar, "reels")
     }
     watch_audio(bar)
     bar.store("ready", "${wall_seconds().to_i64()}\n")
@@ -78,10 +74,10 @@ fn bar_offset(layout: BarLayout) -> i64 {
     if layout.flat { 0 } else { ISLAND_GAP }
 }
 
-fn build_bar(bar: Bar, layout: BarLayout) needs { std.sys.Fs, std.sys.Process } {
+fn build_bar(bar: Bar, layout: BarLayout) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let _ = sketchybar(frame_args(bar, layout))
     let args: Vec<str> = []
-    add_defaults(mut args, bar)
+    add_defaults(mut args, bar, layout)
     add_events(mut args, bar)
     add_left_items(mut args, bar, layout)
     add_volume_items(mut args, bar, layout)
@@ -91,7 +87,7 @@ fn build_bar(bar: Bar, layout: BarLayout) needs { std.sys.Fs, std.sys.Process } 
     add_brackets(mut args, bar, layout)
     if layout.flat {
         flatten_items(mut args, bar)
-        add_dividers(mut args, bar, layout)
+        add_dividers(mut args, bar)
     }
     add_capsules(mut args, bar, layout)
     add_popup_frames(mut args, bar)

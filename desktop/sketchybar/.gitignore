@@ -4,3 +4,5 @@ __pycache__/
 helper/*
 !helper/wifiscan.plist
 _captures/
+# another artist's work, on this Mac only
+assets/logo/jet.png

@@ -33,32 +33,45 @@ fn picture(before: i64, width: i64, after: i64) -> Vec<str> {
         "icon=", "icon.drawing=on", "icon.width=${before + width + after}", "icon.padding_left=0", "icon.padding_right=0",
         "icon.background.drawing=on", "icon.background.color=$CLEAR", "icon.background.image.scale=0.5", "icon.background.image.drawing=on",
         "icon.background.image.padding_left=$before",
-        // Text sits 1 pt low, pictures do not.
+        // SketchyBar puts a picture 1 pt above the text.
         "icon.background.y_offset=-1",
     ]
 }
 
 /// Points between any two things on the bar, whether icons or icons with text.
 const GAP: i64 = 12
-/// Half of it between an icon and its text, so the eye pairs them.
+/// Less than half of it between an icon and its text, so the eye pairs them.
 const TEXT_GAP: i64 = 6
-/// The divider's dots stand 1 pt inside its cell.
-const DIVIDER_GAP: i64 = GAP - 1
-const DIVIDER_WIDTH: i64 = 3
-const WORDMARK_LEFT: i64 = GAP - 1
+/// On both sides of a divider, which makes the room between two groups twice that between their icons.
+const DIVIDER_GAP: i64 = 10
+const DIVIDER_WIDTH: i64 = DIVIDER.points
+const WORDMARK_LEFT: i64 = 8
+/// Between the slash and the app's icon.
+const SLASH_GAP: i64 = 8
+
+/// The front app's own icon: 23 pt, with a margin of 3 on every side.
+const APP_POINTS: i64 = 29
+const APP_MARGIN: i64 = 3
 
 /// The picture of the icon in `frame`, `after` points before what follows.
 fn icon_picture(before: i64, frame: Frame, after: i64) -> Vec<str> {
     picture(before, frame.points, after)
 }
 
-/// The dotted line between two groups.
-fn divider(bar: Bar, height: i64) -> Vec<str> needs { std.sys.Fs } {
-    let light = bar.theme.light
+fn divider_picture(file: str) -> Vec<str> {
     let look = picture(0, DIVIDER_WIDTH, 0)
-    let path = icon_frame(bar, "divider_$height") { => divider_icon(light, height.to_u64()) }
-    append(mut look, ["icon.background.image=$path", "icon.background.y_offset=0", "label.drawing=off", "y_offset=0"])
+    append(mut look, ["icon.background.image=$file", "icon.background.y_offset=0", "label.drawing=off", "y_offset=0"])
     look
+}
+
+/// The line between two groups.
+fn divider(bar: Bar) -> Vec<str> needs { std.sys.Fs } {
+    divider_picture(rule_file(bar))
+}
+
+/// The slash between the workspace and its app.
+fn slash(bar: Bar) -> Vec<str> needs { std.sys.Fs } {
+    divider_picture(slash_file(bar))
 }
 
 fn add_picture(mut args: Vec<str>, name: str, side: str, look: Vec<str>, properties: Vec<str>) {
@@ -66,17 +79,19 @@ fn add_picture(mut args: Vec<str>, name: str, side: str, look: Vec<str>, propert
     append(mut args, properties)
 }
 
-fn add_defaults(mut args: Vec<str>, bar: Bar) {
+fn add_defaults(mut args: Vec<str>, bar: Bar, layout: BarLayout) {
     let colors = bar.theme
     append(mut args, [
-        "--default", "updates=when_shown", "icon.font=$BAR_FONT:Regular:12.0", "label.font=$BAR_FONT:Regular:12.0",
+        "--default", "updates=when_shown", "icon.font=$BAR_FONT:Regular:$BAR_TEXT", "label.font=$BAR_FONT:Regular:$BAR_TEXT",
         "icon.color=${colors.text3}", "label.color=${colors.text}",
         "icon.padding_left=0", "icon.padding_right=6", "label.padding_left=0", "label.padding_right=0", "padding_left=0", "padding_right=0",
         "background.corner_radius=0", "background.border_width=0",
         "popup.background.color=${colors.surface}", "popup.background.border_color=${colors.line}",
-        "popup.background.border_width=1", "popup.background.corner_radius=0", "popup.y_offset=2",
+        "popup.background.border_width=1", "popup.background.corner_radius=0", "popup.y_offset=$POPUP_GAP",
         // Text sits 1 pt low in a bar of odd height.
-        "y_offset=1",
+        "y_offset=${layout.height % 2}",
+        // SF Mono's capitals and digits stand lower than the middle of its line.
+        "label.y_offset=1",
     ])
 }
 
@@ -86,12 +101,9 @@ fn add_events(mut args: Vec<str>, bar: Bar) {
         append(mut args, ["--add", "event", event.clone()])
     }
     append(mut args, ["--add", "event", "theme_change", "AppleInterfaceThemeChangedNotification"])
-    append(mut args, ["--add", "event", "screen_locked", "com.apple.screenIsLocked"])
-    append(mut args, ["--add", "event", "screen_unlocked", "com.apple.screenIsUnlocked"])
     let listeners: Vec<(str, str, Vec<str>)> = [
         ("theme", "theme", ["theme_change"])
         ("automax", "automax", ["space_windows_change"])
-        ("motion", "motion", ["screen_locked", "screen_unlocked"])
         ("popups", "guard", ["front_app_switched", "spaceman_workspace_change", "space_change", "display_change", "system_woke"])
     ]
     for (name, words, events) in listeners {
@@ -104,24 +116,23 @@ fn add_left_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.s
     let colors = bar.theme
     if layout.flat {
         let logo = chosen_logo(bar)
-        add_picture(mut args, "logo", "left", picture(0, logo.width, 0), ["label.drawing=off", "padding_left=$GAP", "popup.align=left", on_click(bar, "popup logo"), play_reel(bar, "logo", logo.reel)])
+        add_picture(mut args, "logo", "left", picture(0, logo.width, 0), ["label.drawing=off", "padding_left=$GAP", "popup.align=left", on_click(bar, "popup logo"), show_icon(bar, "logo", logo.picture)])
     }
     add_item(mut args, "wordmark", "left", [
-        "icon.drawing=off", "label=$FIRST_WORKSPACE", "label.font=$BAR_FONT:Regular:12.0", "label.padding_left=$WORDMARK_LEFT", "label.padding_right=$TEXT_GAP",
+        "icon.drawing=off", "label=$FIRST_WORKSPACE", "label.color=${colors.prompt}", "label.padding_left=$WORDMARK_LEFT", "label.padding_right=$TEXT_GAP",
         "label.width=$NAME_ROOM", "padding_right=${-NAME_ROOM}",
         "popup.align=left", on_click(bar, "popup wordmark"),
     ])
     add_name_gap(mut args, "wordmark", FIRST_WORKSPACE)
-    add_picture(mut args, "wordmark.cursor", "left", icon_picture(0, TAPE, 0), ["label.drawing=off", on_click(bar, "popup wordmark"), play_reel(bar, "wordmark.cursor", cursor_reel(bar))])
     // The log watcher reports a switch at once; the timer is the backstop.
     add_item(mut args, "spaces", "left", ["drawing=off", "updates=on", "update_freq=30", runs(bar, "spaces")])
     subscribe(mut args, "spaces", ["spaceman_workspace_change", "system_woke"])
-    // The padding stands outside the cell, so the popup starts at the left end of the underline.
+    // The padding stands outside the cell, so the popup starts at the left end of the cell.
     add_spacer(mut args, "app.padl", "left", 12)
-    add_picture(mut args, "front_app", "left", picture(0, APP_POINTS, TEXT_GAP), [
+    add_picture(mut args, "front_app", "left", picture(0, APP_POINTS, TEXT_GAP - APP_MARGIN), [
         "label.color=${colors.text2}", "label.width=$NAME_ROOM", "padding_left=0", "padding_right=${-NAME_ROOM}", "popup.align=left", runs(bar, "front-app"), on_click(bar, "menu open"),
     ])
-    subscribe(mut args, "front_app", ["front_app_switched", "mouse.entered", "mouse.exited"])
+    subscribe(mut args, "front_app", ["front_app_switched", "mouse.entered"])
     add_name_gap(mut args, "front_app", "")
     add_item(mut args, "cwd", "left", ["drawing=off", "icon.drawing=off", "label.color=${colors.text3}", "label.padding_left=12", runs(bar, "cwd")])
     subscribe(mut args, "cwd", ["shell_cwd"])
@@ -130,7 +141,7 @@ fn add_left_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.s
     ])
     add_item(mut args, "cal", "left", ["padding_left=12", "padding_right=12", "drawing=off", "update_freq=60", runs(bar, "calendar"), on_click(bar, "popup cal")])
     subscribe(mut args, "cal", ["system_woke"])
-    add_item(mut args, "sep.app", "left", divider(bar, layout.height))
+    add_item(mut args, "sep.app", "left", divider(bar))
     if !layout.flat {
         set(mut args, "sep.app", ["drawing=off"])
     }
@@ -143,32 +154,30 @@ fn add_left_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.s
 fn add_volume_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.sys.Fs } {
     let click = on_click(bar, "popup vol.ul")
     add_spacer(mut args, "notch.gap", "q", ISLAND_GAP)
-    // The underline and the popup's parent. It takes no room of its own: vol.pad slides it back over the glyph and gauge.
+    // The popup's parent. It takes no room of its own: vol.pad slides it back over the glyph and gauge.
     add_item(mut args, "vol.ul", "q", [
         "padding_left=0", "padding_right=$DIVIDER_GAP", "icon.drawing=off", "label=", "label.width=$SPEAKER_AND_GAUGE", "popup.align=right", click.clone(),
     ])
     add_item(mut args, "vol.pad", "q", [
-        "padding_left=${-GAUGE.points}", "padding_right=${-SPEAKER_AND_GAUGE - DIVIDER_GAP}", "icon.drawing=off", "label=", "label.width=${GAUGE.points + DIVIDER_GAP}",
+        "padding_left=${-SLIDER.points}", "padding_right=${-SPEAKER_AND_GAUGE - DIVIDER_GAP}", "icon.drawing=off", "label=", "label.width=${SLIDER.points + DIVIDER_GAP}",
         "background.drawing=on", "background.color=$CLEAR", "background.height=${layout.height}", click.clone(),
     ])
-    add_picture(mut args, "vol.gauge", "q", icon_picture(0, GAUGE, 0), ["label.drawing=off", click.clone()])
+    add_picture(mut args, "vol.gauge", "q", icon_picture(0, SLIDER, 0), ["label.drawing=off", click.clone()])
     add_picture(mut args, "vol", "q", icon_picture(DIVIDER_GAP, SPEAKER, GAUGE_GAP), ["label.drawing=off", "update_freq=60", runs(bar, "volume"), click.clone()])
     subscribe(mut args, "vol", ["volume_change", "system_woke", "mouse.entered"])
     set(mut args, "vol.pad", [runs(bar, "volume")])
     subscribe(mut args, "vol.pad", ["mouse.entered"])
-    add_item(mut args, "vol.sep", "q", divider(bar, if layout.flat { layout.height } else { 14 }))
+    add_item(mut args, "vol.sep", "q", divider(bar))
     append(mut args, [click])
 }
 
 fn add_media_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.sys.Fs } {
     let colors = bar.theme
-    let hover: Vec<str> = ["mouse.entered", "mouse.exited"]
     // Previous and next are in the popup; their cells stay hidden.
     add_item(mut args, "media.next", "q", ["drawing=off", "icon.drawing=off", "label=»"])
     add_picture(mut args, "media.play", "q", icon_picture(PLAY_GAP, PLAY, DIVIDER_GAP), [
-        "label.drawing=off", "background.height=20", runs(bar, "media"), play_reel(bar, "media.play", play_button_reel(bar, false)),
+        "label.drawing=off", runs(bar, "media"), show_icon(bar, "media.play", play_file(bar, false)),
     ])
-    subscribe(mut args, "media.play", hover)
     add_item(mut args, "media.prev", "q", ["drawing=off", "icon.drawing=off", "label=«"])
     // Hidden items get no updates by default, and playback starting has to bring it back.
     add_item(mut args, "media", "q", [
@@ -176,7 +185,7 @@ fn add_media_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.
         "padding_right=0", "update_freq=2", "updates=on", "popup.align=left", runs(bar, "media"), on_click(bar, "popup media"),
     ])
     subscribe(mut args, "media", ["media_layout", "media_update", "mouse.entered"])
-    add_picture(mut args, "media.disc", "q", icon_picture(DIVIDER_GAP, CASSETTE, TEXT_GAP), ["label.drawing=off", play_reel(bar, "media.disc", cassette_reel(bar, false))])
+    add_picture(mut args, "media.disc", "q", icon_picture(DIVIDER_GAP, DISC, TEXT_GAP), ["label.drawing=off", show_icon(bar, "media.disc", disc_file(bar, false))])
     // A clear click cell from the island's edge to the title.
     add_item(mut args, "media.hit", "q", [
         "width=$HIT_WIDTH", "padding_left=0", "padding_right=-$HIT_WIDTH", "icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=$CLEAR",

@@ -115,11 +115,9 @@ fn saved_level(bar: Bar, name: str) -> i64 needs { std.sys.Fs } {
     parse_integer(bar.cached("level.$name")) ?? 0
 }
 
-/// Keeps a level for the next reading; whether it just became one to act on.
-fn save_level(bar: Bar, name: str, level: i64) -> bool needs { std.sys.Fs } {
-    let before = saved_level(bar, name)
-    if level != before {
+/// Keeps a level for the next reading.
+fn save_level(bar: Bar, name: str, level: i64) needs { std.sys.Fs } {
+    if level != saved_level(bar, name) {
         bar.store("level.$name", "$level\n")
     }
-    level == 2 && before != 2
 }

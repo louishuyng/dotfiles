@@ -14,8 +14,7 @@ struct LeftChange {
 }
 
 /// The width of a name's label, whatever the name. A cell that changes its width shows its old picture stretched for a
-/// frame, and one that is animated goes blank for two. So a name's cell takes no room and never moves: a clear cell after
-/// it, NAME.gap, is what grows and glides.
+/// frame, so a name's cell takes no room and never moves: a clear cell after it, NAME.gap, is what grows.
 const NAME_ROOM: i64 = 160
 const FIRST_WORKSPACE: str = "workspace"
 
@@ -31,7 +30,7 @@ fn gap_padding(space: i64) -> str {
 
 /// The room that puts the next cell where `text` ends.
 fn name_space(item: str, text: str) -> i64 {
-    text_width(text) + name_margins(item) + if item == "wordmark" { 0 } else { DIVIDER_GAP }
+    bar_text_width(text) + name_margins(item) + if item == "wordmark" { 0 } else { DIVIDER_GAP }
 }
 
 /// The lock ends with its process, so a holder killed half way never blocks the next one.
@@ -73,11 +72,11 @@ fn parse_app_name(text: str) -> str {
     parts.get_cloned(1) ?? ""
 }
 
-/// Name and bundle path of the app in front.
-fn front_app() -> (str, str) needs { std.sys.Process } {
+/// Name, bundle identifier and path of the app in front.
+fn front_app() -> (str, str, str) needs { std.sys.Process } {
     let front = run("lsappinfo", ["front"]).trim().clone()
-    let (name, bundle) = split_once(run("lsappinfo", ["info", "-only", "name", "-only", "bundlepath", front]), "\n")
-    (parse_app_name(name), bundle_path(bundle))
+    let info = run("lsappinfo", ["info", "-only", "name", "-only", "bundleid", "-only", "bundlepath", front])
+    (parse_app_name(info), quoted_after(info, "\"CFBundleIdentifier\"="), quoted_after(info, "\"LSBundlePath\"="))
 }
 
 fn short_app_name(app: str) -> str {
@@ -88,20 +87,15 @@ fn short_app_name(app: str) -> str {
     }
 }
 
-/// The path of an app's bundle in `lsappinfo info`; "" when it has none.
-fn bundle_path(text: str) -> str {
-    let after = split_once(first_line(text), "\"LSBundlePath\"=\"").1
-    split_once(after, "\"").0
+/// The quoted value after `key` in `lsappinfo info`; "" when it has none.
+fn quoted_after(text: str, key: str) -> str {
+    split_once(split_once(text, "$key\"").1, "\"").0
 }
 
 fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if sender == "mouse.entered" || sender == "mouse.exited" {
-        let color = if sender == "mouse.entered" { bar.theme.text } else { bar.theme.text2 }
-        let _ = sketchybar(["--set", "front_app", "label.color=$color"])
-        if sender == "mouse.entered" {
-            // The menus are read and drawn before the click.
-            spawn_detached(bar.program, ["bar", "menu", "prefetch"])
-        }
+    if sender == "mouse.entered" {
+        // The menus are read and drawn before the click.
+        spawn_detached(bar.program, ["bar", "menu", "prefetch"])
         return
     }
     if sender != "front_app_switched" {
@@ -109,9 +103,9 @@ fn show_front_app(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Env, std
     }
     with_left_lock(bar) { =>
         // Read under the lock: a queued event must not bring back an earlier app.
-        let (front, bundle) = front_app()
+        let (front, id, path) = front_app()
         let app = if front.is_empty() { setting("INFO", "") } else { front }
-        resize_left(bar, "front_app", "front_app.last", short_app_name(app), play_reel(bar, "front_app", app_reel(bar, app, bundle)))
+        resize_left(bar, "front_app", "front_app.last", short_app_name(app), show_icon(bar, "front_app", app_file(bar, if id.is_empty() { app } else { id }, path)))
     }
 }
 
@@ -120,7 +114,7 @@ fn resize_left(bar: Bar, item: str, cache: str, name: str, picture: str) needs {
     if name.is_empty() {
         return
     }
-    let text = fit(name, (NAME_ROOM - name_margins(item)).to_f64())
+    let text = fit_bar(name, (NAME_ROOM - name_margins(item)).to_f64())
     let before = bar.cached(cache)
     if text == before {
         if !picture.is_empty() {
@@ -134,7 +128,7 @@ fn resize_left(bar: Bar, item: str, cache: str, name: str, picture: str) needs {
         text: text.clone()
         picture: picture.clone()
         space: name_space(item, text)
-        growth: text_width(text) - text_width(old)
+        growth: bar_text_width(text) - bar_text_width(old)
     }
     if bar.booting {
         let args: Vec<str> = []

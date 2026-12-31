@@ -148,6 +148,7 @@ Package {
             "setCurrentContext:",
             "setDateFormat:",
             "setDelegate:",
+            "setImageInterpolation:",
             "setObject:forKey:",
             "setTimeout:",
             "sharedApplication",

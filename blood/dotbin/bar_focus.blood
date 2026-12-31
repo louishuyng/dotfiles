@@ -34,11 +34,6 @@ fn Focus.minutes_left(f: Focus) -> i64 {
     (f.left + 59) / 60
 }
 
-/// How much of the session has run, from 0 to 23: the hourglass has a picture for each hour of a day.
-fn Focus.hour(f: Focus) -> i64 {
-    (f.minutes * 60 - f.left) * 23 / (f.minutes * 60)
-}
-
 /// Sessions and minutes of `day` in the log's "DAY<TAB>MINUTES" lines.
 fn focus_total(log: str, day: str) -> (i64, i64) {
     let (sessions, minutes) = (0i64, 0i64)
@@ -67,7 +62,7 @@ fn focus_panel(bar: Bar) -> Vec<PanelRow> needs { std.sys.Clock, std.sys.Fs } {
     if read_focus(bar) is .Some(focus) {
         let room = FOCUS_WIDTH - 2 * PANEL_EDGE
         meter.box(PANEL_EDGE, 5, room, 3, colors.line)
-        meter.box(PANEL_EDGE, 5, room * (focus.minutes * 60 - focus.left) / (focus.minutes * 60), 3, pigment(colors.palette, "hourglass"))
+        meter.box(PANEL_EDGE, 5, room * (focus.minutes * 60 - focus.left) / (focus.minutes * 60), 3, pigment(colors.palette, "clock"))
         row.write(PANEL_EDGE, "${focus.minutes_left()} min left", if focus.paused { colors.text2 } else { colors.text })
         let first = if focus.paused { ("resume", colors.text.clone(), "focus resume") } else { ("pause", colors.text.clone(), "focus pause") }
         let _ = row.two_buttons(colors, FOCUS_WIDTH, first, ("end", colors.text.clone(), "focus end"))
@@ -97,7 +92,6 @@ fn focus_properties(bar: Bar) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std
 
 fn show_focus(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let _ = draw_clock(bar)
-    draw_hourglass(bar)
     if (items_in_popup("clock") ?? []).contains("clock.p.0") {
         let _ = sketchybar(focus_properties(bar))
     }

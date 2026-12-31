@@ -3,8 +3,8 @@ namespace dotbin
 
 const COMMANDS_WIDTH: i64 = 400
 const COMMAND_VALUE: i64 = 112
-const PALETTES: [str; 11] = ["blood", "venom", "vein", "bruise", "bone", "crt", "tron", "cyber", "hacker", "organs", "dusk"]
-const LOGOS: [str; 9] = ["mask", "pi", "spider", "skull", "hoodie", "loop", "dolphin", "laravel", "golang"]
+const PALETTES: [str; 12] = ["vercel", "blood", "venom", "vein", "bruise", "bone", "crt", "tron", "cyber", "hacker", "organs", "dusk"]
+const LOGOS: [str; 4] = ["jet", "dolphin", "laravel", "golang"]
 
 fn show_commands(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let view = bar.cached("logo.open")
@@ -27,7 +27,7 @@ fn command_rows(bar: Bar, view: str) -> Vec<PanelRow> needs { std.sys.Clock, std
     let colors = bar.theme
     let awake = awake_pid(bar).is_some()
     let palette = bar.setting("PALETTE", "blood")
-    let logo = bar.setting("LOGO", "spider")
+    let logo = bar.setting("LOGO", "dolphin")
     let free = after_last(disk_usage(bar), " · ")
     let rows: Vec<PanelRow> = [
         PanelRow { height: 6 }

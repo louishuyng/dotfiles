@@ -1,0 +1,117 @@
+/// The pictures of the icons for a state. A picture is drawn once and kept, and an item is handed one only when it
+/// changes, so a bar where nothing happens costs nothing.
+namespace dotbin
+
+/// The path of picture `name`, drawn on first use. Its name holds everything it depends on, its icon first.
+fn icon_file(bar: Bar, name: str, draw: (Look) -> Glyph) -> str needs { std.sys.Fs } {
+    let folder = "${bar.cache}/icons/${if bar.theme.light { "light" } else { "dark" }}"
+    let path = "$folder/$name.png"
+    if stat_target(path).is_none() {
+        let _ = ensure_folder(folder)
+        save_picture(path, draw(look_of(bar.theme, split_once(name, "_").0)).picture)
+    }
+    path
+}
+
+/// The property that shows `picture` on `item`, or "" when it shows it already.
+fn show_icon(bar: Bar, item: str, picture: str) -> str needs { std.sys.Fs } {
+    // A bar that starts has no pictures yet, whatever a cell of the last one left in the file.
+    if !bar.booting && bar.cached("shown/$item") == picture {
+        return ""
+    }
+    let _ = ensure_folder("${bar.cache}/shown")
+    bar.store("shown/$item", "$picture\n")
+    "icon.background.image=$picture"
+}
+
+fn set_icon(mut args: Vec<str>, bar: Bar, item: str, picture: str) needs { std.sys.Fs } {
+    let property = show_icon(bar, item, picture)
+    if !property.is_empty() {
+        set(mut args, item, [property])
+    }
+}
+
+/// Pictures and panels of the last run: a rebuilt `dotbin` may draw them differently.
+fn forget_icons(bar: Bar) needs { std.sys.Fs } {
+    for folder in ["shown", "icons/dark", "icons/light", "icons/apps", "panel"] {
+        for entry in std.sys.Fs.list("${bar.cache}/$folder") ?? [] {
+            bar.forget("$folder/${entry.name}")
+        }
+    }
+}
+
+fn terminal_file(bar: Bar, state: str) -> str needs { std.sys.Fs } {
+    icon_file(bar, "terminal_$state") { look => terminal_icon(look, state) }
+}
+
+fn chip_file(bar: Bar, level: i64, tenths: u64) -> str needs { std.sys.Fs } {
+    icon_file(bar, "chip_${level}_$tenths") { look => chip_icon(look, level, tenths) }
+}
+
+fn battery_file(bar: Bar, percent: i64, level: i64, charging: bool) -> str needs { std.sys.Fs } {
+    let steps = battery_steps(percent)
+    icon_file(bar, "battery_${steps}_${level}_$charging") { look => battery_icon(look, steps, level, charging) }
+}
+
+fn box_file(bar: Bar, level: i64) -> str needs { std.sys.Fs } {
+    icon_file(bar, "box_$level") { look => box_icon(look, level) }
+}
+
+fn servers_file(bar: Bar, live: bool) -> str needs { std.sys.Fs } {
+    icon_file(bar, "servers_$live") { look => servers_icon(look, live) }
+}
+
+fn dots_file(bar: Bar, on: bool) -> str needs { std.sys.Fs } {
+    icon_file(bar, "dots_$on") { look => dots_icon(look, on) }
+}
+
+/// Three waves when the signal is fine, one when it is worth watching, none without a network.
+fn wifi_file(bar: Bar, level: i64, connected: bool) -> str needs { std.sys.Fs } {
+    let waves: u64 = if !connected { 0 } else if level == 0 { 3 } else { 1 }
+    icon_file(bar, "wifi_${level}_$waves") { look => wifi_icon(look, level, waves) }
+}
+
+fn day_file(bar: Bar, step: i64) -> str needs { std.sys.Fs } {
+    icon_file(bar, "clock_$step") { look => day_icon(look, step) }
+}
+
+fn disc_file(bar: Bar, plays: bool) -> str needs { std.sys.Fs } {
+    icon_file(bar, "disc_$plays") { look => disc_icon(look, plays) }
+}
+
+fn play_file(bar: Bar, plays: bool) -> str needs { std.sys.Fs } {
+    icon_file(bar, "play_$plays") { look => play_icon(look, plays) }
+}
+
+fn speaker_file(bar: Bar, level: i64, muted: bool) -> str needs { std.sys.Fs } {
+    let waves = if muted { 0 } else { speaker_waves(level) }
+    icon_file(bar, "speaker_${waves}_$muted") { look => speaker_icon(look, waves, muted) }
+}
+
+fn slider_file(bar: Bar, level: i64, muted: bool) -> str needs { std.sys.Fs } {
+    let step = if muted { 0 } else { slider_step(level) }
+    icon_file(bar, "slider_$step") { look => slider_icon(look, step) }
+}
+
+fn mark_file(bar: Bar, brand: str, level: i64) -> str needs { std.sys.Fs } {
+    icon_file(bar, "${brand}_$level") { look => mark_icon(look, brand, level) }
+}
+
+fn slash_file(bar: Bar) -> str needs { std.sys.Fs } {
+    icon_file(bar, "slash") { look => slash_icon(look) }
+}
+
+fn rule_file(bar: Bar) -> str needs { std.sys.Fs } {
+    icon_file(bar, "rule") { look => rule_icon(look) }
+}
+
+/// The icon of the app at `path`, drawn the first time it comes to the front.
+fn app_file(bar: Bar, app: str, path: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let folder = "${bar.cache}/icons/apps"
+    let picture = "$folder/${app.replace("/", "_")}.png"
+    if stat_target(picture).is_none() {
+        let _ = ensure_folder(folder)
+        let _ = run(bar.barkit(), ["appicon", path.clone(), picture.clone()])
+    }
+    picture
+}

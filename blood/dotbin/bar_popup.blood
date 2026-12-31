@@ -52,27 +52,6 @@ fn keep_spaces(text: str) -> str {
     text.replace(" ", NO_BREAK_SPACE)
 }
 
-/// The items whose backgrounds are the underlines of `parent`'s popup, each with the icon it takes its pigment from.
-fn underlines_of(parent: str) -> Vec<(str, str)> {
-    let icon = match parent {
-        "agent" => return [("agent.claude", "claude"), ("agent.codex", "codex"), ("agent.grok", "grok")]
-        "cpu.ul" => "heart"
-        "pilo.ul" => "eye"
-        "bat" => "syringe"
-        "ports" => "anchor"
-        "ts" => "chain"
-        "docker" => "whale"
-        "media" => "cassette"
-        "vol.ul" => "speaker"
-        "wifi" => "tower"
-        "clock" => "hourglass"
-        "logo" => "mask"
-        "wordmark" => "cursor"
-        _ => "spider"
-    }
-    [(parent.clone(), icon.clone())]
-}
-
 fn Bar.open_popup(bar: Bar) -> str needs { std.sys.Fs } {
     bar.cached("popup_open")
 }
@@ -94,9 +73,6 @@ fn close_popups(bar: Bar, keep: str, more: Vec<str>) needs { std.sys.Fs, std.sys
     for parent in POPUP_PARENTS {
         if parent != keep {
             set(mut args, parent, ["popup.drawing=off"])
-            for (item, _) in underlines_of(parent) {
-                set(mut args, item, ["background.drawing=off"])
-            }
         }
     }
     if keep.is_empty() {
@@ -113,19 +89,12 @@ fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
         return
     }
     let args: Vec<str> = []
-    if parent == "cpu.ul" || parent == "pilo.ul" {
-        // Clicking a circle raises its window over the underline; moving the underline rebuilds the order.
-        append(mut args, ["--move", parent.clone(), "after", parent[..parent.len() - 3].clone()])
-    }
     if parent == "media" {
         // The elapsed time ticks every 2 s while the popup shows.
         bar.store("media_sig.fast", "")
         set(mut args, "media", ["update_freq=2"])
     }
     set(mut args, parent, ["popup.drawing=on"])
-    for (item, icon) in underlines_of(parent) {
-        set(mut args, item, tape_properties(bar, item, icon))
-    }
     close_popups(bar, parent, args)
     bar.store("popup_open", "$parent\n")
     spawn_detached(bar.barkit(), ["clickaway", bar.command("close")])
@@ -138,19 +107,31 @@ fn toggle_popup(bar: Bar, parent: str) needs { std.sys.Fs, std.sys.Process } {
     }
 }
 
-/// The torn tape under an open cell, as wide as `item` and in the pigment of `icon`.
-fn tape_properties(bar: Bar, item: str, icon: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
-    let shown = parse_json(run("sketchybar", ["--query", item.clone()])) ?? empty_object()
-    let width: i64 = 24
-    if first_member(shown, "bounding_rects") is .Some(found) {
-        width = std.num.max((number_in(found.1, ["size", "0"]) ?? 24.0).to_i64(), 8)
+const POPUP_GAP: i64 = 2
+/// Far enough from the bar to be off every screen.
+const OUT_OF_SIGHT: i64 = 4000
+const FIRST_ROWS_MS: i64 = 4000
+const DRAWING_MS: i64 = 700
+
+/// Opens every popup once where nobody sees it. SketchyBar makes a window for each row the first time a popup shows,
+/// a few in each frame, so without this the rows of a first popup would trickle in.
+fn warm_popups(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    sleep_ms(FIRST_ROWS_MS)
+    if !bar.open_popup().is_empty() {
+        return
     }
-    if item == "front_app" || item == "wordmark" {
-        width += text_width(bar.cached(if item == "wordmark" { "spaces.n" } else { "front_app.last" })) + name_margins(item) - NAME_ROOM
+    let args: Vec<str> = []
+    for parent in POPUP_PARENTS {
+        set(mut args, parent, ["popup.y_offset=$OUT_OF_SIGHT", "popup.drawing=on"])
     }
-    let light = bar.theme.light
-    let path = icon_frame(bar, "${icon}_tape_$width") { => tape_icon(light, width.to_u64()) }
-    ["background.drawing=on", "background.image=$path", "background.image.scale=0.5", "background.image.drawing=on"]
+    let _ = sketchybar(args)
+    sleep_ms(DRAWING_MS)
+    let back: Vec<str> = []
+    let wanted = bar.open_popup()
+    for parent in POPUP_PARENTS {
+        set(mut back, parent, ["popup.drawing=${if parent == wanted { "on" } else { "off" }}", "popup.y_offset=$POPUP_GAP"])
+    }
+    let _ = sketchybar(back)
 }
 
 /// The row fields as one line, which is also how the last drawn rows are remembered.
@@ -276,17 +257,10 @@ struct CellLabel {
     color: str
 }
 
-/// Changes cell texts and slides their widths there, so the cells beside them do not jump.
-fn slide_labels(bar: Bar, labels: Vec<CellLabel>) needs { std.sys.Process } {
+fn set_labels(labels: Vec<CellLabel>) needs { std.sys.Process } {
     let args: Vec<str> = []
     for label in labels {
-        set(mut args, label.item, ["label=${label.text}", "label.color=${label.color}"])
-    }
-    if !bar.booting {
-        append(mut args, ["--animate", "tanh", "12"])
-    }
-    for label in labels {
-        set(mut args, label.item, ["label.width=${text_width(label.text)}"])
+        set(mut args, label.item, ["label=${label.text}", "label.color=${label.color}", "label.width=${bar_text_width(label.text)}"])
     }
     let _ = sketchybar(args)
 }

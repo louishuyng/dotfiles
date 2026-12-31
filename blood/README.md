@@ -13,7 +13,7 @@ Native helpers written in [Blood](https://blood-lang.org).
 | `dotbin playzone [NAME]` | Opens a [playzone](../terminals/playzones/playzones.toml), or the picker |
 | `dotbin rex focus`, `ui` | Brings Rex to the front on a terminal; sets its flat look |
 | `dotbin note`, `appearance`, `tmux-theme` | Scratch note, macOS dark mode, tmux theme |
-| `dotbin bar …` | The [SketchyBar](../desktop/sketchybar/README.md) bar: `bar start` builds it, the rest are its cells, popups, animations and watchers |
+| `dotbin bar …` | The [SketchyBar](../desktop/sketchybar/README.md) bar: `bar start` builds it, the rest are its cells, popups and watchers |
 | `dotbin script NAME` | The commands in [scripts/](../scripts/README.md) and `raycast/`, picked by file name |
 | `dotbin sysstat`, `agents` | Status segments |
 
@@ -42,7 +42,7 @@ fake terminals and a fake bar. Why Blood, and what it costs: [ADR 0013](../docs/
 | `newwin EXCLUDED [INCLUDED]`, `clickaway COMMAND`, `mouse` | Says when a large window is new; runs a command on a click outside the bar; where the mouse is |
 | `notch [DISPLAY]`, `displays` | The notch's edges; the UUIDs of the displays |
 | `textpng`, `textspans`, `panel`, `artfit` | Text, the rows of a popup with buttons, and square album art as images |
-| `appicon PATH.app`, `signal`, `load` | An app's icon as pixels for `dotbin` to engrave; the Wi-Fi signal in dBm; CPU ticks since boot |
+| `appicon PATH.app OUT.png`, `signal`, `load` | An app's icon as a picture for the bar; the Wi-Fi signal in dBm; CPU ticks since boot |
 | `chromejs PID URL-PART SCRIPT` | JavaScript in a tab of one Chrome |
 
 Build it and the Wi-Fi app, from `blood/barkit`. `pkg fetch` gets Blood's `objc` package at the

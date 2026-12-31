@@ -1,7 +1,7 @@
 /// Settings and colours of the SketchyBar bar.
 namespace dotbin
 
-const BAR_FONT: str = "JetBrains Mono"
+const BAR_FONT: str = "Liga SFMono Nerd Font"
 
 /// Colour tokens as 0xAARRGGBB.
 struct Theme {
@@ -17,9 +17,10 @@ struct Theme {
     err: str
     warn: str
     info: str
-    /// Connected, charging: good news, where the accent would read as danger.
+    /// Connected, charging: good news.
     good: str
-    accent: str
+    /// The workspace's name: a terminal's green, as Geist has it.
+    prompt: str
     light: bool
 }
 
@@ -31,7 +32,7 @@ struct Bar {
     program: str
     settings: Map<str, str>
     theme: Theme
-    /// First values are being filled while the bar is still off screen: no popup rows, no animation.
+    /// First values are being filled while the bar is still off screen: no popup rows.
     booting: bool
 }
 
@@ -43,7 +44,6 @@ fn load_bar() -> Bar needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let light = uses_light_theme(settings.get_cloned("THEME") ?? "dark", cache)
     let theme = if light { light_theme() } else { dark_theme() }
     theme.palette = settings.get_cloned("PALETTE") ?? "blood"
-    theme.accent = pigment(theme.palette, "tape")
     Bar {
         home: home
         cache: cache
@@ -102,36 +102,36 @@ fn uses_light_theme(theme: str, cache: str) -> bool needs { std.sys.Fs, std.sys.
 
 fn light_theme() -> Theme {
     Theme {
-        bg: "0xfff4f6f4"
-        bg2: "0xffe8ebe8"
+        bg: "0xfffafafa"
+        bg2: "0xffebebeb"
         surface: "0xffffffff"
-        text: "0xff101413"
-        text2: "0xff59635c"
-        text3: "0xff6e7a72"
-        line: "0xffd3dad4"
+        text: "0xff171717"
+        text2: "0xff5c5c5c"
+        text3: "0xff737373"
+        line: "0xffdcdcdc"
         err: "0xffb3132e"
         warn: "0xff8a6410"
         info: "0xff2a5f7d"
         good: "0xff3a782e"
-        accent: BLOOD
+        prompt: "0xff297a3a"
         light: true
     }
 }
 
 fn dark_theme() -> Theme {
     Theme {
-        bg: "0xff000000"
-        bg2: "0xff131917"
-        surface: "0xff0b0e0d"
-        text: "0xffe6ebe6"
-        text2: "0xff8b968e"
-        text3: "0xff6b776f"
-        line: "0xff3c3c3c"
+        bg: "0xff141414"
+        bg2: "0xff212121"
+        surface: "0xff141414"
+        text: "0xffededed"
+        text2: "0xffa1a1a1"
+        text3: "0xff7d7d7d"
+        line: "0xff2e2e2e"
         err: "0xfff0435c"
         warn: "0xffe0b64a"
         info: "0xff7fb8d9"
         good: "0xff7ab25a"
-        accent: BLOOD
+        prompt: "0xff62c073"
         light: false
     }
 }

@@ -177,7 +177,7 @@ fn show_ports(bar: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.
     bar.store("ports.all", all)
     draw_panel(bar, "ports", PORTS_WIDTH, port_rows(bar, servers))
     let args: Vec<str> = []
-    set_reel(mut args, bar, "ports", anchor_reel(bar, !servers.is_empty()))
+    set_icon(mut args, bar, "ports", servers_file(bar, !servers.is_empty()))
     let _ = sketchybar(args)
 }
 

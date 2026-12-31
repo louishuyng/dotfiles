@@ -8,11 +8,12 @@ workspace_order = ["D", "T", "W", "C", "R", "P", "A", "I"]
 menu_bar_icon = "off"
 hud = false
 
-# SketchyBar sits at the top, inside the menu bar area macOS already reserves, so no top gap is needed.
+# SketchyBar sits at the bottom, where macOS reserves nothing, so the gap is the bar's height (NOTCH_H + 4 in
+# desktop/sketchybar/config.sh). At the top it would be inside the menu bar area macOS already reserves.
 [settings.gaps]
 inner = 16
 top = 0
-bottom = 0
+bottom = 32
 left = 0
 right = 0
 

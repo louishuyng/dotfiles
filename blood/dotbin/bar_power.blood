@@ -44,7 +44,7 @@ fn show_battery(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
     let colors = bar.theme
     let battery = parse_battery(run("pmset", ["-g", "batt"]))
     let level = level_color(colors, battery_level(saved_level(bar, "bat"), battery.percent ?? 100, battery.on_ac))
-    draw_syringe(bar, battery)
+    draw_battery(bar, battery)
     let (power, power_color, left, left_color) = match battery.state {
         "full" => ("AC  full", colors.text.clone(), "—", colors.text2.clone())
         "charging" => ("AC  charging", colors.good.clone(), "${or_dash(battery.remaining)} until full", colors.text.clone())
@@ -74,11 +74,12 @@ fn show_battery(bar: Bar) needs { std.sys.Fs, std.sys.Process } {
     let _ = sketchybar(args)
 }
 
-fn draw_syringe(bar: Bar, battery: Battery) needs { std.sys.Fs, std.sys.Process } {
+fn draw_battery(bar: Bar, battery: Battery) needs { std.sys.Fs, std.sys.Process } {
     let percent = std.num.clamp(battery.percent ?? 100, 0, 100)
     let level = battery_level(saved_level(bar, "bat"), percent, battery.on_ac)
     let args: Vec<str> = []
-    set_reel(mut args, bar, "bat", syringe_reel(bar, percent, level, battery.state == "charging", save_level(bar, "bat", level)))
+    save_level(bar, "bat", level)
+    set_icon(mut args, bar, "bat", battery_file(bar, percent, level, battery.state == "charging"))
     let _ = sketchybar(args)
 }
 

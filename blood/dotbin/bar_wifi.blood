@@ -102,21 +102,22 @@ fn network_rows(bar: Bar, networks: str, current: str, scan: str, scanning: bool
 }
 
 fn show_wifi(bar: Bar, sender: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let colors = bar.theme
     let address = run("ipconfig", ["getifaddr", WIFI_DEVICE]).trim().clone()
     let name = network_name(bar, sender)
     if address.is_empty() {
         name = ""
     }
     draw_network_panel(bar, address, name)
-    draw_tower(bar, !address.is_empty())
-    slide_labels(bar, [
-        if address.is_empty() {
-            CellLabel { item: "wifi", text: "off", color: colors.err.clone() }
-        } else {
-            CellLabel { item: "wifi", text: short_network(name), color: colors.text.clone() }
-        },
-    ])
+    draw_signal(bar, !address.is_empty())
+    // The network's name is in the popup; only a Mac without one needs a word on the bar.
+    let look: Vec<str> = if address.is_empty() {
+        ["icon.width=${WIFI.points + TEXT_GAP}", "label.drawing=on", "label=off", "label.color=${bar.theme.err}"]
+    } else {
+        ["icon.width=${WIFI.points}", "label.drawing=off"]
+    }
+    let args: Vec<str> = []
+    set(mut args, "wifi", look)
+    let _ = sketchybar(args)
 }
 
 fn draw_network_panel(bar: Bar, address: str, name: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
@@ -149,24 +150,14 @@ fn draw_network_panel(bar: Bar, address: str, name: str) needs { std.sys.Clock, 
 }
 
 /// The signal's level; a Mac without a network is one to act on.
-fn draw_tower(bar: Bar, connected: bool) needs { std.sys.Fs, std.sys.Process } {
+fn draw_signal(bar: Bar, connected: bool) needs { std.sys.Fs, std.sys.Process } {
     let dbm = if connected { parse_integer(run(bar.barkit(), ["signal"])) ?? 0 } else { 0 }
     // 0 is no reading, not a perfect one.
     let level = if !connected { 2 } else if dbm == 0 { 0 } else { signal_level(saved_level(bar, "wifi"), dbm) }
     let args: Vec<str> = []
-    set_reel(mut args, bar, "wifi", tower_reel(bar, level, connected, save_level(bar, "wifi", level)))
+    save_level(bar, "wifi", level)
+    set_icon(mut args, bar, "wifi", wifi_file(bar, level, connected))
     let _ = sketchybar(args)
-}
-
-/// A longer name pushes a failed CI run under the notch.
-fn short_network(name: str) -> str {
-    if name.is_empty() {
-        "on"
-    } else if char_count(name) > 12 {
-        "${take_chars(name, 11)}$ELLIPSIS"
-    } else {
-        name.clone()
-    }
 }
 
 /// Opens or closes the popup, and looks for networks in range only on opening.
@@ -177,9 +168,6 @@ fn open_wifi(bar: Bar) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     }
     bar.store("wifiscan.busy", "")
     show_wifi(bar, "routine")
-    let args: Vec<str> = []
-    set_reel(mut args, bar, "wifi", seeking_reel(bar))
-    let _ = sketchybar(args)
     let _ = run_within(scan_program(bar), [], 20)
     bar.forget("wifiscan.busy")
     show_wifi(bar, "routine")

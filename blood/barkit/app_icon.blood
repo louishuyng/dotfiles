@@ -1,44 +1,35 @@
-/// An app's icon as text, for `dotbin` to print in the bar's own ink.
+/// An app's icon as a picture for the bar. SketchyBar's own `app.ID` pictures are small ones it scales, which blurs them.
 namespace barkit
 
-/// The icon is read at 2x of the 22 pt it takes on the bar.
-const APP_ICON_SIDE: i64 = 44
+/// The picture's side: the icon's tile and 3 pt around it for its shadow, at 2x.
+const APP_PICTURE: i64 = 58
+/// The tile takes 824 of an icon's 1024 pixels, so at this size it is 46 pixels, or 23 pt, wide.
+const APP_ICON: f64 = 57.165
+/// Puts the tile's edges on whole pixels.
+const APP_ICON_LEFT: f64 = 0.417
+/// Apps come with a drawing of their icon at this many pixels. Scaled down with care it stays sharp; from the one nearest
+/// in size, which macOS would take, its fine lines blur.
+const APP_DRAWING: i64 = 512
+const BEST_SCALING: u64 = 3
 
 extern service AppIcons {
     @objc("iconForFile:") fn icon(workspace: Obj, path: Obj) -> Obj
     @objc("drawInRect:") fn draw(image: Obj, move area: objc.CgRect)
-    @objc("redComponent") fn red(color: Obj) -> f64
-    @objc("greenComponent") fn green(color: Obj) -> f64
-    @objc("blueComponent") fn blue(color: Obj) -> f64
+    @objc("setImageInterpolation:") fn scale_with(context: Obj, quality: u64)
 }
 
-fn hex_byte(share: f64) -> str {
-    let digits = "0123456789abcdef"
-    let value = std.num.clamp((share * 255.0).to_i64(), 0, 255).to_u64()
-    "${digits[value / 16..value / 16 + 1]}${digits[value % 16..value % 16 + 1]}"
-}
-
-/// `appicon PATH.app`: 44 rows of 44 pixels, each two hex digits of grey and two of alpha.
-fn appicon(args: Vec<str>) -> u8 needs { AppIcons, Canvas, Foundation, TextDrawing, Windows, std.sys.Stdio } {
-    if args.len() != 1 {
+/// `appicon PATH.app OUT.png`
+fn appicon(args: Vec<str>) -> u8 needs { AppIcons, Canvas, Foundation, Windows } {
+    if args.len() != 2 {
         return 1
     }
-    let .Some(bitmap) = new_bitmap(APP_ICON_SIDE, APP_ICON_SIDE) else { return 1 }
-    let _ = draw_on(bitmap)
-    let side = APP_ICON_SIDE.to_f64()
+    let .Some(large) = new_bitmap(APP_DRAWING, APP_DRAWING) else { return 1 }
+    let .Some(picture) = new_bitmap(APP_PICTURE, APP_PICTURE) else { return 1 }
+    let _ = draw_on(large)
+    let side = APP_DRAWING.to_f64()
     AppIcons.draw(AppIcons.icon(Windows.workspace(Windows.workspace_class()), string(args[0])), objc.CgRect.new(0.0, 0.0, side, side))
-    let text = ""
-    for y in 0..APP_ICON_SIDE {
-        for x in 0..APP_ICON_SIDE {
-            let .Some(color) = TextDrawing.color_at(bitmap, x, y) else {
-                text.push("0000")
-                continue
-            }
-            let grey = 0.3 * AppIcons.red(color) + 0.59 * AppIcons.green(color) + 0.11 * AppIcons.blue(color)
-            text.push("${hex_byte(grey)}${hex_byte(TextDrawing.alpha(color))}")
-        }
-        text.push("\n")
-    }
-    print(text)
+    AppIcons.scale_with(draw_on(picture), BEST_SCALING)
+    AppIcons.draw(large, objc.CgRect.new(APP_ICON_LEFT, APP_ICON_LEFT, APP_ICON, APP_ICON))
+    save_png(picture, args[1])
     0
 }

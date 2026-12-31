@@ -14,6 +14,7 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let first = args.get_cloned(1) ?? ""
     match args.get_cloned(0) ?? "" {
         "popup" => toggle_popup(bar, first)
+        "warm-popups" => warm_popups(bar)
         "tap" => tap(bar, args)
         "press" => press(bar, args[1..].to_vec())
         "close" => close_popups(bar, "", [])
@@ -45,7 +46,6 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         "system" => show_system(bar, sender)
         "agents" => show_agents(bar)
         "pilo" => show_pilo(bar, sender)
-        "motion" => pause_motion(sender)
         "menu" => menu_main(bar, args)
         "guard" => guard_popups(bar, sender)
         "health" => check_health(bar, sender)
@@ -62,12 +62,10 @@ fn bar_main(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         "month" => show_calendar(bar, "month", parse_integer(first) ?? 0)
         "clock-tick" => {
             let _ = draw_clock(bar)
-            draw_hourglass(bar)
             start_loop(bar, "clock-loop")
             start_loop(bar, "focus-loop")
         }
         "clock-loop" => clock_loop(bar)
-        "reels" => reel_loop(bar)
         "output" => if args.len() == 4 {
             switch_output(bar, args)
         }

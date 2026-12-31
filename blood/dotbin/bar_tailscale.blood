@@ -17,7 +17,7 @@ fn show_tailscale(bar: Bar) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let (state, network) = split_once(tailscale_state(status).trim(), "\t")
     let on = state == "Running"
     let args: Vec<str> = ["--set", "ts", "drawing=on"]
-    set_reel(mut args, bar, "ts", chain_reel(bar, on))
+    set_icon(mut args, bar, "ts", dots_file(bar, on))
     let _ = sketchybar(args)
     let rows = tailscale_popup_rows(bar, status, on)
     draw_popup(bar, "ts", "TAILSCALE", rows, PopupLook { width: TAILSCALE_WIDTH })

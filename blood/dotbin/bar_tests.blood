@@ -43,7 +43,7 @@ test "pmset output gives the charge, its source and the time left" {
 
 test "the media title takes the free width within its limits" {
     let roomy = fit_media(200, 600, 100, 10, true)
-    assert (roomy.title, roomy.notch_gap, roomy.island) == (100, 151, 244)
+    assert (roomy.title, roomy.notch_gap, roomy.island) == (100, 136, 259)
     assert fit_media(200, 600, 400, 10, true).title == 150
     let tight = fit_media(400, 500, 100, 10, true)
     assert (tight.title, tight.notch_gap) == (20, 5)
@@ -75,13 +75,15 @@ test "each listening port is listed once" {
 test "the front app is read from both shapes of lsappinfo" {
     assert parse_app_name("\"LSDisplayName\"=\"Rex\"") == "Rex"
     assert parse_app_name("\"Rex\" ASN:0x0-0x1:") == "Rex"
-    assert bundle_path("\"LSBundlePath\"=\"/Applications/Rex.app\"\n") == "/Applications/Rex.app"
-    assert bundle_path("") == ""
+    let info = "\"LSDisplayName\"=\"Rex\"\n\"CFBundleIdentifier\"=\"org.example.rex\"\n\"LSBundlePath\"=\"/Applications/Rex.app\"\n"
+    assert quoted_after(info, "\"CFBundleIdentifier\"=") == "org.example.rex"
+    assert quoted_after(info, "\"LSBundlePath\"=") == "/Applications/Rex.app"
+    assert quoted_after("", "\"LSBundlePath\"=") == ""
 }
 
 test "the spacer after a name ends where the text and its gap end" {
-    assert name_space("front_app", "aside") == text_width("aside") + DIVIDER_GAP
-    assert name_space("wordmark", "Dev") == WORDMARK_LEFT + text_width("Dev") + TEXT_GAP
+    assert name_space("front_app", "aside") == bar_text_width("aside") + DIVIDER_GAP
+    assert name_space("wordmark", "Dev") == WORDMARK_LEFT + bar_text_width("Dev") + TEXT_GAP
 }
 
 test "the load is the busy share of the ticks since the last reading" {

@@ -20,31 +20,8 @@ fn Picture.at(p: Picture, x: u64, y: u64) -> u32 {
     p.pixels[y * p.width + x]
 }
 
-fn Picture.paint(mut p: Picture, x: u64, y: u64, color: u32) {
-    p.pixels[y * p.width + x] = color
-}
-
-fn Picture.fill(mut p: Picture, x: u64, y: u64, width: u64, height: u64, color: u32) {
-    for row in y..y + height {
-        for column in x..x + width {
-            p.paint(column, row, color)
-        }
-    }
-}
-
 fn color_of(token: str) -> u32 {
     (std.num.parse_u64_radix(token[2..], 16) ?? 0).to_u32()
-}
-
-/// Rows of characters, each painted in the colour `color` gives it.
-fn picture_of(rows: [str], color: u8 -> u32) -> Picture {
-    let picture = blank_picture(rows[0].len(), rows.len())
-    for y in 0..rows.len() {
-        for x in 0..rows[y].len() {
-            picture.paint(x, y, color(rows[y].byte(x)))
-        }
-    }
-    picture
 }
 
 fn push_chunk(mut out: std.bytes.Bytes, kind: str, data: std.bytes.Bytes) {
@@ -56,19 +33,19 @@ fn push_chunk(mut out: std.bytes.Bytes, kind: str, data: std.bytes.Bytes) {
     out.push_u32_be(std.hash.crc32(body))
 }
 
-/// An RGBA PNG with each pixel drawn `scale` wide and high.
-fn encode_png(picture: Picture, scale: u64) -> std.bytes.Bytes {
+/// An RGBA PNG.
+fn encode_png(picture: Picture) -> std.bytes.Bytes {
     let raw = std.bytes.Bytes.new()
-    for y in 0..picture.height * scale {
+    for y in 0..picture.height {
         raw.push_byte(0)
-        for x in 0..picture.width * scale {
-            let color = picture.at(x / scale, y / scale)
+        for x in 0..picture.width {
+            let color = picture.at(x, y)
             raw.push_u32_be((color << 8) | (color >> 24))
         }
     }
     let header = std.bytes.Bytes.new()
-    header.push_u32_be((picture.width * scale).to_u32())
-    header.push_u32_be((picture.height * scale).to_u32())
+    header.push_u32_be(picture.width.to_u32())
+    header.push_u32_be(picture.height.to_u32())
     header.push_bytes([8, 6, 0, 0, 0])
     let data = std.bytes.Bytes.new()
     data.push_bytes(std.compress.deflate.deflate_zlib(raw))
@@ -80,6 +57,6 @@ fn encode_png(picture: Picture, scale: u64) -> std.bytes.Bytes {
     out
 }
 
-fn save_picture(path: str, picture: Picture, scale: u64) needs { std.sys.Fs } {
-    let _ = try std.sys.Fs.write_atomic(path, encode_png(picture, scale))
+fn save_picture(path: str, picture: Picture) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.write_atomic(path, encode_png(picture))
 }
