@@ -33,11 +33,23 @@ fn hidden_row() -> PopupRow {
     PopupRow { key: "~", value: "." }
 }
 
+/// SketchyBar takes an empty argument for the end of the command and drops whatever follows it.
+fn without_empty(args: Vec<str>) -> Vec<str> {
+    let kept: Vec<str> = []
+    for arg in args {
+        if !arg.is_empty() {
+            kept.push(arg.clone())
+        }
+    }
+    kept
+}
+
 fn sketchybar(args: Vec<str>) -> bool needs { std.sys.Process } {
-    if args.is_empty() {
+    let sent = without_empty(args)
+    if sent.is_empty() {
         return true
     }
-    status_of("sketchybar", args) == 0
+    status_of("sketchybar", sent) == 0
 }
 
 /// Appends `--set ITEM PROPERTIES…`.

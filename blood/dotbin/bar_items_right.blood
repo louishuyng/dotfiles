@@ -11,7 +11,7 @@ fn add_right_items(mut args: Vec<str>, bar: Bar) needs { std.sys.Clock, std.sys.
     ])
     // The date is the icon's text, beside the clock.
     set(mut args, "clock", icon_picture(0, DAY_RING, 0))
-    append(mut args, ["icon.width=dynamic", "icon.padding_left=${DAY_RING.points + TEXT_GAP}", "icon.padding_right=8", "icon.y_offset=1", show_icon(bar, "clock", day_file(bar, day_step(local_text("%H"))))])
+    append(mut args, ["icon.width=dynamic", "icon.padding_left=${DAY_RING.points + TEXT_GAP}", "icon.padding_right=8", "icon.y_offset=1", first_icon(bar, "clock", day_file(bar, day_step(local_text("%H"))))])
     subscribe(mut args, "clock", ["system_woke"])
     add_item(mut args, "clock.cal", "right", ["drawing=off", "updates=on", "update_freq=300", runs(bar, "clock")])
     subscribe(mut args, "clock.cal", ["system_woke"])

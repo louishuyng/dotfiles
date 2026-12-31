@@ -123,3 +123,7 @@ test "config mistakes name their line" {
     let mistakes = config_mistakes("# note\nBAR_H=28\nTERMINAL_APP=\"Rex\n\nrm -rf x\n")
     assert mistakes == ["3: TERMINAL_APP=\"Rex", "5: rm -rf x"]
 }
+
+test "an empty argument never reaches SketchyBar, which would drop the rest" {
+    assert without_empty(["--set", "clock", "", "label=", "--add"]) == ["--set", "clock", "label=", "--add"]
+}

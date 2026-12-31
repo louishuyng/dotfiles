@@ -84,7 +84,7 @@ fn draw_menus(bar: Bar, app: FrontApp) needs { std.sys.Fs, std.sys.Process } {
         }
     }
     // Settings… stands apart from the menus.
-    set(mut extra, "front_app.p.0", ["background.height=30", "label.y_offset=3"])
+    set(mut extra, "front_app.p.0", ["background.height=30", "label.y_offset=3", "background.image.y_offset=2"])
     draw_popup(bar, "front_app", std.text.upper(app.name), rows, PopupLook { width: MENU_WIDTH, extra: extra, refresh_extra: true })
 }
 

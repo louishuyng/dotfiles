@@ -19,6 +19,11 @@ fn show_icon(bar: Bar, item: str, picture: str) -> str needs { std.sys.Fs } {
     if !bar.booting && bar.cached("shown/$item") == picture {
         return ""
     }
+    first_icon(bar, item, picture)
+}
+
+/// The same for an item that is being added, which has no picture yet: another start may have left its record.
+fn first_icon(bar: Bar, item: str, picture: str) -> str needs { std.sys.Fs } {
     let _ = ensure_folder("${bar.cache}/shown")
     bar.store("shown/$item", "$picture\n")
     "icon.background.image=$picture"

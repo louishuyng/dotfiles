@@ -116,7 +116,7 @@ fn add_left_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.s
     let colors = bar.theme
     if layout.flat {
         let logo = chosen_logo(bar)
-        add_picture(mut args, "logo", "left", picture(0, logo.width, 0), ["label.drawing=off", "padding_left=$GAP", "popup.align=left", on_click(bar, "popup logo"), show_icon(bar, "logo", logo.picture)])
+        add_picture(mut args, "logo", "left", picture(0, logo.width, 0), ["label.drawing=off", "padding_left=$GAP", "popup.align=left", on_click(bar, "popup logo"), first_icon(bar, "logo", logo.picture)])
     }
     add_item(mut args, "wordmark", "left", [
         "icon.drawing=off", "label=$FIRST_WORKSPACE", "label.color=${colors.prompt}", "label.padding_left=$WORDMARK_LEFT", "label.padding_right=$TEXT_GAP",
@@ -176,7 +176,7 @@ fn add_media_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.
     // Previous and next are in the popup; their cells stay hidden.
     add_item(mut args, "media.next", "q", ["drawing=off", "icon.drawing=off", "label=»"])
     add_picture(mut args, "media.play", "q", icon_picture(PLAY_GAP, PLAY, DIVIDER_GAP), [
-        "label.drawing=off", runs(bar, "media"), show_icon(bar, "media.play", play_file(bar, false)),
+        "label.drawing=off", runs(bar, "media"), first_icon(bar, "media.play", play_file(bar, false)),
     ])
     add_item(mut args, "media.prev", "q", ["drawing=off", "icon.drawing=off", "label=«"])
     // Hidden items get no updates by default, and playback starting has to bring it back.
@@ -185,7 +185,7 @@ fn add_media_items(mut args: Vec<str>, bar: Bar, layout: BarLayout) needs { std.
         "padding_right=0", "update_freq=2", "updates=on", "popup.align=left", runs(bar, "media"), on_click(bar, "popup media"),
     ])
     subscribe(mut args, "media", ["media_layout", "media_update", "mouse.entered"])
-    add_picture(mut args, "media.disc", "q", icon_picture(DIVIDER_GAP, DISC, TEXT_GAP), ["label.drawing=off", show_icon(bar, "media.disc", disc_file(bar, false))])
+    add_picture(mut args, "media.disc", "q", icon_picture(DIVIDER_GAP, DISC, TEXT_GAP), ["label.drawing=off", first_icon(bar, "media.disc", disc_file(bar, false))])
     // A clear click cell from the island's edge to the title.
     add_item(mut args, "media.hit", "q", [
         "width=$HIT_WIDTH", "padding_left=0", "padding_right=-$HIT_WIDTH", "icon.drawing=off", "label.drawing=off", "background.drawing=on", "background.color=$CLEAR",
